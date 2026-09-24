@@ -318,6 +318,82 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("php -l", body)
         self.assertIn("not valid PHP", body)
 
+    def test_mutation_defers_instead_of_failing_when_it_has_nothing(self) -> None:
+        # A gate that cannot be satisfied is not a gate. zenpress, whose code is
+        # procedural and whose tests are all integration, generated zero
+        # mutants and could therefore never pass pre-push. It now hands the
+        # question to `counterfactual`, which asks it of the lines the suite
+        # does execute — so the signal is moved, not dropped.
+        body = self.mutation_command()
+        self.assertIn("if _explain_no_mutants; then", body)
+        self.assertIn("return 0", body)
+        self.assertLess(
+            body.index("if _explain_no_mutants; then"),
+            body.rindex("exit 1"),
+            "the deferral is the branch that returns; the plain failure is the fallback",
+        )
+
+    def test_explain_no_mutants_reports_whether_it_explained_anything(self) -> None:
+        # It is used as a predicate, so `return 1` on "no summary" and on "the
+        # summary does not say Total: 0" is the whole contract.
+        start = self.text.index("_explain_no_mutants() {")
+        body = self.text[start : self.text.index("\n}\n", start)]
+        self.assertEqual(body.count("return 1"), 2)
+        self.assertNotIn("return 0", body)
+
+    def test_counterfactual_fails_when_the_diff_is_not_executed_at_all(self) -> None:
+        # The degenerate case, and it is not a threshold anyone invented: the
+        # diff changes substitutable lines and the suite runs none of them, so
+        # there is no test to disagree. Without this the deferral above would
+        # turn "nothing to judge" into "nothing to answer for".
+        body = self.counterfactual_body()
+        self.assertIn('if [[ "$covered_total" -eq 0 ]]', body)
+        self.assertIn("the suite never runs", body)
+
+    def test_counterfactual_only_asks_about_executed_lines(self) -> None:
+        # A mutation on a line nothing runs is not a weak assertion, it is no
+        # test at all, and reporting it as a survivor hides the difference
+        # between "your suite is weak" and "your suite is absent". Before the
+        # filter, zenpress reported 12 survivors out of 12 and the command was
+        # unusable as a gate; after it, 2 of 2 killed.
+        body = self.counterfactual_body()
+        self.assertIn("_covered_lines", body)
+        self.assertIn("--coverage-xml=", body)
+        self.assertIn('done <<< "$covered_candidates"', body)
+        # The mutation loop must terminate on the covered set, and it can only
+        # do that after the report exists. (`done <<< "$candidates"` also
+        # appears, in the loop that *builds* the covered set, so the assertion
+        # is about order rather than absence.)
+        self.assertLess(
+            body.index("--coverage-xml="),
+            body.index('done <<< "$covered_candidates"'),
+            "the report has to be produced before the mutations are chosen",
+        )
+        self.assertLess(
+            body.index('done <<< "$candidates"'),
+            body.index('done <<< "$covered_candidates"'),
+            "the covered set is built from the substitutable one, not the reverse",
+        )
+
+    def test_counterfactual_refuses_a_failing_suite(self) -> None:
+        # A red suite makes every mutation look killed, which is the one way
+        # this gate could report something confidently and wrongly.
+        body = self.counterfactual_body()
+        self.assertIn("the suite does not pass", body)
+        self.assertLess(
+            body.index("--coverage-xml="),
+            body.index("trap "),
+            "the suite has to be proved green before anything is mutated",
+        )
+
+    def test_covered_lines_reads_the_report_without_a_parser(self) -> None:
+        # PHPUnit writes a covered line as `<line nr="19">` with a child and an
+        # uncovered one as a self-closing tag, so the distinction is whether
+        # the tag closes on the same line. That avoids an XML parser in a
+        # runtime that must run with no dependencies.
+        self.assertIn("_covered_lines()", self.text)
+        self.assertIn('$0 ~ /\\/>[[:space:]]*$/', self.text)
+
     def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.

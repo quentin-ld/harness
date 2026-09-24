@@ -849,10 +849,7 @@ cmd_mutation() {
 	# written. Verified, twice. So the coverage is produced here instead and
 	# handed over, and Infection is only ever asked to consume a report.
 	local phpunit_config
-	phpunit_config="$(_config_with_tests \
-		.config/phpunit.xml.dist .config/phpunit.xml \
-		.config/phpunit.integration.xml.dist .config/phpunit.integration.xml \
-		phpunit.xml.dist phpunit.xml || true)"
+	phpunit_config="$(_tests_config || true)"
 	if [[ -z "$phpunit_config" ]]; then
 		fail "no PHPUnit config declares a directory containing tests.
   Infection changes the code and asks the suite which mutants survived. With no
@@ -901,7 +898,19 @@ cmd_mutation() {
 		--min-msi=70 \
 		--min-covered-msi=80 \
 		--no-progress"; then
-		_explain_no_mutants
+		# Nothing to mutate is not a failure, and treating it as one made this
+		# gate impossible to satisfy: zenpress, whose tests are all integration
+		# and whose code is procedural, generated zero mutants and could
+		# therefore never pass pre-push.
+		#
+		# The signal is not lost. `bin/harness counterfactual` asks the same
+		# question of the lines the suite does execute, and fails when the diff
+		# changes code the tests never run. This command defers to it.
+		if _explain_no_mutants; then
+			warn "Nothing to judge here — bin/harness counterfactual is the gate that"
+			warn "can still disagree with this diff."
+			return 0
+		fi
 		exit 1
 	fi
 }
@@ -930,8 +939,8 @@ cmd_mutation() {
 # six class files yield 820.
 _explain_no_mutants() {
 	local summary="build/infection-summary.log"
-	[[ -f "$PROJECT_ROOT/$summary" ]] || return 0
-	grep -qE '^Total: 0$' "$PROJECT_ROOT/$summary" || return 0
+	[[ -f "$PROJECT_ROOT/$summary" ]] || return 1
+	grep -qE '^Total: 0$' "$PROJECT_ROOT/$summary" || return 1
 
 	local with_class total
 	with_class="$(run_sh "grep -rlE '^[[:space:]]*(final |abstract )?class ' --include='*.php' ${PROJECT_SOURCE_DIRS} 2>/dev/null | wc -l" | tr -d '[:space:]')"
@@ -1017,24 +1026,53 @@ array_filter(
 EOF
 }
 
-# The fastest suite that has tests in it, so a survivor is reported quickly.
-_counterfactual_suite() {
-	if [[ -n "$(_config_with_tests .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml || true)" ]]; then
-		printf 'test'
-	elif [[ -n "$(_config_with_tests .config/phpunit.integration.xml.dist .config/phpunit.integration.xml || true)" ]]; then
-		printf 'integration'
-	fi
+# The PHPUnit config that has tests in it, for whichever command needs one.
+_tests_config() {
+	_config_with_tests \
+		.config/phpunit.xml.dist .config/phpunit.xml \
+		.config/phpunit.integration.xml.dist .config/phpunit.integration.xml \
+		phpunit.xml.dist phpunit.xml
+}
+
+# The `file:line` pairs the coverage report says were executed.
+#
+# PHPUnit writes a covered line as `<line nr="19">` with a `<covered by="…"/>`
+# child and an uncovered one as a self-closing `<line nr="20"/>`, so the whole
+# distinction is whether the tag closes on the same line. That is enough for
+# awk, and it avoids needing an XML parser in a runtime that must run with no
+# dependencies.
+_covered_lines() {
+	local dir="$1" report name
+	while read -r report; do
+		[[ -n "$report" ]] || continue
+		name="${report#"$PROJECT_ROOT/$dir"/}"
+		awk -v f="${name%.xml}" '
+			/<line nr="/ {
+				if (match($0, /nr="[0-9]+"/)) { n = substr($0, RSTART + 4, RLENGTH - 5) }
+				if ($0 ~ /\/>[[:space:]]*$/) { next }
+				print f ":" n
+			}
+		' "$report"
+	done < <(find "$PROJECT_ROOT/$dir" -name '*.xml' ! -name 'index.xml' ! -name 'junit.xml' 2>/dev/null | sort)
 }
 
 cmd_counterfactual() {
 	step "Counterfactual check on the diff (for code Infection cannot reach)"
 
-	local suite
-	suite="$(_counterfactual_suite)"
-	if [[ -z "$suite" ]]; then
+	local config
+	config="$(_tests_config || true)"
+	if [[ -z "$config" ]]; then
 		fail "no PHPUnit config declares a directory containing tests.
   A mutation only means something if a suite can disagree with it."
 	fi
+
+	# The command that runs that suite, derived from the config rather than
+	# chosen again, so the coverage report and the check can never disagree
+	# about which tests are being asked.
+	local suite="test"
+	[[ "$config" == *integration* ]] && suite="integration"
+
+	_coverage_driver
 
 	local base="${HARNESS_MUTATION_BASE:-origin/HEAD}"
 	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
@@ -1083,9 +1121,67 @@ cmd_counterfactual() {
 		return 0
 	fi
 
+	local substitutable
+	substitutable="$(printf '%s' "$candidates" | grep -c . || true)"
+
+	# Only the lines the suite actually executed.
+	#
+	# Infection does the same, and for the same reason: a mutation on a line
+	# nothing runs is not a weak assertion, it is no test at all, and reporting
+	# it as a survivor hides the difference between "your suite is weak" and
+	# "your suite is absent". Measured on zenpress: without this filter the
+	# command reported 12 survivors out of 12 and was unusable as a gate.
+	local coverage_dir=".cache/counterfactual-coverage"
+	run_sh "rm -rf ${coverage_dir@Q} && mkdir -p ${coverage_dir@Q}"
+	step "Coverage (${config}) — the check only asks about lines the suite ran"
+
+	local prefix=""
+	if [[ -f "$PROJECT_ROOT/.config/wp-tests.env" ]]; then
+		prefix="set -a; . ./.config/wp-tests.env; set +a; \
+			export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
+			       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
+			       TMPDIR=\"\$PWD/\$TMPDIR\";"
+	fi
+
+	# A failing suite makes every mutation look killed, which is the one way
+	# this gate could report something confidently and wrongly.
+	if ! run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+		--configuration=${config@Q} \
+		--coverage-xml=${coverage_dir@Q} \
+		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null; then
+		fail "the suite does not pass, so a surviving mutation would mean nothing.
+  Fix it first: bin/harness ${suite}"
+	fi
+
+	local -A is_covered=()
+	local pair
+	while read -r pair; do
+		[[ -n "$pair" ]] || continue
+		is_covered["$pair"]=1
+	done < <(_covered_lines "$coverage_dir")
+
+	local covered_candidates="" covered_total=0
+	while IFS=$'\t' read -r target pattern replacement; do
+		[[ -n "$target" ]] || continue
+		[[ -n "${is_covered[$target]:-}" ]] || continue
+		covered_candidates="${covered_candidates}${target}"$'\t'"${pattern}"$'\t'"${replacement}"$'\n'
+		covered_total=$(( covered_total + 1 ))
+	done <<< "$candidates"
+
+	printf '  %s substitutable changed line(s), %s of them executed by the suite\n' \
+		"$substitutable" "$covered_total"
+
+	if [[ "$covered_total" -eq 0 ]]; then
+		fail "the diff changes ${substitutable} line(s) of code the suite never runs.
+  There is no test to disagree with them, so this is not a passing gate: it is
+  a coverage finding. Infection mutates class methods only, and none of the
+  changed lines are both substitutable and executed.
+  See .agents/skills/test-author/SKILL.md."
+	fi
+
 	local limit="${HARNESS_COUNTERFACTUAL_MAX:-12}"
-	local total checked=0 killed=0 survived=0 skipped=0
-	total="$(printf '%s' "$candidates" | grep -c . || true)"
+	local total="$covered_total"
+	local checked=0 killed=0 survived=0 skipped=0
 
 	local work
 	work="$(mktemp -d)"
@@ -1135,9 +1231,9 @@ cmd_counterfactual() {
 		fi
 
 		cp "$work/current" "$PROJECT_ROOT/$file"
-	done <<< "$candidates"
+	done <<< "$covered_candidates"
 
-	printf '\n  %s checked of %s substitutable changed line(s): %s killed, %s survived' \
+	printf '\n  %s checked of %s executed changed line(s): %s killed, %s survived' \
 		"$checked" "$total" "$killed" "$survived"
 	[[ "$skipped" -gt 0 ]] && printf ', %s not valid PHP' "$skipped"
 	printf '\n'
@@ -1145,14 +1241,15 @@ cmd_counterfactual() {
 	# A cap that quietly leaves work undone is the same trap as a skipped test,
 	# and it has to be said before the failure or it is never read.
 	if [[ "$checked" -lt "$total" ]]; then
-		warn "only ${checked} of the ${total} substitutable line(s) were checked.
+		warn "only ${checked} of the ${total} executed changed line(s) were checked.
   Re-run with HARNESS_COUNTERFACTUAL_MAX=${total} to cover the whole diff."
 	fi
 
 	if [[ "$survived" -gt 0 ]]; then
-		fail "${survived} mutation(s) survived: the suite passes with that line
-  changed, so nothing it asserts depends on it. That is the finding this gate
-  exists to produce — see .agents/skills/test-author/SKILL.md."
+		fail "${survived} mutation(s) survived: the suite runs that line and still
+  passes with it changed, so nothing it asserts depends on it. That is the
+  finding this gate exists to produce — see
+  .agents/skills/test-author/SKILL.md."
 	fi
 }
 

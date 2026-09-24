@@ -162,11 +162,22 @@ node and knows the mutant parses, this rewrites text and has to check, so `php
 discarded rather than counted as a kill. The patterns are the unambiguous ones;
 bare `<` and `>` are absent because they also occur in `=>` and `->`.
 
-**It is not wired into the git hooks, and should not be yet.** It reports on
-every substitutable line in the diff, whereas Infection reports only on lines
-the coverage report marks as executed. On a project whose tests reach 2 of 90
-files it therefore fails on nearly everything — truthfully, but not usefully as
-a gate. Scoping it to covered lines the way Infection does is the next step.
+**It is wired into `pre-push`, next to `mutation`.** The two hand over to each
+other: when Infection has nothing to judge it says so and exits 0, and
+`counterfactual` answers for the lines the suite does execute. Without that
+split the gate was impossible to satisfy — zenpress generated zero mutants and
+could therefore never pass `pre-push`.
+
+It asks only about lines **the coverage report marks as executed**, which is what
+makes it a gate rather than a report. A mutation on a line nothing runs is not a
+weak assertion, it is no test at all, and counting it as a survivor hides the
+difference between "your suite is weak" and "your suite is absent". Measured:
+without the filter zenpress read "12 survivors out of 12"; with it, "2 of 2
+killed" and pass.
+
+The one thing it still fails on, and it is not a threshold anyone invented: the
+diff changes substitutable lines and the suite executes **none** of them. That is
+a coverage finding, and it exits 1 rather than passing quietly.
 
 Version constraints verified, not assumed: Infection `>= 0.32.7` for PHP 8.4,
 supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus

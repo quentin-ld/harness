@@ -24,6 +24,12 @@ else
 	fi
 fi
 
+# Infection builds mutants for class methods only — `ReflectionVisitor` returns
+# early when no class is in scope — so it sees nothing in a project written as
+# global functions. This is the same question asked of the lines the suite
+# executes, and for those projects it is the gate rather than a supplement.
+"$ROOT/bin/harness" counterfactual || status=1
+
 if [[ $status -ne 0 ]]; then
 	printf '\npre-push failed. Push with --no-verify only if the gate itself is broken,\n' >&2
 	printf 'and say so out loud when you do.\n' >&2
