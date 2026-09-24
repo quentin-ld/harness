@@ -1,0 +1,135 @@
+"""The site root as a sync target.
+
+The owner works by opening the **whole WordPress install** as the Reasonix
+workspace, not an individual project. Reasonix resolves project skills from the
+workspace root, so the skills that actually load during real work are the ones
+under ``<site>/.reasonix/skills/``.
+
+This was verified, not assumed: a probe skill written to
+``<site>/.reasonix/skills/`` loaded with ``scope: project`` through the
+workspace, while the same file under a project root is invisible from the site
+workspace. Per-project skills are still generated, because a developer who
+clones one project alone needs them; but they are not what the owner's own
+sessions load, and building only those would have shipped a harness that never
+runs.
+
+Two further facts that shape this module:
+
+- The pinned skill index is built at launch. A skill written mid-session is
+  loadable but will not appear in the index until Reasonix restarts.
+- The site root is not a git repository, so anything written there has no
+  version control safety net. Everything here is therefore reproducible from
+  this repository, which is versioned.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from harness import HARNESS_VERSION
+from harness.registry import load_projects
+from harness.sources import ALL, BLOCK, OWNED, SourceFile
+from harness.sync import SyncResult, sync_root
+
+SITE_AGENTS_BLOCK = "site/blocks/AGENTS.site.md"
+FLEET_SKILL = "site/reasonix/fleet/SKILL.md"
+HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
+
+DEFAULT_SITE_URL_SUFFIX = "ddev.site"
+
+
+def site_sources() -> list[SourceFile]:
+    """What the generator writes at the site root."""
+    scope = frozenset({ALL})
+    return [
+        SourceFile(
+            klass=BLOCK,
+            src=SITE_AGENTS_BLOCK,
+            dest="AGENTS.md",
+            scope=scope,
+            note="fleet control plane: what this workspace is and how to onboard",
+        ),
+        SourceFile(
+            klass=OWNED,
+            src=FLEET_SKILL,
+            dest=".reasonix/skills/fleet/SKILL.md",
+            scope=scope,
+            note="routing and onboarding across the fleet",
+        ),
+        SourceFile(
+            klass=OWNED,
+            src=HARNESS_SKILL,
+            dest=".reasonix/skills/harness/SKILL.md",
+            scope=scope,
+            note="managing the harness itself",
+        ),
+    ]
+
+
+def site_name(site: Path) -> str:
+    """The DDEV project name, which is also the site's hostname."""
+    config = site / ".ddev/config.yaml"
+    if config.is_file():
+        match = re.search(
+            r"^name:\s*(\S+)", config.read_text(encoding="utf-8"), re.MULTILINE
+        )
+        if match:
+            return match.group(1)
+    return site.name
+
+
+def fleet_table(site: Path) -> str:
+    """A markdown table of every project the generator manages.
+
+    The onboarding column reports what exists, not what should exist: sending an
+    agent to a file that is not there reads as a broken repository rather than
+    an unfinished one.
+    """
+    projects, skipped = load_projects(site)
+    rows = [
+        "| directory | kind | text domain | php | onboarding |",
+        "|---|---|---|---|---|",
+    ]
+    for project in projects:
+        if project.has_agents:
+            onboarding = f"`{project.rel_web_root or project.slug}/AGENTS.md`"
+        else:
+            onboarding = "not yet written"
+        rows.append(
+            f"| `{project.root.name}` | {project.kind} | `{project.text_domain}` "
+            f"| {project.php_min or '?'} | {onboarding} |"
+        )
+    if skipped:
+        rows.append("")
+        rows.append("Not managed (no plugin or theme header, or third-party):")
+        rows.append("")
+        for line in skipped:
+            rows.append(f"- {line}")
+    return "\n".join(rows)
+
+
+def site_facts(site: Path) -> dict[str, str]:
+    projects, _ = load_projects(site)
+    name = site_name(site)
+    return {
+        "HARNESS_VERSION": HARNESS_VERSION,
+        "SITE_NAME": name,
+        "SITE_URL": f"https://{name}.{DEFAULT_SITE_URL_SUFFIX}",
+        "SITE_PATH": str(site),
+        "FLEET_COUNT": str(len(projects)),
+        "FLEET_TABLE": fleet_table(site),
+        "FLEET_SLUGS": ", ".join(f"`{p.root.name}`" for p in projects),
+    }
+
+
+def sync_site(site: Path, *, apply: bool = True) -> SyncResult:
+    """Render the fleet control plane at the site root."""
+    return sync_root(
+        site,
+        label=f"{site.name} (site root)",
+        facts=site_facts(site),
+        sources=site_sources(),
+        meta={"slug": site.name, "kind": "site", "text_domain": ""},
+        apply=apply,
+    )

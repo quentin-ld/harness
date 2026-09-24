@@ -16,8 +16,12 @@ from harness.registry import (
     load_projects,
 )
 from harness.render import RenderError
+from harness.rollout import RolloutError, load as load_rollout
+from harness.sources import audit_skills
 from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
 from harness import skills as skills_pkg
+from harness.site import site_facts, sync_site
+from harness.sync import SyncResult, mark_drift
 
 EXIT_OK = 0
 EXIT_DRIFT = 1
@@ -78,31 +82,54 @@ def cmd_projects(args: argparse.Namespace) -> int:
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
-    projects, skipped = load_projects(Path(args.site))
-    projects = _select(projects, args.project)
-    if not projects:
-        print("error: no project matched", file=sys.stderr)
-        return EXIT_ERROR
+    site = Path(args.site)
+    rollout = load_rollout()
+    projects, skipped = load_projects(site)
+
+    if args.project:
+        projects = _select(projects, args.project)
+    elif not args.all:
+        # The rollout order is enforced, not documented. Syncing ahead of it is
+        # how the fleet ends up with a fifth maturity tier.
+        deferred = [p for p in projects if not rollout.covers(p.slug)]
+        projects = [p for p in projects if rollout.covers(p.slug)]
+        if deferred:
+            print(
+                f"rollout stage {rollout.current}: deferring {len(deferred)} project(s) "
+                f"({', '.join(p.slug for p in deferred[:3])}"
+                f"{', …' if len(deferred) > 3 else ''}) — use --all to override",
+                file=sys.stderr,
+            )
 
     only = [part for part in (args.only or "").replace(",", " ").split() if part] or None
-    problems = 0
-    changed = 0
+    results = []
 
-    for project in projects:
-        result = (
-            check_drift(project)
-            if args.check
-            else sync_project(project, apply=True, only=only)
-        )
-        print(f"{project.root.name} ({project.kind}, {project.text_domain})")
+    if args.site_only:
+        results.append(sync_site(site, apply=not args.check))
+    else:
+        # No "no project matched" guard here: `_select` already fails loudly on
+        # a name that does not exist, so an empty list means the rollout
+        # deferred everything, which is a normal state and not an error.
+        for project in projects:
+            results.append(
+                check_drift(project)
+                if args.check
+                else sync_project(project, apply=True, only=only)
+            )
+        if args.include_site or not args.project:
+            results.append(_check_site(site) if args.check else sync_site(site))
+
+    problems = sum(len(result.problems) for result in results)
+    changed = sum(len(result.changed) for result in results)
+
+    for result in results:
+        print(result.label)
         for action in result.actions:
             if action.status == UNCHANGED and not args.verbose:
                 continue
             print(str(action))
         if result.manifest_path and not args.check:
-            print(f"  manifest -> {result.manifest_path.relative_to(project.root)}")
-        changed += len(result.changed)
-        problems += len(result.problems)
+            print(f"  manifest -> {result.manifest_path.relative_to(result.root)}")
 
     for line in skipped:
         print(f"skipped: {line}")
@@ -123,8 +150,27 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _check_site(site: Path) -> SyncResult:
+    """Report site drift against the previous manifest, same as a project."""
+    result = sync_site(site, apply=False)
+    return mark_drift(result, _read_manifest(site).get("files") or {})
+
+
+def _read_manifest(root: Path) -> dict:
+    path = root / ".harness/manifest.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
-    projects, skipped = load_projects(Path(args.site))
+    site = Path(args.site)
+    rollout = load_rollout()
+    projects, skipped = load_projects(site)
     projects = _select(projects, args.project)
 
     replicas = (
@@ -132,6 +178,27 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     )
 
     findings: list[str] = []
+
+    adopted = [p for p in projects if rollout.covers(p.slug)]
+    deferred = [p for p in projects if not rollout.covers(p.slug)]
+    if not args.all:
+        # Nagging about projects the rollout deliberately has not reached is
+        # how a report becomes noise and stops being read.
+        projects = adopted
+
+    # The site root is where the owner's workspace points, so a missing control
+    # plane means the agent starts every session with no idea which of the
+    # projects it is looking at.
+    if not (site / ".agents").is_dir() and not (site / ".harness/manifest.json").is_file():
+        findings.append(
+            "site root: no fleet control plane — run `harness sync --site-only`. "
+            "Without it the agent gets no context when the workspace is the site"
+        )
+    else:
+        site_result = _check_site(site)
+        for action in site_result.problems:
+            findings.append(f"site root: {action.dest} is {action.status}")
+
     for project in projects:
         manifest = project.root / ".harness/manifest.json"
         if not manifest.is_file():
@@ -150,19 +217,32 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             )
         if not project.has_tests:
             findings.append(f"{project.slug}: no tests/ directory")
+        for label, problem in audit_skills(project):
+            findings.append(
+                f"{project.slug}: {label}: {problem.level}: {problem.message}"
+            )
         for replica in replicas.get(project.root, []):
             same = "same commit" if replica.commit == project.commit else "DIVERGED"
             findings.append(
                 f"{project.slug}: replicated at {replica.path} ({same}, {replica.commit})"
             )
 
-    print(f"wp-harness doctor — {len(projects)} project(s)")
+    print(
+        f"wp-harness doctor — {len(adopted)} adopted, {len(deferred)} deferred "
+        f"· rollout stage {rollout.current}"
+    )
     if not findings:
         print("  no findings.")
     for finding in findings:
         print(f"  ! {finding}")
     for line in skipped:
         print(f"  skipped: {line}")
+    if deferred:
+        stages = sorted({rollout.stage_of(p.slug) or 0 for p in deferred})
+        print(
+            f"  deferred (stages {', '.join(str(s) for s in stages)}): "
+            f"{', '.join(p.slug for p in deferred)}"
+        )
     return EXIT_OK
 
 
@@ -205,13 +285,40 @@ def build_parser() -> argparse.ArgumentParser:
     p_sync = sub.add_parser("sync", help="render the harness into projects")
     p_sync.add_argument("--project", nargs="*", help="restrict to these slugs")
     p_sync.add_argument("--only", help="restrict to these destination paths")
+    # `dest` is explicit: a bare `--site` here would overwrite the global
+    # `--site <path>` in the same namespace, and argparse would happily store a
+    # boolean where every command expects a path.
+    p_sync.add_argument(
+        "--site",
+        action="store_true",
+        dest="include_site",
+        help="also sync the site control plane",
+    )
+    p_sync.add_argument(
+        "--site-only",
+        action="store_true",
+        dest="site_only",
+        help="sync only the site control plane",
+    )
     p_sync.add_argument("--check", action="store_true", help="report drift, write nothing")
+    p_sync.add_argument(
+        "--all",
+        action="store_true",
+        dest="all",
+        help="sync every project, ignoring the rollout order in rollout.toml",
+    )
     p_sync.add_argument("-v", "--verbose", action="store_true", help="show unchanged")
     p_sync.set_defaults(func=cmd_sync)
 
     p_doctor = sub.add_parser("doctor", help="report drift, gaps and replicas")
     p_doctor.add_argument("--project", nargs="*", help="restrict to these slugs")
     p_doctor.add_argument("--no-replicas", action="store_true")
+    p_doctor.add_argument(
+        "--all",
+        action="store_true",
+        dest="all",
+        help="include projects deferred by the rollout order",
+    )
     p_doctor.set_defaults(func=cmd_doctor)
 
     p_env = sub.add_parser("env", help="show resolved project facts")
@@ -232,6 +339,9 @@ def main(argv: list[str] | None = None) -> int:
         return int(args.func(args))
     except (SyncError, ProjectError, RenderError) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except RolloutError as exc:
+        print(f"error: rollout configuration is broken: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

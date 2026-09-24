@@ -12,10 +12,10 @@ status=0
 
 python3 -m unittest discover -s tests -t . || status=1
 
-# Generated projects must be in sync with their sources. A stale project is a
-# harness bug that someone else's checkout will inherit.
-if ! ./bin/harness sync --check --project updatronix updatronix-pro; then
-	printf 'pre-commit: generated projects are stale — run `./bin/harness sync`.\n' >&2
+# Generated output must match its sources — projects and the site control
+# plane alike. A stale file is a harness bug someone else's session inherits.
+if ! ./bin/harness sync --check; then
+	printf 'pre-commit: generated output is stale — run `./bin/harness sync`.\n' >&2
 	status=1
 fi
 

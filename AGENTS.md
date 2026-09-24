@@ -40,6 +40,13 @@ at run time, the change is wrong.
 | `mirrors/` | large documentation mirrors, moved out of the projects (DESIGN 8) |
 | `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
 | `distilled/` | distillation briefs, awaiting promotion into `sources/` |
+| `rollout.toml` | the adoption order, enforced by the generator (ADR 0002) |
+| `docs/adr/` | decisions taken after the DESIGN freeze |
+
+Two kinds of target are generated: **projects** (plugins and themes) and the
+**site root**, which is where the owner's Reasonix workspace actually points.
+Reasonix resolves skills from the workspace root only, so the fleet control
+plane has to live at the site — see ADR 0001.
 
 ## Ownership classes
 
@@ -49,6 +56,8 @@ Choosing the wrong class is the most expensive mistake available here:
 - `owned` — the whole file is ours. Only for files nobody has a reason to edit.
 - `block` — a marked region inside a hand-written file. **Default choice.**
 - `merge` — declared keys inside a structured file.
+- `mirror` — regenerated from another file **in the same project**, such as
+  `.agents/skills/<name>/SKILL.md` → `.reasonix/skills/<name>/SKILL.md`.
 - `adopt` — never written; only checked and reported.
 
 Never widen a class to make a sync simpler. That trade destroys someone's work.

@@ -14,6 +14,7 @@ from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
+from harness.sources import audit_skills
 from harness.sync import (
     CREATED,
     MANIFEST_REL,
@@ -266,6 +267,161 @@ class ClassifyStatusTest(SyncFixture):
     def test_no_source_reports_an_error(self) -> None:
         result = sync_project(self.project, apply=False)
         self.assertEqual([str(a) for a in result.problems], [])
+
+
+class SkillMirrorTest(SyncFixture):
+    """The `.agents/skills` -> `.reasonix/skills` transform.
+
+    Reasonix resolves a skill by its folder and reads its frontmatter, so a
+    wrong generated file means the agent loads a playbook under the wrong name
+    or does not load it at all.
+    """
+
+    CANONICAL = (
+        "---\n"
+        "name: architect\n"
+        "description: >-\n"
+        "  Full dev cycle. Planning tier for clarify and plan; worker tier after\n"
+        "  approval. Start every change here.\n"
+        "---\n"
+        "# Architect\n"
+        "\n"
+        "Body text that must survive verbatim.\n"
+    )
+
+    def add_skill(self, folder: str, text: str) -> Path:
+        directory = self.project_root / ".agents/skills" / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / "SKILL.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def mirrored(self, folder: str) -> str:
+        return (
+            self.project_root / ".reasonix/skills" / folder / "SKILL.md"
+        ).read_text(encoding="utf-8")
+
+    def test_writes_the_mirror(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        self.assertTrue(
+            (self.project_root / ".reasonix/skills/architect/SKILL.md").is_file()
+        )
+
+    def test_folds_the_description_onto_one_line(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        text = self.mirrored("architect")
+        self.assertIn(
+            "description: Full dev cycle. Planning tier for clarify and plan; "
+            "worker tier after approval. Start every change here.\n",
+            text,
+        )
+        self.assertNotIn(">-", text)
+
+    def test_preserves_the_body_verbatim(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        self.assertIn("Body text that must survive verbatim.", self.mirrored("architect"))
+
+    def test_result_starts_like_a_real_skill(self) -> None:
+        # Shape check against the working skills in the owner's other project:
+        # ---, name, description, ---, blank, then the body.
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        lines = self.mirrored("architect").splitlines()
+        self.assertEqual(lines[0], "---")
+        self.assertEqual(lines[1], "name: architect")
+        self.assertTrue(lines[2].startswith("description: "))
+        self.assertEqual(lines[3], "---")
+        self.assertEqual(lines[4], "")
+        self.assertEqual(lines[5], "# Architect")
+
+    def test_folder_name_wins_over_a_disagreeing_frontmatter(self) -> None:
+        self.add_skill("architect", self.CANONICAL.replace("name: architect", "name: resume"))
+        result = sync_project(self.project)
+        self.assertFalse(
+            (self.project_root / ".reasonix/skills/architect/SKILL.md").is_file()
+        )
+        action = next(a for a in result.actions if a.klass == "mirror")
+        self.assertEqual(action.status, "error")
+        self.assertIn("does not match folder", action.detail)
+
+    def test_a_document_without_frontmatter_is_an_error(self) -> None:
+        self.add_skill("broken", "# No frontmatter\n\ntext\n")
+        result = sync_project(self.project)
+        action = next(a for a in result.actions if a.dest.endswith("broken/SKILL.md"))
+        self.assertEqual(action.status, "error")
+
+    def test_manifest_records_the_canonical_source(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        manifest = json.loads((self.project_root / MANIFEST_REL).read_text("utf-8"))
+        entry = manifest["files"][".reasonix/skills/architect/SKILL.md"]
+        self.assertEqual(entry["class"], "mirror")
+        self.assertEqual(entry["from"], ".agents/skills/architect/SKILL.md")
+
+    def test_is_idempotent(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        first = self.mirrored("architect")
+        result = sync_project(self.project)
+        self.assertEqual(self.mirrored("architect"), first)
+        self.assertEqual(result.changed, [])
+
+    def test_a_hand_edited_mirror_is_regenerated(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        target = self.project_root / ".reasonix/skills/architect/SKILL.md"
+        target.write_text("sabotage\n", encoding="utf-8")
+        sync_project(self.project)
+        self.assertIn("Body text that must survive verbatim.", self.mirrored("architect"))
+
+    def test_editing_the_canonical_file_propagates(self) -> None:
+        self.add_skill("architect", self.CANONICAL)
+        sync_project(self.project)
+        self.add_skill("architect", self.CANONICAL + "\nAppended line.\n")
+        sync_project(self.project)
+        self.assertIn("Appended line.", self.mirrored("architect"))
+
+    def test_a_skill_referencing_a_project_fact_gets_it_rendered(self) -> None:
+        self.add_skill(
+            "architect",
+            "---\nname: architect\ndescription: Text domain is {{PROJECT_TEXT_DOMAIN}}.\n"
+            "---\n\nBody.\n",
+        )
+        sync_project(self.project)
+        self.assertIn("description: Text domain is updatronix.", self.mirrored("architect"))
+
+    def test_a_project_without_agents_skills_gets_no_reasonix_dir(self) -> None:
+        sync_project(self.project)
+        self.assertFalse((self.project_root / ".reasonix").exists())
+
+
+class AuditSkillsTest(SyncFixture):
+    def add_skill(self, folder: str, description: str) -> None:
+        directory = self.project_root / ".agents/skills" / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "SKILL.md").write_text(
+            f"---\nname: {folder}\ndescription: {description}\n---\n\nBody.\n",
+            encoding="utf-8",
+        )
+        self.project = Project.load(self.project_root)
+
+    def test_clean_skills_produce_no_findings(self) -> None:
+        self.add_skill("architect", "Full dev cycle. Start every change here.")
+        self.assertEqual(audit_skills(self.project), [])
+
+    def test_duplicate_descriptions_are_reported(self) -> None:
+        self.add_skill("architect", "Same sentence for both.")
+        self.add_skill("resume", "Same sentence for both.")
+        findings = audit_skills(self.project)
+        self.assertEqual(len(findings), 2)
+        self.assertTrue(all(problem.level == "warn" for _, problem in findings))
+        self.assertIn("ambiguous", findings[0][1].message)
+
+    def test_a_missing_skill_directory_is_not_an_error(self) -> None:
+        self.assertEqual(audit_skills(self.project), [])
 
 
 if __name__ == "__main__":

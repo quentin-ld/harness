@@ -72,6 +72,18 @@ class ReplaceBlockTest(unittest.TestCase):
         with self.assertRaises(R.RenderError):
             R.replace_block(f"{block}\n{block}", "payload")
 
+    def test_a_payload_carrying_its_own_markers_is_refused(self) -> None:
+        # Without this guard the second sync finds the marker *inside* the
+        # content and starts replacing from there, silently corrupting the file
+        # and compounding on every subsequent run.
+        for payload in (
+            f"prose mentioning {R.BLOCK_START} inline",
+            f"prose mentioning {R.BLOCK_END} inline",
+        ):
+            with self.subTest(payload=payload):
+                with self.assertRaises(R.RenderError):
+                    R.replace_block("body\n", payload)
+
     def test_does_not_confuse_similarly_named_markers(self) -> None:
         document = "<!-- harness:start-notes -->keep<!-- harness:end-notes -->\n"
         result = R.replace_block(document, "payload")

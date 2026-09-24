@@ -1,0 +1,290 @@
+"""Command line tests.
+
+The CLI is the only interface the owner and the agent actually use, and it is
+where two separate `--site` flags once collided in the same argparse namespace,
+storing a boolean where every command expected a path. The parser is
+exercised here so that class of bug fails a test instead of a command.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from harness.cli import build_parser, main
+from harness.rollout import Rollout
+
+PLUGIN_MAIN = """<?php
+/**
+ * Plugin Name: Fixture
+ * Requires PHP: 8.1
+ * Text Domain: fixture
+ */
+"""
+
+
+class CliFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name)
+        (self.site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        (self.site / ".ddev").mkdir()
+        (self.site / ".ddev/config.yaml").write_text(
+            "name: fixture-site\ntype: wordpress\n", encoding="utf-8"
+        )
+
+    def add_project(self, slug: str = "fixture") -> Path:
+        root = self.site / "wp-content/plugins" / slug
+        root.mkdir(parents=True)
+        # The registry deliberately only adopts git repositories: a directory
+        # in wp-content is not a project until it has a history to protect.
+        (root / ".git").mkdir()
+        (root / f"{slug}.php").write_text(PLUGIN_MAIN, encoding="utf-8")
+        return root
+
+    def run_cli(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = main(["--site", str(self.site), *argv])
+        return code, out.getvalue(), err.getvalue()
+
+
+class ParserTest(unittest.TestCase):
+    def test_global_site_flag_is_a_path(self) -> None:
+        args = build_parser().parse_args(["--site", "/tmp/x", "projects"])
+        self.assertEqual(args.site, "/tmp/x")
+
+    def test_sync_site_flag_does_not_shadow_the_path(self) -> None:
+        # The regression this file exists for.
+        args = build_parser().parse_args(
+            ["--site", "/tmp/x", "sync", "--site"]
+        )
+        self.assertEqual(args.site, "/tmp/x")
+        self.assertIs(args.include_site, True)
+
+    def test_site_only_is_its_own_attribute(self) -> None:
+        args = build_parser().parse_args(["--site", "/tmp/x", "sync", "--site-only"])
+        self.assertEqual(args.site, "/tmp/x")
+        self.assertIs(args.site_only, True)
+        self.assertIs(args.include_site, False)
+
+
+class ProjectsCommandTest(CliFixture):
+    def test_lists_detected_projects(self) -> None:
+        self.add_project("updatronix")
+        code, out, _ = self.run_cli("projects")
+        self.assertEqual(code, 0)
+        self.assertIn("updatronix", out)
+
+    def test_json_output_is_parseable(self) -> None:
+        self.add_project()
+        _, out, _ = self.run_cli("projects", "--json")
+        data = json.loads(out)
+        self.assertEqual(data[0]["slug"], "fixture")
+        self.assertEqual(data[0]["kind"], "plugin")
+
+
+class SyncCommandTest(CliFixture):
+    def test_sync_writes_the_project(self) -> None:
+        root = self.add_project()
+        code, out, _ = self.run_cli("sync")
+        self.assertEqual(code, 0)
+        self.assertTrue((root / "bin/harness").is_file())
+        self.assertIn("bin/harness", out)
+
+    def test_sync_includes_the_site_control_plane_by_default(self) -> None:
+        self.add_project()
+        self.run_cli("sync")
+        self.assertTrue((self.site / ".reasonix/skills/fleet/SKILL.md").is_file())
+        self.assertTrue((self.site / "AGENTS.md").is_file())
+
+    def test_check_reports_drift_and_writes_nothing(self) -> None:
+        self.add_project()
+        code, out, err = self.run_cli("sync", "--check")
+        self.assertEqual(code, 1)
+        self.assertIn("out of date", err)
+        self.assertFalse((self.site / ".reasonix").exists())
+
+    def test_check_returns_clean_after_sync(self) -> None:
+        self.add_project()
+        self.run_cli("sync")
+        code, out, _ = self.run_cli("sync", "--check")
+        self.assertEqual(code, 0)
+        self.assertIn("in sync", out)
+
+    def test_site_only_skips_projects(self) -> None:
+        root = self.add_project()
+        code, _, _ = self.run_cli("sync", "--site-only")
+        self.assertEqual(code, 0)
+        self.assertTrue((self.site / ".reasonix/skills/fleet/SKILL.md").is_file())
+        self.assertFalse((root / "bin/harness").exists())
+
+    def test_project_restriction_skips_the_site(self) -> None:
+        root = self.add_project("chosen")
+        self.add_project("other")
+        self.run_cli("sync", "--project", "chosen")
+        self.assertTrue((root / "bin/harness").is_file())
+        self.assertFalse((self.site / ".reasonix").exists())
+
+    def test_unknown_project_exits_with_an_error(self) -> None:
+        self.add_project()
+        with self.assertRaises(SystemExit):
+            self.run_cli("sync", "--project", "nope")
+
+    def test_only_restricts_the_destination(self) -> None:
+        root = self.add_project()
+        self.run_cli("sync", "--project", "fixture", "--only", "bin/harness")
+        self.assertTrue((root / "bin/harness").is_file())
+        self.assertFalse((root / "AGENTS.md").exists())
+
+
+class SiteControlPlaneTest(CliFixture):
+    def render(self, relative: str) -> str:
+        return (self.site / relative).read_text(encoding="utf-8")
+
+    def test_agents_md_names_every_project(self) -> None:
+        self.add_project("updatronix")
+        self.add_project("zenpress")
+        self.run_cli("sync", "--site-only")
+        agents = self.render("AGENTS.md")
+        self.assertIn("updatronix", agents)
+        self.assertIn("zenpress", agents)
+
+    def test_agents_md_states_the_project_count(self) -> None:
+        self.add_project()
+        self.run_cli("sync", "--site-only")
+        self.assertIn("**1 git repositories**", self.render("AGENTS.md"))
+
+    def test_agents_md_resolves_the_site_url(self) -> None:
+        self.add_project()
+        self.run_cli("sync", "--site-only")
+        self.assertIn("https://fixture-site.ddev.site", self.render("AGENTS.md"))
+
+    def test_fleet_skill_is_loadable_shape(self) -> None:
+        self.add_project()
+        self.run_cli("sync", "--site-only")
+        lines = self.render(".reasonix/skills/fleet/SKILL.md").splitlines()
+        self.assertEqual(lines[0], "---")
+        self.assertEqual(lines[1], "name: fleet")
+        self.assertTrue(lines[2].startswith("description: "))
+        self.assertEqual(lines[3], "---")
+
+    def test_no_unrendered_tokens_anywhere(self) -> None:
+        self.add_project()
+        self.run_cli("sync", "--site-only")
+        for relative in (
+            "AGENTS.md",
+            ".reasonix/skills/fleet/SKILL.md",
+            ".reasonix/skills/harness/SKILL.md",
+        ):
+            with self.subTest(relative=relative):
+                self.assertNotIn("{{", self.render(relative))
+
+    def test_site_sync_is_idempotent(self) -> None:
+        self.add_project()
+        self.run_cli("sync", "--site-only")
+        first = self.render("AGENTS.md")
+        code, out, _ = self.run_cli("sync", "--site-only")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.render("AGENTS.md"), first)
+        self.assertIn("0 file(s) written", out)
+
+    def test_hand_written_site_agents_md_survives(self) -> None:
+        self.add_project()
+        agents = self.site / "AGENTS.md"
+        agents.write_text("# Notes I wrote myself\n\nKeep this.\n", encoding="utf-8")
+        self.run_cli("sync", "--site-only")
+        text = agents.read_text(encoding="utf-8")
+        self.assertIn("Keep this.", text)
+        self.assertIn("harness:start", text)
+
+
+class RolloutGuardTest(CliFixture):
+    """The generator refuses to run ahead of `rollout.toml`.
+
+    This is a regression guard: the first full `harness sync` touched all
+    thirteen projects because the order was prose in DESIGN.md and nothing
+    enforced it.
+    """
+
+    def defer(self, slug: str) -> None:
+        patch = mock.patch(
+            "harness.cli.load_rollout",
+            return_value=Rollout(current=2, stages={2: (), 3: (slug,)}),
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_deferred_project_is_skipped(self) -> None:
+        root = self.add_project("deferred-one")
+        self.add_project("free-one")
+        self.defer("deferred-one")
+        code, _, err = self.run_cli("sync")
+        self.assertEqual(code, 0)
+        self.assertFalse((root / "bin/harness").exists())
+        self.assertIn("deferring", err)
+
+    def test_an_unscheduled_project_still_syncs(self) -> None:
+        root = self.add_project("free-one")
+        self.defer("some-other-project")
+        self.run_cli("sync")
+        self.assertTrue((root / "bin/harness").is_file())
+
+    def test_all_overrides_the_rollout(self) -> None:
+        root = self.add_project("deferred-one")
+        self.defer("deferred-one")
+        code, _, _ = self.run_cli("sync", "--all")
+        self.assertEqual(code, 0)
+        self.assertTrue((root / "bin/harness").is_file())
+
+    def test_naming_the_project_overrides_the_rollout(self) -> None:
+        root = self.add_project("deferred-one")
+        self.defer("deferred-one")
+        code, _, _ = self.run_cli("sync", "--project", "deferred-one")
+        self.assertEqual(code, 0)
+        self.assertTrue((root / "bin/harness").is_file())
+
+    def test_check_mode_uses_the_same_filter(self) -> None:
+        # Otherwise the pre-commit hook would report deferred projects as stale
+        # forever, and the hook would be turned off.
+        self.add_project("deferred-one")
+        self.defer("deferred-one")
+        self.run_cli("sync", "--site-only")  # the site is never deferred
+        code, out, _ = self.run_cli("sync", "--check")
+        self.assertEqual(code, 0)
+        self.assertNotIn("deferred-one", out)
+
+    def test_doctor_does_not_nag_about_deferred_projects(self) -> None:
+        self.add_project("deferred-one")
+        self.defer("deferred-one")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("1 deferred", out)
+        self.assertNotIn("deferred-one: never synced", out)
+
+
+class DoctorCommandTest(CliFixture):
+    def test_reports_a_missing_control_plane(self) -> None:
+        self.add_project()
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("no fleet control plane", out)
+
+    def test_is_quiet_about_the_control_plane_once_synced(self) -> None:
+        self.add_project()
+        self.run_cli("sync")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertNotIn("no fleet control plane", out)
+
+    def test_reports_a_project_never_synced(self) -> None:
+        self.add_project()
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("never synced", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

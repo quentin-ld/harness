@@ -1,0 +1,33 @@
+# Rollout order for the harness. See DESIGN.md section 10.
+#
+# The reason this is a file and not a paragraph: the order was prose, and prose
+# lost. The first `harness sync` with no arguments touched all thirteen
+# projects, which is precisely how a fleet ends up with a fifth maturity tier
+# instead of an aligned one. The generator now refuses to run ahead of this
+# list unless it is told to, explicitly, with `--all`.
+#
+# A slug joins the next stage only after the projects in the current one are
+# green: gates passing, not merely synced.
+
+current = 2
+
+[stages]
+2 = ["updatronix", "updatronix-pro"]
+
+# Planned, not yet started. Add a slug here when its turn comes, and bump
+# `current` in the same change.
+3 = ["zenpress"]
+
+4 = [
+    "anrh-theme",
+    "atelierdudome-theme",
+    "basecoat",
+    "basecoat-gp",
+    "holdmywp-theme",
+    "holidayinarles-theme",
+    "le-bal-des-temps-daeli-theme",
+    "peashup-theme",
+    "tdf-theme",
+    "trolinenn-theme",
+    "peashup-maintenance-mode",
+]

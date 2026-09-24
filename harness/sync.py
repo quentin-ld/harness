@@ -15,7 +15,17 @@ from typing import Any, Iterable
 from harness import HARNESS_VERSION
 from harness import render as R
 from harness.project import Project
-from harness.sources import BLOCK, MERGE, OWNED, SOURCES_DIR, SourceFile, for_project
+from harness.skilldoc import SkillDocError
+from harness.sources import (
+    BLOCK,
+    MERGE,
+    MIRROR,
+    OWNED,
+    SOURCES_DIR,
+    SourceFile,
+    for_project,
+    prepare_skill,
+)
 
 MANIFEST_REL = Path(".harness/manifest.json")
 
@@ -51,7 +61,8 @@ class Action:
 
 @dataclass
 class SyncResult:
-    project: Project
+    root: Path
+    label: str
     actions: list[Action]
     manifest_path: Path | None = None
 
@@ -128,59 +139,107 @@ def sync_project(
     With ``apply=False`` nothing is written and the result describes what would
     change, which is what the ``--check`` mode of the CLI reports.
     """
-    facts = project.facts(HARNESS_VERSION)
-    manifest = _load_manifest(project.root)
+    return sync_root(
+        project.root,
+        label=f"{project.root.name} ({project.kind}, {project.text_domain})",
+        facts=project.facts(HARNESS_VERSION),
+        sources=for_project(project),
+        meta={
+            "slug": project.slug,
+            "kind": project.kind,
+            "text_domain": project.text_domain,
+            "remote": project.remote,
+            "commit": project.commit,
+        },
+        apply=apply,
+        only=only,
+    )
+
+
+def sync_root(
+    root: Path,
+    *,
+    label: str,
+    facts: dict[str, str],
+    sources: list[SourceFile],
+    meta: dict[str, Any],
+    apply: bool = True,
+    only: Iterable[str] | None = None,
+) -> SyncResult:
+    """Render a set of sources into a root.
+
+    Shared by projects and by the site root. The site root is not a WordPress
+    plugin or theme, but it is where the agent's workspace actually points, so
+    it needs the same guarantees.
+    """
+    manifest = _load_manifest(root)
     files: dict[str, Any] = dict(manifest.get("files") or {})
     actions: list[Action] = []
 
     selected = set(only) if only else None
 
-    for source in for_project(project):
+    for source in sources:
         if selected is not None and source.dest not in selected:
             continue
-        actions.append(_apply_source(project, source, facts, files, apply=apply))
+        actions.append(_apply_source(root, source, facts, files, apply=apply))
 
     if apply:
         manifest.update(
             {
                 "harness_version": HARNESS_VERSION,
-                "slug": project.slug,
-                "kind": project.kind,
-                "text_domain": project.text_domain,
-                "remote": project.remote,
-                "commit": project.commit,
                 "files": files,
+                **meta,
             }
         )
-        manifest_path = _dump_manifest(project.root, manifest)
+        manifest_path = _dump_manifest(root, manifest)
     else:
         manifest_path = None
 
-    return SyncResult(project=project, actions=actions, manifest_path=manifest_path)
+    return SyncResult(root=root, label=label, actions=actions, manifest_path=manifest_path)
 
 
 def _template_text(source: SourceFile) -> str:
+    """Raw text of a template under ``sources/``."""
     path = SOURCES_DIR / source.src
     if not path.is_file():
         raise SyncError(f"missing template: {source.src}")
     return path.read_text(encoding="utf-8")
 
 
+def _source_text(source: SourceFile, root: Path) -> str:
+    """Raw text of the source file, wherever the declaration puts it."""
+    if source.from_project:
+        path = _resolve_within(root, source.src)
+        if not path.is_file():
+            raise SyncError(f"missing project file: {source.src}")
+        return path.read_text(encoding="utf-8")
+    return _template_text(source)
+
+
 def _apply_source(
-    project: Project,
+    root: Path,
     source: SourceFile,
     facts: dict[str, str],
     files: dict[str, Any],
     *,
     apply: bool,
 ) -> Action:
-    target = _resolve_within(project.root, source.dest)
+    target = _resolve_within(root, source.dest)
+
     try:
-        rendered = R.render_tokens(_template_text(source), facts)
-    except (R.RenderError, SyncError) as exc:
+        raw = _source_text(source, root)
+    except SyncError as exc:
         return Action(source.dest, source.klass, ERROR, str(exc))
 
     existing = _read(target)
+
+    if source.klass == MIRROR:
+        return _apply_mirror(target, source, raw, facts, existing, files, apply=apply)
+
+    try:
+        rendered = R.render_tokens(raw, facts)
+    except R.RenderError as exc:
+        return Action(source.dest, source.klass, ERROR, str(exc))
 
     if source.klass == OWNED:
         return _apply_owned(target, source, rendered, existing, files, apply=apply)
@@ -192,6 +251,43 @@ def _apply_source(
     return Action(source.dest, source.klass, ERROR, f"unknown class {source.klass}")
 
 
+def _write_generated(
+    target: Path,
+    klass: str,
+    source: SourceFile,
+    rendered: str,
+    existing: str,
+    files: dict[str, Any],
+    *,
+    apply: bool,
+) -> Action:
+    """Write a file whose whole content we own.
+
+    The report distinguishes "the template changed" from "someone edited the
+    generated file", because only the second one is worth asking about.
+    """
+    if existing == rendered:
+        files[source.dest] = _manifest_entry(source, klass, rendered)
+        return Action(source.dest, klass, UNCHANGED)
+
+    previous = (files.get(source.dest) or {}).get("sha256")
+    hand_edited = bool(existing) and previous is not None and previous != sha256(existing)
+
+    status = UPDATED if existing else CREATED
+    detail = "hand-edited copy replaced" if hand_edited else ""
+    files[source.dest] = _manifest_entry(source, klass, rendered)
+    if apply:
+        _write(target, rendered, source.mode)
+    return Action(source.dest, klass, status, detail)
+
+
+def _manifest_entry(source: SourceFile, klass: str, rendered: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {"class": klass, "sha256": sha256(rendered)}
+    if source.from_project:
+        entry["from"] = source.src
+    return entry
+
+
 def _apply_owned(
     target: Path,
     source: SourceFile,
@@ -201,24 +297,44 @@ def _apply_owned(
     *,
     apply: bool,
 ) -> Action:
-    """Whole file is ours. A hand edit is overwritten, by contract.
+    return _write_generated(
+        target, OWNED, source, rendered, existing, files, apply=apply
+    )
 
-    The report distinguishes "the template changed" from "someone edited the
-    generated file", because only the second one is worth asking about.
+
+def _apply_mirror(
+    target: Path,
+    source: SourceFile,
+    raw: str,
+    facts: dict[str, str],
+    existing: str,
+    files: dict[str, Any],
+    *,
+    apply: bool,
+) -> Action:
+    """Regenerate a project file from another file in the same project.
+
+    This is the ``.agents/skills`` -> ``.reasonix/skills`` transform. It is a
+    near-identity, which is why it validates instead of trusting: a skill whose
+    frontmatter disagrees with its folder is loaded under the wrong name and
+    nobody notices until the agent invokes the wrong playbook.
     """
-    if existing == rendered:
-        files[source.dest] = {"class": OWNED, "sha256": sha256(rendered)}
-        return Action(source.dest, OWNED, UNCHANGED)
+    folder = Path(source.src).parent.name
 
-    previous = (files.get(source.dest) or {}).get("sha256")
-    hand_edited = bool(existing) and previous is not None and previous != sha256(existing)
+    try:
+        document = prepare_skill(raw, facts, folder)
+    except R.RenderError as exc:
+        return Action(source.dest, MIRROR, ERROR, f"token error: {exc}")
+    except SkillDocError as exc:
+        return Action(source.dest, MIRROR, ERROR, str(exc))
 
-    status = UPDATED if existing else CREATED
-    detail = "hand-edited copy replaced" if hand_edited else ""
-    files[source.dest] = {"class": OWNED, "sha256": sha256(rendered)}
-    if apply:
-        _write(target, rendered, source.mode)
-    return Action(source.dest, OWNED, status, detail)
+    errors = document.errors(folder=folder)
+    if errors:
+        return Action(source.dest, MIRROR, ERROR, "; ".join(p.message for p in errors))
+
+    return _write_generated(
+        target, MIRROR, source, document.render(), existing, files, apply=apply
+    )
 
 
 def _apply_block(
@@ -287,17 +403,22 @@ def _apply_merge(
     return Action(source.dest, MERGE, UPDATED, f"keys: {', '.join(sorted(patch))}")
 
 
-def check_drift(project: Project) -> SyncResult:
-    """Re-render without writing and compare against what is on disk."""
-    result = sync_project(project, apply=False)
-    manifest = _load_manifest(project.root)
-    recorded = manifest.get("files") or {}
+def mark_drift(result: SyncResult, recorded: dict[str, Any]) -> SyncResult:
+    """Turn 'would change' into 'drifted', but only for files we already own.
 
+    A file the manifest has never seen is a first write, not drift. Calling it
+    drift would make every new template look like a regression.
+    """
     for action in result.actions:
         if action.status == UNCHANGED:
             continue
         entry = recorded.get(action.dest)
         if entry and entry.get("class") == action.klass:
             action.status = DRIFT
-
     return result
+
+
+def check_drift(project: Project) -> SyncResult:
+    """Re-render without writing and compare against what is on disk."""
+    result = sync_project(project, apply=False)
+    return mark_drift(result, _load_manifest(project.root).get("files") or {})

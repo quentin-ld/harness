@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from harness import HARNESS_VERSION
+from harness import render as R
 from harness.project import Project
+from harness.skilldoc import Problem, SkillDoc, SkillDocError
 
 SOURCES_DIR = Path(__file__).resolve().parent.parent / "sources"
 
@@ -18,12 +21,19 @@ OWNED = "owned"
 BLOCK = "block"
 MERGE = "merge"
 ADOPT = "adopt"
+MIRROR = "mirror"
 
-CLASSES = (OWNED, BLOCK, MERGE, ADOPT)
+CLASSES = (OWNED, BLOCK, MERGE, ADOPT, MIRROR)
 
 PLUGIN = "plugin"
 THEME = "theme"
 ALL = "all"
+
+# Canonical skills live here, agent-agnostic and hand-written.
+AGENTS_SKILLS_DIR = ".agents/skills"
+# Reasonix loads from here, and the file is generated from the canonical copy.
+REASONIX_SKILLS_DIR = ".reasonix/skills"
+SKILL_FILENAME = "SKILL.md"
 
 
 @dataclass(frozen=True)
@@ -32,6 +42,9 @@ class SourceFile:
 
     ``klass`` decides how the target is written (see DESIGN.md section 2).
     ``scope`` is the set of project kinds this applies to.
+    ``from_project`` means ``src`` is a path inside the project rather than a
+    template under ``sources/``: the file is a mirror of something the project
+    already owns.
     """
 
     klass: str
@@ -40,6 +53,7 @@ class SourceFile:
     scope: frozenset[str]
     mode: int | None = None
     condition: Callable[[Project], bool] | None = None
+    from_project: bool = False
     note: str = ""
 
     def applies_to(self, project: Project) -> bool:
@@ -129,5 +143,89 @@ def by_class(klass: str) -> list[SourceFile]:
     return [source for source in SOURCES if source.klass == klass]
 
 
+def skill_mirrors(project: Project) -> list[SourceFile]:
+    """One mirror per canonical skill in the project.
+
+    Reasonix resolves a skill by its folder name and reads its frontmatter, so
+    the generated copy is what the agent actually sees. Keeping the canonical
+    text in ``.agents/`` means the same skill still works for an agent that
+    reads that directory, and means the text is written once.
+    """
+    skills_dir = project.root / AGENTS_SKILLS_DIR
+    if not skills_dir.is_dir():
+        return []
+
+    mirrors: list[SourceFile] = []
+    for folder in sorted(skills_dir.iterdir()):
+        document = folder / SKILL_FILENAME
+        if not folder.is_dir() or not document.is_file():
+            continue
+        mirrors.append(
+            SourceFile(
+                klass=MIRROR,
+                src=str(document.relative_to(project.root)),
+                dest=f"{REASONIX_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
+                scope=frozenset({ALL}),
+                from_project=True,
+                note=f"generated from {AGENTS_SKILLS_DIR}/{folder.name}",
+            )
+        )
+    return mirrors
+
+
 def for_project(project: Project) -> list[SourceFile]:
-    return [source for source in SOURCES if source.applies_to(project)]
+    return [s for s in SOURCES if s.applies_to(project)] + skill_mirrors(project)
+
+
+def prepare_skill(raw: str, facts: dict[str, str], folder: str) -> SkillDoc:
+    """Render, parse and validate one canonical skill document.
+
+    Shared by the mirror class and by ``audit_skills`` so that what the sync
+    refuses to write is the same thing the audit complains about.
+    """
+    return SkillDoc.parse(R.render_tokens(raw, facts), fallback_name=folder)
+
+
+def audit_skills(project: Project) -> list[tuple[str, Problem]]:
+    """Validate every canonical skill, without writing anything.
+
+    The audit exists so that warnings are not decorative: a description with no
+    trigger is a real problem (the agent cannot decide when to load the skill)
+    but it is not a correctness bug, so it should be visible without blocking a
+    sync.
+    """
+    skills_dir = project.root / AGENTS_SKILLS_DIR
+    if not skills_dir.is_dir():
+        return []
+
+    facts = project.facts(HARNESS_VERSION)
+    findings: list[tuple[str, Problem]] = []
+    descriptions: dict[str, list[str]] = {}
+
+    for folder in sorted(skills_dir.iterdir()):
+        document = folder / SKILL_FILENAME
+        if not folder.is_dir() or not document.is_file():
+            continue
+        label = f"{AGENTS_SKILLS_DIR}/{folder.name}"
+        try:
+            parsed = prepare_skill(
+                document.read_text(encoding="utf-8"), facts, folder.name
+            )
+        except (R.RenderError, SkillDocError) as exc:
+            findings.append((label, Problem("error", str(exc))))
+            continue
+        findings.extend((label, problem) for problem in parsed.problems(folder=folder.name))
+        descriptions.setdefault(parsed.description.strip().lower(), []).append(folder.name)
+
+    for shared in sorted(name for name, folders in descriptions.items() if len(folders) > 1):
+        folders = descriptions[shared]
+        problem = Problem(
+            "warn",
+            "identical description to " + ", ".join(sorted(folders))
+            + "; the agent picks a skill by its description, so a shared one makes "
+            "the choice ambiguous",
+        )
+        for folder in folders:
+            findings.append((f"{AGENTS_SKILLS_DIR}/{folder}", problem))
+
+    return findings

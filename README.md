@@ -13,7 +13,8 @@ toolchain with no extra install. See [DESIGN.md](DESIGN.md), section 0.
 ```bash
 ./bin/harness projects                    # what the generator can see
 ./bin/harness sync --check                # what it would change (writes nothing)
-./bin/harness sync --project updatronix   # apply
+./bin/harness sync                        # projects + the site control plane
+./bin/harness sync --site-only            # just the site control plane
 ./bin/harness doctor                      # drift, gaps, duplicated checkouts
 ```
 
@@ -24,6 +25,20 @@ tests with:
 python3 -m unittest discover -s tests -t .
 ```
 
+## Two kinds of target
+
+**Projects** — the plugins and themes under `wp-content/`. Generated files land
+in the project and are committed there, so the project stands alone.
+
+**The site root** — the WordPress install itself, which is where the Reasonix
+workspace actually points. Reasonix resolves skills from the workspace root, so
+a skill written into a project is invisible during real work; the fleet control
+plane has to live at the site. This was verified rather than assumed — see
+[ADR 0001](docs/adr/0001-mirror-class-and-site-target.md).
+
+The site root is not a git repository. Everything generated there is
+reproducible from this one, which is.
+
 ## What it produces
 
 | artifact | class | purpose |
@@ -32,12 +47,18 @@ python3 -m unittest discover -s tests -t .
 | `bin/check-test-antipatterns.php` | owned | tokenizer scan for assertions that cannot fail |
 | `.githooks/{pre-commit,pre-push,pre-release}` | owned | the three local gates |
 | `.harness/manifest.json` | owned | what the generator owns, with hashes |
+| `.reasonix/skills/<name>/SKILL.md` | mirror | regenerated from `.agents/skills/<name>/SKILL.md` |
 | `AGENTS.md`, `workflow.md` | block | a marked region inside hand-written files |
 | `composer.json`, `package.json` | merge | declared script keys only |
+
+At the site root it additionally produces `AGENTS.md` (the fleet table and the
+two non-negotiable rules) and the `fleet` and `harness` skills.
 
 Nothing else in a project is ever touched.
 
 ## Skills
+
+**Third-party skills**, from skills.sh:
 
 ```bash
 ./bin/harness skills search "mutation testing"
@@ -51,16 +72,20 @@ skills.sh HTTP API is the transport. Third-party skills are treated as
 untrusted prompts: quarantined, scanned, and only ever promoted as a distillate
 carrying its provenance.
 
+**Project skills** are hand-written once in `<project>/.agents/skills/` and
+mirrored into `.reasonix/skills/` by the sync. One text, two homes.
+
 ## Why the design looks like this
 
 Read [DESIGN.md](DESIGN.md). It is short, it is frozen, and every non-obvious
-choice in the code points back to a section in it.
+choice in the code points back to a section in it. Decisions taken *after* the
+freeze are recorded as ADRs under [docs/adr/](docs/adr/).
 
 ## Status
 
 | stage | scope | state |
 |---|---|---|
-| 1 | generator, runtime, tests, own harness | done |
+| 1 | generator, runtime, site control plane, tests | done |
 | 2 | `updatronix`, `updatronix-pro` | synced; gates not yet green |
 | 3 | `zenpress` | not started |
 | 4 | the 10 themes | not started |

@@ -50,6 +50,16 @@ def replace_block(document: str, block: str) -> str:
     Exactly one region per file: two regions make "which one wins" ambiguous,
     and ambiguity in a generator is a silent data-loss bug.
     """
+    # A payload that carries its own markers turns the second sync into
+    # corruption: the regex finds the marker *inside* the content and starts
+    # replacing from there. It is a quiet failure and it compounds, so it is
+    # refused up front rather than repaired.
+    if BLOCK_START in block or BLOCK_END in block:
+        raise RenderError(
+            "the block payload contains harness markers; a template must not "
+            "carry its own — refer to them in prose without the literal syntax"
+        )
+
     has_start = BLOCK_START in document
     has_end = BLOCK_END in document
     if has_start != has_end:
