@@ -425,10 +425,29 @@ cmd_test() {
 	# indistinguishable from a suite that passes. This is the tautology the rest
 	# of these gates exist to catch, one level up — and PHPUnit 9 has no
 	# `--fail-on-empty-test-suite` to catch it for us.
-	local test_files
-	test_files="$(run_sh "find . -name '*Test.php' -not -path './vendor/*' -not -path './node_modules/*' -not -path './.git/*' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+	#
+	# Counted inside the directories the config declares, not across the
+	# project. Counting project-wide let a project satisfy this guard with its
+	# integration tests while its unit config pointed at a directory that did
+	# not exist, so PHPUnit died with "Test directory not found" — which reads
+	# as a broken setup rather than as the empty suite it actually is.
+	local suite_dirs
+	suite_dirs="$(run_sh "sed -n 's:.*<directory[^>]*>\\([^<]*\\)</directory>.*:\\1:p' ${config@Q} 2>/dev/null")"
+
+	local test_files=0
+	if [[ -n "$suite_dirs" ]]; then
+		local dir count
+		for dir in $suite_dirs; do
+			count="$(run_sh "find ${dir@Q} -name '*Test.php' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+			test_files=$(( test_files + ${count:-0} ))
+		done
+	else
+		test_files="$(run_sh "find . -name '*Test.php' -not -path './vendor/*' -not -path './node_modules/*' -not -path './.git/*' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+	fi
+
 	if [[ "${test_files:-0}" -eq 0 ]]; then
-		fail "${PROJECT_SLUG} declares a PHPUnit suite but contains no *Test.php file.
+		fail "${PROJECT_SLUG} declares a PHPUnit suite but it contains no *Test.php file.
+  ${config} points at: ${suite_dirs:-the project}
   A suite that runs nothing reports OK, so this gate would pass forever
   without testing anything. Add tests, or remove the suite configuration."
 	fi

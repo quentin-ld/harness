@@ -24,8 +24,13 @@ ADOPT = "adopt"
 MIRROR = "mirror"
 LINES = "lines"
 
-CLASSES = (OWNED, BLOCK, MERGE, ADOPT, MIRROR, LINES)
+# Written once, then the project's. Distinct from `adopt`, which is never
+# written at all: a seeded file starts as the harness's suggestion and ends as
+# the project's decision, so no sync after the first may touch it and no
+# disagreement is drift.
+SEED = "seed"
 
+CLASSES = (OWNED, BLOCK, MERGE, ADOPT, MIRROR, LINES, SEED)
 PLUGIN = "plugin"
 THEME = "theme"
 ALL = "all"
@@ -181,6 +186,19 @@ SOURCES: tuple[SourceFile, ...] = (
         dest=".config/phpcs.xml",
         scope=_scopes(PLUGIN),
         note="the standard, not the paths: bin/harness derives those",
+    ),
+    # --- the escape hatch (class `seed`) -------------------------------------
+    # A generated standard cannot anticipate every project's deliberate
+    # conventions. This file is seeded once and then belongs to the project:
+    # every sync after the first leaves it alone and reports nothing.
+    # `.config/phpcs.xml` includes it, so a project adds an exception there
+    # instead of fighting a file that gets overwritten.
+    SourceFile(
+        klass=SEED,
+        src="plugin/phpcs-project.xml",
+        dest=".config/phpcs-project.xml",
+        scope=_scopes(PLUGIN),
+        note="seeded once, then owned by the project",
     ),
 )
 

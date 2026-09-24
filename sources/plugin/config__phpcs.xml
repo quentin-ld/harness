@@ -48,4 +48,15 @@
 
 	<!-- Harness-owned scripts that run before WordPress is loaded. -->
 	<exclude-pattern>*/bin/check-test-antipatterns.php</exclude-pattern>
+
+	<!--
+		The project's own exceptions, seeded once by `bin/harness sync` and then
+		owned by the project. Kept separate so that adding one does not mean
+		fighting this file, which is regenerated on every sync.
+
+		The path is resolved by PHPCS from the working directory, not from this
+		file, which is why it is written out in full rather than as a sibling.
+		`bin/harness` always runs PHPCS from the project root.
+	-->
+	<rule ref="./.config/phpcs-project.xml"/>
 </ruleset>

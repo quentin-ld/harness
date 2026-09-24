@@ -150,6 +150,24 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("ssh-entry", self.text)
         self.assertIn('LOCAL_SITE_SHELL="$(_find_local_shell || true)"', self.text)
 
+    def test_the_unit_guard_counts_the_configured_suites_directory(self) -> None:
+        # Counting `*Test.php` across the whole project let a project satisfy
+        # the guard with its integration tests while its unit config pointed at
+        # a directory that does not exist. PHPUnit then died with "Test
+        # directory not found", which reads as a broken setup rather than as
+        # the empty suite it was. zenpress reproduced it exactly.
+        self.assertIn("<directory", self.text)
+        self.assertLess(
+            self.text.index("<directory"),
+            self.text.index("-not -path './vendor/*'"),
+            "the declared directory must be tried before the project-wide fallback",
+        )
+
+    def test_the_empty_suite_message_names_what_the_config_points_at(self) -> None:
+        # The old message claimed the project "contains no *Test.php file",
+        # which was untrue for the case that triggered it.
+        self.assertIn("points at:", self.text)
+
     def test_local_shell_is_filtered_not_sourced_raw(self) -> None:
         # The Site Shell file ends with `exec $SHELL`. Sourcing it raw replaced
         # the process with an interactive shell, so the LocalWP backend printed

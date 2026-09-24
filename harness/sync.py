@@ -22,6 +22,7 @@ from harness.sources import (
     MERGE,
     MIRROR,
     OWNED,
+    SEED,
     SOURCES_DIR,
     SourceFile,
     for_project,
@@ -266,6 +267,8 @@ def _apply_source(
         return _apply_merge(target, source, rendered, existing, files, apply=apply)
     if source.klass == LINES:
         return _apply_lines(target, source, rendered, existing, files, apply=apply)
+    if source.klass == SEED:
+        return _apply_seed(target, source, rendered, existing, files, apply=apply)
 
     return Action(source.dest, source.klass, ERROR, f"unknown class {source.klass}")
 
@@ -319,6 +322,35 @@ def _apply_owned(
     return _write_generated(
         target, OWNED, source, rendered, existing, files, apply=apply
     )
+
+
+def _apply_seed(
+    target: Path,
+    source: SourceFile,
+    rendered: str,
+    existing: str,
+    files: dict[str, Any],
+    *,
+    apply: bool,
+) -> Action:
+    """Write a file once, then hand it over to the project.
+
+    The first sync creates it from the template. Every sync after that leaves
+    it exactly as the project left it, and reports nothing — a project that
+    disagrees with the seed has made a decision, not drifted. The report says
+    so on the run that creates it, so the handover is visible rather than
+    silent.
+    """
+    if existing:
+        # Recorded so the manifest still explains where the file came from,
+        # but never rewritten and never reported.
+        files.setdefault(source.dest, _manifest_entry(source, SEED, existing))
+        return Action(source.dest, SEED, UNCHANGED, "seeded once, now project-owned")
+
+    files[source.dest] = _manifest_entry(source, SEED, rendered)
+    if apply:
+        _write(target, rendered, source.mode)
+    return Action(source.dest, SEED, CREATED, "yours from now on")
 
 
 def _apply_mirror(

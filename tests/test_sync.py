@@ -14,7 +14,7 @@ from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
-from harness.sources import audit_skills
+from harness.sources import audit_skills, SEED
 from harness.sync import (
     CREATED,
     MANIFEST_REL,
@@ -187,6 +187,72 @@ class IdempotenceTest(SyncFixture):
         self.assertEqual(before, after)
         self.assertEqual(result.changed, [])
         self.assertTrue(all(action.status == UNCHANGED for action in result.actions))
+
+
+class SeedTest(SyncFixture):
+    """`seed`: written once, then the project's, and never drift again.
+
+    The class exists because a generated standard cannot anticipate every
+    project's deliberate conventions. Without it a project either edits a file
+    that gets overwritten, or lives with a rule it has already decided against.
+    """
+
+    RELATIVE = ".config/phpcs-project.xml"
+
+    def action_for(self, result, relative: str = RELATIVE):
+        return next(a for a in result.actions if a.dest == relative)
+
+    def test_first_sync_creates_it_and_says_whose_it_is(self) -> None:
+        result = sync_project(self.project)
+        action = self.action_for(result)
+        self.assertEqual(action.klass, SEED)
+        self.assertEqual(action.status, CREATED)
+        # The handover is announced on the run that performs it, so nobody
+        # discovers months later that the file stopped being generated.
+        self.assertIn("yours", action.detail)
+        self.assertTrue((self.project_root / self.RELATIVE).is_file())
+
+    def test_the_generated_ruleset_includes_it(self) -> None:
+        sync_project(self.project)
+        self.assertIn(
+            '<rule ref="./.config/phpcs-project.xml"/>',
+            self.read(".config/phpcs.xml"),
+        )
+
+    def test_a_second_sync_leaves_the_project_version_alone(self) -> None:
+        sync_project(self.project)
+        path = self.project_root / self.RELATIVE
+        path.write_text('<ruleset name="ours"/>\n', encoding="utf-8")
+
+        result = sync_project(self.project)
+
+        self.assertEqual(self.action_for(result).status, UNCHANGED)
+        self.assertEqual(path.read_text("utf-8"), '<ruleset name="ours"/>\n')
+
+    def test_a_project_that_disagrees_with_the_seed_is_not_drifting(self) -> None:
+        # The point of the class. An edited seed is a decision, not drift, so
+        # --check has to stay quiet rather than fail a build over a project
+        # exercising the escape hatch it was given.
+        sync_project(self.project)
+        (self.project_root / self.RELATIVE).write_text(
+            '<ruleset name="ours"/>\n', encoding="utf-8"
+        )
+
+        result = sync_project(self.project, apply=False)
+
+        self.assertEqual(result.problems, [])
+        self.assertEqual(result.changed, [])
+
+    def test_deleting_it_re_seeds_it(self) -> None:
+        # Absent means "never handed over", so the next sync restores the
+        # starting point rather than leaving the ruleset reference dangling.
+        sync_project(self.project)
+        (self.project_root / self.RELATIVE).unlink()
+
+        result = sync_project(self.project)
+
+        self.assertEqual(self.action_for(result).status, CREATED)
+        self.assertTrue((self.project_root / self.RELATIVE).is_file())
 
 
 class NonDestructionTest(SyncFixture):

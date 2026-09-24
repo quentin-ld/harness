@@ -152,6 +152,58 @@ Supporting this case means running coverage in the runtime and handing Infection
 `cmd_mutation` affecting every project, and it belongs in its own pass rather
 than being bolted on here.
 
+## WPCS: 204 to zero, and the escape hatch it forced
+
+zenpress started at **4193** errors, `phpcbf` took that to 204, and the rest is
+now zero. Nothing is suppressed project-wide; two documented exceptions cover
+two deliberate conventions.
+
+| what | count | how |
+|---|---|---|
+| `@package` tag missing | 45 | added to the existing file comment |
+| no file comment at all | 40 | one added after `<?php` |
+| blank line before the file comment | 52 | **introduced by the first pass, then fixed** |
+| naming convention | 43 | `.config/phpcs-project.xml`, see below |
+| variable names, Yoda, comments, docblocks | 24 | edited by hand, file by file |
+
+The middle row is worth reading twice: the first pass inserted a blank line
+between `<?php` and the new comment, which made the count *worse* before it got
+better. Checking the number after each pass is what caught it.
+
+**The 43 naming errors are not errors.** `inc/snippets/` pairs `name.php` with
+`name.meta.php`, and `zenpress_extract_snippet_metadata()` looks for exactly
+that double extension — the suffix is how the loader finds the file.
+`WordPress.Files.FileName` implements the convention of WordPress *core*, where
+one file holds one concept and needs no suffix. Satisfying it means renaming 39
+files and the loader together, which buys a reader nothing.
+
+A generated standard cannot anticipate that, and until now a project's only
+option was to edit a file that gets overwritten on the next sync. So the
+generator grew a new ownership class, `seed`: written once if absent, then the
+project's, never rewritten, and never reported as drift. `.config/phpcs.xml`
+includes `.config/phpcs-project.xml`, so a project states its exceptions in a
+file the harness will not touch. Five tests cover the class, including that an
+edited seed is a decision rather than drift.
+
+## A guard that passed for the wrong reason
+
+`bin/harness test` refuses to run a suite with no test files, because PHPUnit 9
+reports an empty suite as OK. It counted `*Test.php` across the whole project —
+so zenpress satisfied it with its two integration tests, while its *unit* config
+pointed at `tests/Unit`, which does not exist. PHPUnit then died with
+
+     Test directory ".config/../tests/Unit" not found
+
+which reads as a broken setup rather than as the empty suite it actually is. The
+guard now counts inside the directories the config declares and names them when
+it fails:
+
+     zenpress declares a PHPUnit suite but it contains no *Test.php file.
+       .config/phpunit.xml.dist points at: ../tests/Unit
+
+zenpress has no unit suite and no unit tests, and `verify:php` now says exactly
+that instead of failing obscurely.
+
 ## Two defects introduced and fixed in the same round
 
 Both were caught by running the whole fleet rather than the project at hand:
