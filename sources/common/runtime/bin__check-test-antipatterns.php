@@ -104,6 +104,25 @@ function harness_call_arguments( array $tokens, int $start ): array {
 	);
 }
 
+/**
+ * Whether any enclosing block was opened by a `catch`.
+ *
+ * Walked over the whole depth stack rather than the innermost level, so an
+ * assertion nested inside an `if` that lives inside a `catch` is still caught.
+ *
+ * @param array<int, bool> $in_catch Depth-indexed catch markers.
+ * @param int              $depth    Current brace depth.
+ * @return bool
+ */
+function harness_inside_catch( array $in_catch, int $depth ): bool {
+	for ( $level = 1; $level <= $depth; $level++ ) {
+		if ( ! empty( $in_catch[ $level ] ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
 $harness_findings = array();
 
 foreach ( $harness_files as $harness_file ) {
@@ -113,21 +132,34 @@ foreach ( $harness_files as $harness_file ) {
 	}
 	$harness_tokens = token_get_all( $harness_source );
 	$harness_count  = count( $harness_tokens );
-	$harness_depth  = 0;
-	$harness_in_try = array();
+
+	$harness_depth         = 0;
+	$harness_in_catch      = array();
+	$harness_pending_catch = false;
 
 	for ( $harness_i = 0; $harness_i < $harness_count; $harness_i++ ) {
 		$harness_token = $harness_tokens[ $harness_i ];
 		$harness_text  = is_array( $harness_token ) ? $harness_token[1] : $harness_token;
 		$harness_line  = is_array( $harness_token ) ? $harness_token[2] : 0;
 
+		// `try` and `catch` are their own token types, not T_STRING, so they
+		// have to be handled before the identifier check below. The flag is
+		// applied to the *next* opening brace, because that brace is the block
+		// body: setting it at the keyword itself would be wiped by the brace.
+		if ( is_array( $harness_token )
+			&& ( T_TRY === $harness_token[0] || T_CATCH === $harness_token[0] ) ) {
+			$harness_pending_catch = ( T_CATCH === $harness_token[0] );
+			continue;
+		}
+
 		if ( '{' === $harness_text ) {
 			++$harness_depth;
-			$harness_in_try[ $harness_depth ] = false;
+			$harness_in_catch[ $harness_depth ] = $harness_pending_catch;
+			$harness_pending_catch              = false;
 			continue;
 		}
 		if ( '}' === $harness_text ) {
-			unset( $harness_in_try[ $harness_depth ] );
+			unset( $harness_in_catch[ $harness_depth ] );
 			--$harness_depth;
 			continue;
 		}
@@ -137,17 +169,6 @@ foreach ( $harness_files as $harness_file ) {
 		}
 
 		$harness_name = $harness_token[1];
-
-		// Track whether we are inside a catch block: an assertion there proves
-		// nothing, because a failure and a passing expectation look identical.
-		if ( 'catch' === strtolower( $harness_name ) ) {
-			$harness_in_try[ $harness_depth ] = true;
-			continue;
-		}
-		if ( 'try' === strtolower( $harness_name ) ) {
-			$harness_in_try[ $harness_depth ] = false;
-			continue;
-		}
 
 		$harness_next = $harness_i + 1;
 		while ( $harness_next < $harness_count ) {
@@ -166,7 +187,7 @@ foreach ( $harness_files as $harness_file ) {
 			continue;
 		}
 
-		$harness_call     = harness_call_arguments( $harness_tokens, $harness_next );
+		$harness_call      = harness_call_arguments( $harness_tokens, $harness_next );
 		$harness_arguments = $harness_call['args'];
 		$harness_first     = strtolower( $harness_arguments[0] ?? '' );
 
@@ -198,7 +219,7 @@ foreach ( $harness_files as $harness_file ) {
 			);
 		}
 
-		if ( 0 === strpos( $harness_name, 'assert' ) && true === ( $harness_in_try[ $harness_depth ] ?? false ) ) {
+		if ( 0 === strpos( $harness_name, 'assert' ) && harness_inside_catch( $harness_in_catch, $harness_depth ) ) {
 			$harness_findings[] = sprintf(
 				'%s:%d  %s() inside a catch block — the assertion cannot distinguish success from failure',
 				$harness_file,

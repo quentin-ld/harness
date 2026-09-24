@@ -10,6 +10,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
@@ -20,6 +21,7 @@ from harness.sync import (
     UPDATED,
     SyncError,
     _resolve_within,
+    _template_text,
     sha256,
     sync_project,
 )
@@ -167,7 +169,27 @@ class NonDestructionTest(SyncFixture):
         runtime.write_text("#!/bin/sh\necho sabotage\n", encoding="utf-8")
         result = sync_project(self.project)
         self.assertIn("PROJECT_SLUG=\"updatronix\"", runtime.read_text("utf-8"))
-        self.assertTrue(any(a.status == UPDATED and a.dest == "bin/harness" for a in result.actions))
+        action = next(a for a in result.actions if a.dest == "bin/harness")
+        self.assertEqual(action.status, UPDATED)
+        self.assertIn("hand-edited", action.detail)
+
+    def test_a_pristine_file_is_not_reported_as_hand_edited(self) -> None:
+        # When only the template changed, nobody needs to be asked anything.
+        sync_project(self.project)
+        real = _template_text
+
+        def patched(source):
+            text = real(source)
+            if source.dest == "bin/harness":
+                return text.replace("HARNESS_VERSION=", "HARNESS_TEMPLATE_REVISED=")
+            return text
+
+        with mock.patch("harness.sync._template_text", patched):
+            result = sync_project(self.project)
+
+        action = next(a for a in result.actions if a.dest == "bin/harness")
+        self.assertEqual(action.status, UPDATED)
+        self.assertEqual(action.detail, "")
 
     def test_block_edit_outside_the_markers_is_never_reverted(self) -> None:
         sync_project(self.project)

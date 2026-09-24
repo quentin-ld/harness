@@ -201,14 +201,20 @@ def _apply_owned(
     *,
     apply: bool,
 ) -> Action:
-    """Whole file is ours. A hand edit is overwritten, by contract."""
-    following = existing and R.BLOCK_START not in existing
+    """Whole file is ours. A hand edit is overwritten, by contract.
+
+    The report distinguishes "the template changed" from "someone edited the
+    generated file", because only the second one is worth asking about.
+    """
     if existing == rendered:
         files[source.dest] = {"class": OWNED, "sha256": sha256(rendered)}
         return Action(source.dest, OWNED, UNCHANGED)
 
+    previous = (files.get(source.dest) or {}).get("sha256")
+    hand_edited = bool(existing) and previous is not None and previous != sha256(existing)
+
     status = UPDATED if existing else CREATED
-    detail = "hand-edited, regenerated" if following else ""
+    detail = "hand-edited copy replaced" if hand_edited else ""
     files[source.dest] = {"class": OWNED, "sha256": sha256(rendered)}
     if apply:
         _write(target, rendered, source.mode)
