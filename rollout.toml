@@ -9,15 +9,15 @@
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 2
+current = 3
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
 
-# Planned, not yet started. Add a slug here when its turn comes, and bump
-# `current` in the same change.
 3 = ["zenpress"]
 
+# Planned, not yet started. Add a slug here when its turn comes, and bump
+# `current` in the same change.
 4 = [
     "anrh-theme",
     "atelierdudome-theme",

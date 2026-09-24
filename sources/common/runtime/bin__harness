@@ -310,12 +310,41 @@ _phpstan_paths() {
 	printf '%s\n' "${paths[@]}"
 }
 
+# Paths to hand PHP_CodeSniffer: the bootstrap file, the uninstaller, every
+# top-level source directory the generator derived, and the test tree when there
+# is one. The generated ruleset carries no <file> list on purpose — a project
+# that adds `src/` next year should not also need `.config/phpcs.xml` edited.
+_lint_paths() {
+	local paths=()
+	[[ -f "$PROJECT_ROOT/$PROJECT_MAIN_FILE" ]] && paths+=("$PROJECT_MAIN_FILE")
+	[[ -f "$PROJECT_ROOT/uninstall.php" ]] && paths+=("uninstall.php")
+	local dir
+	for dir in $PROJECT_SOURCE_DIRS; do
+		paths+=("$dir")
+	done
+	# Test *code*, not test scaffolding. The hand-written ruleset this replaced
+	# listed `tests/Unit/` and `tests/Integration/` and nothing else, and adding
+	# `tests/` wholesale pulled in `tests/stubs/` — WordPress doubles, not plugin
+	# code, which then failed the gate with indentation errors.
+	for dir in tests/Unit tests/Integration; do
+		[[ -d "$PROJECT_ROOT/$dir" ]] && paths+=("$dir")
+	done
+	if [[ ${#paths[@]} -eq 0 ]]; then
+		paths=(".")
+	fi
+	printf '%s\n' "${paths[@]}"
+}
+
 cmd_lint_wpcs() {
 	local config
 	config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
 	_require_binary phpcs squizlabs/php_codesniffer
 	step "WPCS (${config})"
-	run vendor/bin/phpcs --standard="$config"
+	local -a targets=()
+	while IFS= read -r line; do
+		[[ -n "$line" ]] && targets+=("$line")
+	done < <(_lint_paths)
+	run vendor/bin/phpcs --standard="$config" "${targets[@]}"
 }
 
 cmd_lint() {
@@ -326,7 +355,11 @@ cmd_lint() {
 	_require_binary phpstan phpstan/phpstan
 
 	step "WPCS (${phpcs_config})"
-	run vendor/bin/phpcs --standard="$phpcs_config"
+	local -a lint_targets=()
+	while IFS= read -r line; do
+		[[ -n "$line" ]] && lint_targets+=("$line")
+	done < <(_lint_paths)
+	run vendor/bin/phpcs --standard="$phpcs_config" "${lint_targets[@]}"
 
 	step "PHPStan (${phpstan_config})"
 	local -a targets=()
@@ -342,7 +375,14 @@ cmd_lint_fix() {
 	phpcs_config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
 	_require_binary phpcbf squizlabs/php_codesniffer
 	step "WPCS autofix (${phpcs_config})"
-	run vendor/bin/phpcbf --standard="$phpcs_config" || true
+	# The same paths as the check. Without them phpcbf falls back to the
+	# ruleset's <file> list, which the generated ruleset deliberately does not
+	# have, so it silently fixed nothing.
+	local -a targets=()
+	while IFS= read -r line; do
+		[[ -n "$line" ]] && targets+=("$line")
+	done < <(_lint_paths)
+	run vendor/bin/phpcbf --standard="$phpcs_config" "${targets[@]}" || true
 }
 
 cmd_lint_files() {
@@ -380,7 +420,20 @@ cmd_test() {
 	local config
 	config="$(_require_config 'PHPUnit' .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"
 	_require_binary phpunit phpunit/phpunit
-	step "Unit tests (${config})"
+
+	# A configured suite with no test files reports OK, which is
+	# indistinguishable from a suite that passes. This is the tautology the rest
+	# of these gates exist to catch, one level up — and PHPUnit 9 has no
+	# `--fail-on-empty-test-suite` to catch it for us.
+	local test_files
+	test_files="$(run_sh "find . -name '*Test.php' -not -path './vendor/*' -not -path './node_modules/*' -not -path './.git/*' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+	if [[ "${test_files:-0}" -eq 0 ]]; then
+		fail "${PROJECT_SLUG} declares a PHPUnit suite but contains no *Test.php file.
+  A suite that runs nothing reports OK, so this gate would pass forever
+  without testing anything. Add tests, or remove the suite configuration."
+	fi
+
+	step "Unit tests (${config}, ${test_files} test file(s))"
 	# --no-coverage because the gate is correctness, not instrumentation: the
 	# config declares coverage, so PHPUnit prints "No code coverage driver
 	# available" on every run and teaches everyone to ignore its warnings.

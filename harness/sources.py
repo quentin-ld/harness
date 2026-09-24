@@ -171,6 +171,17 @@ SOURCES: tuple[SourceFile, ...] = (
         condition=lambda project: bool(project.phpunit_dir),
         note="owns the paths; the thresholds live in bin/harness mutation",
     ),
+    # --- PHP standards: one ruleset for every plugin (DESIGN section 6) ------
+    # WordPress Coding Standards are not optional, and a project that never had
+    # a phpcs.xml had no gate at all. Generated so the standard cannot drift
+    # between projects; the paths are passed by the runtime.
+    SourceFile(
+        klass=OWNED,
+        src="plugin/config__phpcs.xml",
+        dest=".config/phpcs.xml",
+        scope=_scopes(PLUGIN),
+        note="the standard, not the paths: bin/harness derives those",
+    ),
 )
 
 

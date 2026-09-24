@@ -50,12 +50,27 @@ class LoadTest(unittest.TestCase):
         self.assertGreaterEqual(rollout.current, 1)
         self.assertTrue(rollout.adopted, "no project is allowed to sync")
 
-    def test_the_real_file_puts_the_two_stage_two_projects_first(self) -> None:
+    def test_adoption_matches_the_declared_stages(self) -> None:
+        # The invariant, rather than a hardcoded list: bumping `current` moves a
+        # project from pending to adopted and nothing else needs editing.
         rollout = load()
-        for slug in ("updatronix", "updatronix-pro"):
-            self.assertIn(slug, rollout.adopted, slug)
-        for slug in ("zenpress", "basecoat"):
-            self.assertIn(slug, rollout.pending, slug)
+        for stage, slugs in rollout.stages.items():
+            for slug in slugs:
+                with self.subTest(slug=slug, stage=stage):
+                    self.assertEqual(rollout.covers(slug), stage <= rollout.current)
+
+    def test_stage_two_still_names_the_first_projects(self) -> None:
+        # The rollout exists because the first projects have to lead, so this
+        # part is worth pinning even though the stage number may move.
+        self.assertEqual(
+            load().stages.get(2), ("updatronix", "updatronix-pro")
+        )
+
+    def test_the_stages_are_contiguous(self) -> None:
+        # A gap means a stage nobody can reach, which reads as a typo rather
+        # than an intention.
+        stages = sorted(load().stages)
+        self.assertEqual(stages, list(range(2, stages[-1] + 1)))
 
     def test_no_slug_appears_twice(self) -> None:
         rollout = load()
