@@ -170,21 +170,26 @@ SOURCES: tuple[SourceFile, ...] = (
     # suite to mutate: a config without tests would just make Infection fail.
     SourceFile(
         klass=OWNED,
-        src="plugin/infection.json5",
+        src="php/infection.json5",
         dest="infection.json5",
-        scope=_scopes(PLUGIN),
+        scope=_scopes(ALL),
         condition=lambda project: bool(project.phpunit_dir),
         note="owns the paths; the thresholds live in bin/harness mutation",
     ),
-    # --- PHP standards: one ruleset for every plugin (DESIGN section 6) ------
+    # --- PHP standards: one ruleset for every project (DESIGN section 6) -----
     # WordPress Coding Standards are not optional, and a project that never had
     # a phpcs.xml had no gate at all. Generated so the standard cannot drift
     # between projects; the paths are passed by the runtime.
+    #
+    # These three were `plugin`-only, and that was the last thing standing
+    # between the harness and stage 4: a theme received the runtime, the hooks
+    # and the skills, and none of the gates. A theme needs the standard, the
+    # escape hatch and the infection config for the reasons a plugin does.
     SourceFile(
         klass=OWNED,
-        src="plugin/config__phpcs.xml",
+        src="php/config__phpcs.xml",
         dest=".config/phpcs.xml",
-        scope=_scopes(PLUGIN),
+        scope=_scopes(ALL),
         note="the standard, not the paths: bin/harness derives those",
     ),
     # --- the escape hatch (class `seed`) -------------------------------------
@@ -195,9 +200,9 @@ SOURCES: tuple[SourceFile, ...] = (
     # instead of fighting a file that gets overwritten.
     SourceFile(
         klass=SEED,
-        src="plugin/phpcs-project.xml",
+        src="php/phpcs-project.xml",
         dest=".config/phpcs-project.xml",
-        scope=_scopes(PLUGIN),
+        scope=_scopes(ALL),
         note="seeded once, then owned by the project",
     ),
 )

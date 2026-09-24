@@ -9,24 +9,48 @@
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 3
+current = 4
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
 
 3 = ["zenpress"]
 
-# Planned, not yet started. Add a slug here when its turn comes, and bump
-# `current` in the same change.
-4 = [
+# One theme first, and the reason is in this file's own header: a pattern that
+# is wrong gets repeated ten times if it is not proved once.
+#
+# zenpress closed stage 3 with its whole pre-push green — WPCS and PHPStan clean,
+# ten integration tests passing, Infection deferring because the code is
+# procedural, and `counterfactual` killing 2 mutations of the 2 executed changed
+# lines. That last pair is the point: stage 3's anti-tautology gate is real for a
+# project Infection cannot see, so the mechanism travels.
+#
+# Two themes, chosen for the two shapes the fleet actually has rather than for
+# size. A survey of all ten:
+#
+#   standalone, theme.json, 69 files, 33 classes   holdmywp-theme
+#   child of GeneratePress, 11 files, 0 classes    peashup-theme
+#   child themes, 0 classes                        7 of the 10
+#   standalone                                     3 of the 10
+#   declares a class                               1 of the 10
+#
+# So the dominant shape is a GeneratePress child theme, and the only place
+# classes appear is holdmywp-theme. Piloting one without the other would prove
+# the pattern for a shape most of the fleet does not have. holidayinarles-theme
+# was the first choice and is not: it is a child of Homey, last touched in
+# January, and its toolchain predates the rest.
+4 = ["holdmywp-theme", "peashup-theme"]
+
+# The other nine, plus the plugin that has not been created yet. They move up
+# only after the pilot is green, which is the same rule as above, one level
+# down.
+5 = [
     "anrh-theme",
     "atelierdudome-theme",
     "basecoat",
     "basecoat-gp",
-    "holdmywp-theme",
     "holidayinarles-theme",
     "le-bal-des-temps-daeli-theme",
-    "peashup-theme",
     "tdf-theme",
     "trolinenn-theme",
     "peashup-maintenance-mode",
