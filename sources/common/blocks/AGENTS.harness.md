@@ -55,9 +55,15 @@ git config core.hooksPath .githooks
 
 | stage | budget | contents |
 |---|---|---|
-| `pre-commit` | < 10 s | staged-file lint, anti-pattern scan, unit tests when PHP changed |
-| `pre-push` | < 90 s | full lint, unit suite, Infection on the diff |
+| `pre-commit` | target < 10 s | staged-file lint, anti-pattern scan, unit tests when PHP changed |
+| `pre-push` | target < 90 s | full lint, unit suite, Infection on the diff |
 | `pre-release` | unbounded | integration suite, Plugin Check, i18n, packaging |
+
+The budgets are targets, not guarantees, and the hook prints what it actually
+took. A suite that isolates every test in its own process costs roughly PHP
+startup times the number of tests — `updatronix-pro` measures 38 s that way —
+and the honest response is to move that suite to `pre-push`, never to lower the
+number the gate claims.
 
 Bypassing a hook with `--no-verify` is a hard rule violation, not a
 convenience. If a gate is wrong, fix the gate and say so.

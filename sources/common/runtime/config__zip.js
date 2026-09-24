@@ -22,47 +22,56 @@
  *
  * Usage: npm run zip   (writes <project-name>.zip in the project root)
  */
-const fs = require('fs');
-const path = require('path');
-const archiver = require('archiver');
+const fs = require( 'fs' );
+const path = require( 'path' );
+const archiver = require( 'archiver' );
 
-const DISTIGNORE = path.join(process.cwd(), '.distignore');
+const DISTIGNORE = path.join( process.cwd(), '.distignore' );
 
 const startTime = Date.now();
-const currentDir = path.basename(process.cwd());
-const zipFileName = `${currentDir}.zip`;
-const output = fs.createWriteStream(path.join('.', zipFileName));
-const archive = archiver('zip', { zlib: { level: 9 } });
+const currentDir = path.basename( process.cwd() );
+const zipFileName = `${ currentDir }.zip`;
+const output = fs.createWriteStream( path.join( '.', zipFileName ) );
+const archive = archiver( 'zip', { zlib: { level: 9 } } );
 
-output.on('close', () => {
+output.on( 'close', () => {
 	const duration = Date.now() - startTime;
 	const size = archive.pointer();
-	const sizeStr = size < 1024 ? `${size} bytes` : `${(size / 1024).toFixed(2)} KB`;
-	console.log(`Zipped: ${zipFileName} (${sizeStr}) in ${duration}ms`);
-});
+	const sizeStr =
+		size < 1024
+			? `${ size } bytes`
+			: `${ ( size / 1024 ).toFixed( 2 ) } KB`;
+	// eslint-disable-next-line no-console -- CLI script; stdout is its interface.
+	console.log( `Zipped: ${ zipFileName } (${ sizeStr }) in ${ duration }ms` );
+} );
 
-archive.on('error', (err) => {
+archive.on( 'error', ( err ) => {
 	throw err;
-});
+} );
 
-archive.pipe(output);
+archive.pipe( output );
 
 /**
  * Read `.distignore`, dropping the lines that cannot be patterns.
  *
  * There is no fallback list on purpose: a missing or empty `.distignore` should
  * be loud, because the alternative is packaging a development checkout.
+ *
+ * @param {string} file Path to the exclusion list.
  */
-function loadPatterns(file) {
-	if (!fs.existsSync(file)) {
-		console.error(`No .distignore found at ${file}. Refusing to package.`);
-		process.exit(1);
+function loadPatterns( file ) {
+	if ( ! fs.existsSync( file ) ) {
+		// eslint-disable-next-line no-console -- CLI script; stderr is its interface.
+		console.error(
+			`No .distignore found at ${ file }. Refusing to package.`
+		);
+		process.exit( 1 );
 	}
 	return fs
-		.readFileSync(file, 'utf8')
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0 && !line.startsWith('#'));
+		.readFileSync( file, 'utf8' )
+		.split( /\r?\n/ )
+		.map( ( line ) => line.trim() )
+		.filter( ( line ) => line.length > 0 && ! line.startsWith( '#' ) );
 }
 
 /**
@@ -80,40 +89,44 @@ function loadPatterns(file) {
  *                 version of this matcher shipped 37 `assets/src/**` files.
  *   `name/`       same as `name`
  *   `*.ext`       suffix match, at any depth
+ * @param {string}   relativePath Path to test.
+ * @param {string[]} patterns     Patterns from `.distignore`.
  */
-function isIgnored(relativePath, patterns) {
-	const segments = relativePath.split(path.sep);
-
-	for (const raw of patterns) {
-		const pattern = raw.replace(/^\/+/, '').replace(/\/+$/, '');
-		if (!pattern) {
+function isIgnored( relativePath, patterns ) {
+	for ( const raw of patterns ) {
+		const pattern = raw.replace( /^\/+/, '' ).replace( /\/+$/, '' );
+		if ( ! pattern ) {
 			continue;
 		}
 
-		if (pattern.startsWith('*.')) {
-			if (relativePath.endsWith(pattern.slice(1))) {
+		if ( pattern.startsWith( '*.' ) ) {
+			if ( relativePath.endsWith( pattern.slice( 1 ) ) ) {
 				return true;
 			}
 			continue;
 		}
 
-		if (pattern.includes('*')) {
+		if ( pattern.includes( '*' ) ) {
 			// A form this matcher does not implement. Refuse loudly rather than
 			// silently under-exclude and ship the file.
-			console.error(`Unsupported .distignore pattern: ${raw}`);
-			process.exit(1);
+			// eslint-disable-next-line no-console -- CLI script; stderr is its interface.
+			console.error( `Unsupported .distignore pattern: ${ raw }` );
+			process.exit( 1 );
 		}
 
 		// A leading slash anchors; so does a separator in the middle.
-		const anchored = raw.startsWith('/') || pattern.includes('/');
-		if (anchored) {
-			if (relativePath === pattern || relativePath.startsWith(pattern + path.sep)) {
+		const anchored = raw.startsWith( '/' ) || pattern.includes( '/' );
+		if ( anchored ) {
+			if (
+				relativePath === pattern ||
+				relativePath.startsWith( pattern + path.sep )
+			) {
 				return true;
 			}
 			continue;
 		}
 
-		if (segments.includes(pattern)) {
+		if ( relativePath.split( path.sep ).includes( pattern ) ) {
 			return true;
 		}
 	}
@@ -121,38 +134,39 @@ function isIgnored(relativePath, patterns) {
 	return false;
 }
 
-const ignore = loadPatterns(DISTIGNORE);
+const ignore = loadPatterns( DISTIGNORE );
 
-function walkDir(dir, baseDir, results) {
-	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-		const fullPath = path.join(dir, entry.name);
-		const relativePath = path.relative(baseDir, fullPath);
+function walkDir( dir, baseDir, results ) {
+	for ( const entry of fs.readdirSync( dir, { withFileTypes: true } ) ) {
+		const fullPath = path.join( dir, entry.name );
+		const relativePath = path.relative( baseDir, fullPath );
 
-		if (isIgnored(relativePath, ignore)) {
+		if ( isIgnored( relativePath, ignore ) ) {
 			continue;
 		}
 
-		if (entry.isDirectory()) {
-			walkDir(fullPath, baseDir, results);
+		if ( entry.isDirectory() ) {
+			walkDir( fullPath, baseDir, results );
 		} else {
-			results.push(fullPath);
+			results.push( fullPath );
 		}
 	}
 }
 
 const files = [];
-walkDir(process.cwd(), process.cwd(), files);
+walkDir( process.cwd(), process.cwd(), files );
 
-if (files.length === 0) {
-	console.error('Nothing to package. Check .distignore.');
-	process.exit(1);
+if ( files.length === 0 ) {
+	// eslint-disable-next-line no-console -- CLI script; stderr is its interface.
+	console.error( 'Nothing to package. Check .distignore.' );
+	process.exit( 1 );
 }
 
-for (const filePath of files) {
-	const relativePath = path.relative(process.cwd(), filePath);
-	archive.file(filePath, {
-		name: path.join(currentDir, relativePath),
-	});
+for ( const filePath of files ) {
+	const relativePath = path.relative( process.cwd(), filePath );
+	archive.file( filePath, {
+		name: path.join( currentDir, relativePath ),
+	} );
 }
 
 archive.finalize();

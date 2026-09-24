@@ -10,6 +10,11 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
+# The budget below is a target, and the hook reports what it actually cost. A
+# gate that silently misses its own budget is a gate whose budget is decoration.
+BUDGET=10
+SECONDS=0
+
 if [[ ! -x "$ROOT/bin/harness" ]]; then
 	printf 'pre-commit: bin/harness is missing or not executable.\n' >&2
 	printf 'Run `harness sync` from the generator checkout, or restore the file.\n' >&2
@@ -62,6 +67,10 @@ if [[ ${#PHP_FILES[@]} -gt 0 && "${HARNESS_SKIP_TESTS:-0}" != "1" ]]; then
 fi
 
 if [[ $status -ne 0 ]]; then
-	printf '\npre-commit failed. Fix the findings above, or state explicitly why the gate is wrong.\n' >&2
+	printf '\npre-commit failed after %ss (target %ss). Fix the findings above,\n' "$SECONDS" "$BUDGET" >&2
+	printf 'or state explicitly why the gate is wrong.\n' >&2
+elif [[ $SECONDS -gt $BUDGET ]]; then
+	printf '\npre-commit passed in %ss, over the %ss target. See docs/ in the\n' "$SECONDS" "$BUDGET" >&2
+	printf 'generator checkout before moving this suite out of the fast gate.\n' >&2
 fi
 exit $status

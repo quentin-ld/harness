@@ -183,6 +183,10 @@ class PackagingTemplateTest(unittest.TestCase):
         cls.text = (
             SOURCES_DIR / "common/runtime/config__zip.js"
         ).read_text(encoding="utf-8")
+        # The project's Prettier preset spaces inside parentheses, so a source
+        # form written as `f( x )` breaks any assertion quoting `f(x)`. The
+        # assertions that quote code compare against this instead.
+        cls.flat = re.sub(r"\s+", "", cls.text)
 
     def test_reads_distignore(self) -> None:
         self.assertIn(".distignore", self.text)
@@ -204,7 +208,7 @@ class PackagingTemplateTest(unittest.TestCase):
     def test_anchors_a_separator_in_the_middle(self) -> None:
         # gitignore semantics: a separator anywhere anchors the pattern. Missing
         # this shipped 37 `assets/src/**` files (verified against the archive).
-        self.assertIn("pattern.includes('/')", self.text)
+        self.assertIn("pattern.includes('/')", self.flat)
 
 
 if __name__ == "__main__":
