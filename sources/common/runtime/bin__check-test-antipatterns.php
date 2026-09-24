@@ -64,10 +64,10 @@ foreach ( $harness_paths as $harness_path ) {
  * @return array{args: array<int, array<int, string>>, end: int}
  */
 function harness_call_arguments( array $tokens, int $start ): array {
-	$depth  = 0;
-	$args   = array( array() );
-	$count  = count( $tokens );
-	$index  = $start;
+	$depth = 0;
+	$args  = array( array() );
+	$count = count( $tokens );
+	$index = $start;
 
 	for ( ; $index < $count; $index++ ) {
 		$token = $tokens[ $index ];
@@ -126,7 +126,7 @@ function harness_inside_catch( array $in_catch, int $depth ): bool {
 $harness_findings = array();
 
 foreach ( $harness_files as $harness_file ) {
-	$harness_source = file_get_contents( $harness_file );
+	$harness_source = file_get_contents( $harness_file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone CLI checker: WordPress is never loaded here, so WP_Filesystem does not exist. This is the whole point of the file.
 	if ( false === $harness_source ) {
 		continue;
 	}
@@ -230,14 +230,22 @@ foreach ( $harness_files as $harness_file ) {
 	}
 }
 
+// This block reports to STDOUT/STDERR through PHP's own functions. The script
+// runs before WordPress is loaded — that is what makes it usable as a
+// pre-commit gate — so WP_Filesystem and wp_remote_get() do not exist here.
+// The sniff is disabled for the reporting block rather than for the file, so a
+// real file-system mistake introduced elsewhere is still caught.
+// phpcs:disable WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Standalone CLI checker, WordPress is never loaded.
+
 if ( empty( $harness_findings ) ) {
 	fwrite( STDOUT, "anti-tautology: clean\n" );
 	exit( 0 );
 }
 
-fwrite( STDERR, "anti-tautology: " . count( $harness_findings ) . " finding(s)\n" );
+fwrite( STDERR, 'anti-tautology: ' . count( $harness_findings ) . " finding(s)\n" );
 foreach ( $harness_findings as $harness_finding ) {
 	fwrite( STDERR, '  ' . $harness_finding . "\n" );
 }
 fwrite( STDERR, "\nRewrite the assertion so that it fails when the behaviour changes.\n" );
+// phpcs:enable WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 exit( 1 );

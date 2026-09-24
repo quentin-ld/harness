@@ -1,0 +1,128 @@
+"""Invariants for the bash runtime template.
+
+The runtime is the one artifact every developer actually calls, and until now it
+had no tests at all: `test_sources.py` checked that it renders and starts with a
+shebang. Everything else was verified by running it, which is fine for finding
+bugs and useless for keeping them fixed.
+
+These are structural checks on the template. They cannot prove the shell is
+correct, but they catch the two classes of mistake that stay invisible until a
+user hits them: a command that is documented but does not dispatch, and a call
+to a function that does not exist.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+SOURCES_DIR = Path(__file__).resolve().parent.parent / "sources"
+RUNTIME = SOURCES_DIR / "common/runtime/bin__harness"
+
+USAGE_RE = re.compile(r"^  bin/harness ([a-z0-9:|_-]+)", re.MULTILINE)
+CASE_RE = re.compile(r"^\t([A-Za-z0-9:| _-]+)\)\s", re.MULTILINE)
+DEFINITION_RE = re.compile(r"^([a-z_][a-z0-9_]*)\(\)\s*\{", re.MULTILINE)
+CALL_RE = re.compile(r"\b(cmd_[a-z_]+)\b")
+
+# Case labels that are not user-facing commands.
+NON_COMMANDS = {"-h", "--help", "help", "", "*"}
+
+
+class RuntimeTemplateTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+
+    def documented_commands(self) -> set[str]:
+        names: set[str] = set()
+        for match in USAGE_RE.finditer(self.text):
+            for part in match.group(1).split("|"):
+                if part and part not in NON_COMMANDS:
+                    names.add(part)
+        return names
+
+    def dispatched_commands(self) -> set[str]:
+        """Command names from the case block in ``main()`` only.
+
+        The file contains two other case blocks — the backend dispatch in
+        ``run`` and ``run_sh`` — whose labels are `ddev`, `local` and `host`.
+        Scanning the whole file picks those up and reports them as commands
+        that lack documentation, which is a test bug, not a runtime bug.
+        """
+        main_start = self.text.index("main() {")
+        body = self.text[main_start:]
+        names: set[str] = set()
+        for match in CASE_RE.finditer(body):
+            for part in match.group(1).split("|"):
+                part = part.strip()
+                if part and part not in NON_COMMANDS:
+                    names.add(part)
+        return names
+
+    def test_every_documented_command_dispatches(self) -> None:
+        # A command listed in `help` that falls through to "unknown command" is
+        # a lie in the one place a user looks first.
+        missing = self.documented_commands() - self.dispatched_commands()
+        self.assertEqual(missing, set(), f"documented but not dispatched: {sorted(missing)}")
+
+    def test_every_dispatched_command_is_documented(self) -> None:
+        missing = self.dispatched_commands() - self.documented_commands()
+        self.assertEqual(missing, set(), f"dispatched but undocumented: {sorted(missing)}")
+
+    def test_every_called_cmd_function_is_defined(self) -> None:
+        defined = set(DEFINITION_RE.findall(self.text))
+        called = set(CALL_RE.findall(self.text))
+        self.assertEqual(
+            called - defined, set(), f"called but never defined: {sorted(called - defined)}"
+        )
+
+    def test_every_defined_cmd_function_is_reachable(self) -> None:
+        # Dead code in a runtime is a command someone thinks exists.
+        defined = {name for name in DEFINITION_RE.findall(self.text) if name.startswith("cmd_")}
+        called = set(CALL_RE.findall(self.text))
+        self.assertEqual(
+            defined - called, set(), f"defined but never called: {sorted(defined - called)}"
+        )
+
+    def test_ddev_exec_suppresses_its_failure_banner(self) -> None:
+        # Without -q, every legitimate gate failure is preceded by
+        # "Failed to execute command …", which reads as a broken environment
+        # rather than a failing check. Both call sites need it.
+        self.assertEqual(
+            self.text.count("ddev exec -q"),
+            2,
+            "both _ddev_exec and run_sh must pass -q to ddev exec",
+        )
+        self.assertNotIn("ddev exec -- bash", self.text)
+
+    def test_container_dir_is_absolute(self) -> None:
+        # DDEV's --dir rejects a relative path with "Cwd must be an absolute
+        # path", so the runtime must build it from the docroot.
+        self.assertIn('PROJECT_CONTAINER_DIR="/var/www/html/${PROJECT_REL}"', self.text)
+
+    def test_project_paths_are_not_prefixed_with_the_wordpress_root(self) -> None:
+        # Every backend lands with the project as its working directory, so a
+        # command argument must use `.`, never PROJECT_REL. The first version
+        # passed PROJECT_REL to `wp i18n make-pot` and `wp dist-archive`, which
+        # resolved to wp-content/plugins/<slug>/wp-content/plugins/<slug>.
+        offenders = [
+            line.strip()
+            for line in self.text.splitlines()
+            if re.search(r'\brun \w+[^\n]*"\$PROJECT_REL', line)
+        ]
+        self.assertEqual(offenders, [], f"PROJECT_REL used as a command argument: {offenders}")
+
+    def test_coverage_flags_are_passed_to_infection_children(self) -> None:
+        # Infection spawns PHPUnit as a plain `php`, so -d flags on our own
+        # invocation do not reach it.
+        self.assertIn("--initial-tests-php-options=", self.text)
+
+    def test_health_probes_do_not_rely_on_exit_status(self) -> None:
+        # A `grep -q` that finds nothing is not a failure, but ddev says it is.
+        self.assertIn("|| true", self.text)
+        self.assertNotIn("grep -qix pcov'", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

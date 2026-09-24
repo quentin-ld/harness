@@ -72,6 +72,11 @@ _init() {
 	else
 		PROJECT_REL="${PROJECT_ROOT#"$WP_ROOT"/}"
 	fi
+	# Where the project sits inside the web container. DDEV's `--dir` wants an
+	# absolute path, and stating it lets every command run with the project as
+	# its working directory instead of being wrapped in `cd … && …`.
+	PROJECT_CONTAINER_DIR="/var/www/html/${PROJECT_REL}"
+
 	BACKEND="$(detect_backend)"
 }
 
@@ -83,11 +88,16 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 # ---------------------------------------------------------------------------
 # backends
 # ---------------------------------------------------------------------------
+# `-q` is not cosmetic. Without it, `ddev exec` prints
+#   Failed to execute command `bash -lc "…"`: exit status 1
+# whenever the wrapped command exits non-zero — which is exactly what a gate is
+# supposed to do when it finds something. A legitimate "your test is weak"
+# failure read as "your environment is broken". Verified: `-q` preserves the
+# real exit status and the command's own stderr, and suppresses only DDEV's
+# banner.
 
 _ddev_exec() {
-	local command
-	command="$(printf '%q ' "$@")"
-	(cd "$WP_ROOT" && ddev exec -- bash -lc "cd ${PROJECT_REL@Q} && ${command}")
+	(cd "$WP_ROOT" && ddev exec -q -d "$PROJECT_CONTAINER_DIR" -- "$@")
 }
 
 _local_exec() {
@@ -115,11 +125,11 @@ run() {
 	esac
 }
 
+# Shell-interpreting variant, for probes and pipelines. `run` passes argv
+# straight through with no shell, so `php -m | grep x` must come here.
 run_sh() {
 	case "$BACKEND" in
-	ddev)
-		(cd "$WP_ROOT" && ddev exec -- bash -lc "cd ${PROJECT_REL@Q} && $1")
-		;;
+	ddev) (cd "$WP_ROOT" && ddev exec -q -d "$PROJECT_CONTAINER_DIR" -- bash -lc "$1") ;;
 	local)
 		# shellcheck disable=SC1090
 		source "$LOCAL_SITE_SHELL"
@@ -453,8 +463,11 @@ cmd_start() {
 cmd_pot() {
 	step "i18n — pot, mo, json, php"
 	require_tool wp
-	local langs="$PROJECT_REL/languages"
-	run wp i18n make-pot "$PROJECT_REL" "$langs/$PROJECT_TEXT_DOMAIN.pot" \
+	# Paths are relative to the project because every backend lands there. The
+	# first version passed PROJECT_REL, which is relative to the WordPress root,
+	# and would have resolved to wp-content/plugins/<slug>/wp-content/plugins/<slug>.
+	local langs="languages"
+	run wp i18n make-pot . "$langs/$PROJECT_TEXT_DOMAIN.pot" \
 		--exclude=assets/build,node_modules,vendor,.git,tests
 	run wp i18n make-mo "$langs" || true
 	run wp i18n make-json "$langs" --no-purge || true
@@ -468,7 +481,7 @@ cmd_zip() {
 	# Best path: wp-cli/dist-archive-command honours .distignore and works for
 	# plugins and themes alike. It is not bundled with WP-CLI, so it is probed.
 	if has_tool wp && run_sh "wp help dist-archive >/dev/null 2>&1"; then
-		run wp dist-archive "$PROJECT_REL" "$PROJECT_SLUG.zip"
+		run wp dist-archive . "$PROJECT_SLUG.zip"
 		info "wrote $PROJECT_SLUG.zip via wp dist-archive (honours .distignore)"
 		return 0
 	fi
@@ -579,6 +592,9 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
 
   bin/harness lint                WPCS + PHPStan
   bin/harness lint:fix            WPCS autofix
+  bin/harness lint:files <files…> WPCS on named files (used by the git hooks)
+  bin/harness antipatterns <files…>
+                                  scan tests for assertions that cannot fail
   bin/harness lint:js|lint:css|format
   bin/harness build|start         assets via @wordpress/scripts
   bin/harness test                unit suite
