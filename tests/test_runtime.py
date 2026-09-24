@@ -227,8 +227,23 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the suite must be run, and must be able to fail, before Infection",
         )
 
-    def test_suite_directories_are_resolved_from_the_config(self) -> None:
-        # `<directory>` is relative to the config file. Read from the project
+    def test_mutation_explains_a_run_with_nothing_to_mutate(self) -> None:
+        # Infection fails the MSI threshold at 0% with "Improve your tests!"
+        # when the diff touches no covered line. That blames the tests for a
+        # gap they cannot express: mutants are generated only for lines the
+        # coverage report marks as executed. zenpress is the case that found it.
+        self.assertIn("_explain_no_mutants", self.text)
+        self.assertIn("^Total: 0$", self.text)
+        body = self.mutation_command()
+        self.assertIn("if ! run_sh", body)
+        self.assertLess(
+            body.rindex("vendor/bin/infection"),
+            body.index("_explain_no_mutants"),
+            "the explanation has to survive Infection's non-zero exit, so it "
+            "runs after the invocation rather than before it",
+        )
+
+    def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.
         self.assertIn("_suite_dirs()", self.text)

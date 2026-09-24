@@ -891,7 +891,7 @@ cmd_mutation() {
 	# points at the flags rather than at the two options being mutually
 	# exclusive. The mutant runs need no coverage driver, so they are faster
 	# without one.
-	run_sh "${prefix} exec php vendor/bin/infection \
+	if ! run_sh "${prefix} exec php vendor/bin/infection \
 		--configuration=${config@Q} \
 		--coverage=${coverage_dir@Q} \
 		--skip-initial-tests \
@@ -900,7 +900,31 @@ cmd_mutation() {
 		--git-diff-base=${base@Q} \
 		--min-msi=70 \
 		--min-covered-msi=80 \
-		--no-progress"
+		--no-progress"; then
+		_explain_no_mutants
+		exit 1
+	fi
+}
+
+# Why a run can find nothing to mutate, when that is not a test-quality problem.
+#
+# Infection generates mutants only for lines the coverage report marks as
+# executed. A diff that touches no covered line therefore yields zero mutants,
+# and Infection then fails the MSI threshold at 0% with "Improve your tests!" —
+# which blames the tests for a coverage gap they cannot express.
+#
+# Measured on updatronix: 27 of its 33 source files sit at 0% coverage and
+# produce 0 mutants between them, while the covered ones produce 820. The
+# correlation is the mechanism, not a coincidence.
+_explain_no_mutants() {
+	local summary="build/infection-summary.log"
+	[[ -f "$PROJECT_ROOT/$summary" ]] || return 0
+	grep -qE '^Total: 0$' "$PROJECT_ROOT/$summary" || return 0
+
+	warn "Infection found nothing to mutate, so the MSI threshold says nothing here."
+	warn "It mutates only lines the coverage report marks as executed, and this diff"
+	warn "touched none of them — the gate cannot protect code the suite never runs."
+	warn "See ${summary}, and ${coverage_dir} for what the suite did reach."
 }
 
 cmd_build() {

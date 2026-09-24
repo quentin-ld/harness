@@ -64,11 +64,43 @@ For a project whose tests are all integration, mutation becomes possible at all
 — that was the point — at the cost of a `<coverage><include>` section in that
 project's integration config, which zenpress now has.
 
-**One case is unresolved.** For zenpress, Infection generates **0 mutants**
-even with a valid report (91 files, `sanitize.php` at
-`executable="5" executed="5" percent="100.00"`), a config identical in shape to
-updatronix's, and with the diff filter removed. It reports zero *source files*
-processed, not zero mutated lines. Ruled out by experiment: the coverage report,
-the generated config, the positional path, `--git-diff-lines`. The gate
-therefore fails with "MSI 0%" rather than passing silently, which is the correct
-direction to fail in, but the cause is not yet known and is not guessed at here.
+**The case that looked like a bug was the gate working.** zenpress produced **0
+mutants**, and it was recorded here as unresolved. It is now explained, and the
+explanation is that Infection generates mutants only for lines the coverage
+report marks as *executed*.
+
+Measured on updatronix, which produces 820 mutants from 33 source files:
+
+| file | coverage | mutants |
+|---|---|---|
+| `class-updatronix-export-body-builder.php` | 85.2% | 446 |
+| `class-updatronix-autoupdatedelay.php` | 72.8% | 244 |
+| `class-updatronix-security.php` | 100.0% | 76 |
+| `class-updatronix-core-update-log-versions.php` | 100.0% | 25 |
+| `class-updatronix-automatic-update-result-notes.php` | 100.0% | 18 |
+| `class-updatronix-settings.php` | 1.8% | 11 |
+| the other **27 files** | **0.0%** | **0** |
+
+zenpress's ten integration tests execute two files. Its other 88 sit at 0%
+coverage. Zero covered diff lines is therefore the correct output, not a
+defect — and `--min-msi=70` failing at 0% is the right direction to fail in.
+
+The message was the actual problem: Infection reports *"Improve your tests!"*,
+which blames the tests for a coverage gap they cannot express. `cmd_mutation`
+now reads `build/infection-summary.log` after a non-zero exit and, when it says
+`Total: 0`, states what really happened — the gate cannot protect code the suite
+never runs.
+
+**Still open, and not guessed at:** `inc/settings/options.php` is the one file
+that breaks the correlation — 20.4% covered, 0 mutants. It is a file of global
+functions, which suggests Infection may additionally skip global functions in
+favour of class methods. Three attempts to test that each failed on a different
+confound (a probe file with no coverage, a test extending a class the unit
+bootstrap does not load, and a source file the bootstrap never requires), so the
+question is recorded rather than answered.
+
+Two byproducts of the investigation, both worth remembering: **Infection
+resolves config paths relative to the config file, not the project root** —
+`configDir: ".config"` in `.cache/probe.json5` became `.cache/.config` — and
+**a probe can silently be invalid**. Every wrong turn this round came from
+reading a number produced by an instrument that was not measuring anything.
