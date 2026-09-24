@@ -394,6 +394,19 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("_covered_lines()", self.text)
         self.assertIn('$0 ~ /\\/>[[:space:]]*$/', self.text)
 
+    def test_hooks_run_the_suite_the_project_has(self) -> None:
+        # `test` means the unit suite and `integration` means the other. A
+        # project whose tests are all integration fails `test` on the
+        # empty-suite guard, which is the guard doing its job — but it reported
+        # a red build for a project whose tests are fine, and made the gate
+        # impossible to satisfy. Both hooks ask instead of assuming.
+        self.assertIn("cmd_suite()", self.text)
+        self.assertIn('printf \'integration\\n\'', self.text)
+        for hook in ("pre-commit", "pre-push"):
+            text = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            self.assertIn('"$ROOT/bin/harness" suite', text, hook)
+            self.assertNotIn('"$ROOT/bin/harness" test ||', text, hook)
+
     def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.

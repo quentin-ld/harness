@@ -12,7 +12,12 @@ cd "$ROOT"
 status=0
 
 "$ROOT/bin/harness" lint || status=1
-"$ROOT/bin/harness" test || status=1
+
+# The suite this project has, not the suite a plugin "should" have: with only
+# integration tests, running `test` fails on the empty-suite guard and reports a
+# red build for a project whose tests are fine.
+SUITE="$("$ROOT/bin/harness" suite)" || SUITE="test"
+"$ROOT/bin/harness" "$SUITE" || status=1
 
 if [[ -f "$ROOT/infection.json5" || -f "$ROOT/infection.json" ]]; then
 	"$ROOT/bin/harness" mutation || status=1

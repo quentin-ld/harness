@@ -1348,7 +1348,31 @@ cmd_package() {
 cmd_verify() {
 	step "pre-push gate: ${PROJECT_SLUG}"
 	cmd_lint
-	cmd_test
+	# The suite the project has, not the one it "should" have — see cmd_suite.
+	if [[ "$(cmd_suite)" == "integration" ]]; then
+		cmd_integration
+	else
+		cmd_test
+	fi
+}
+
+# Which suite command runs the tests this project actually has.
+#
+# A hook cannot guess: `test` means the unit suite and `integration` means the
+# other, and a project whose tests are all integration fails `test` with "no
+# *Test.php file" — which is the guard doing its job, not a red build. Without
+# this the hook ran the wrong one and made the gate impossible to satisfy.
+cmd_suite() {
+	local config
+	config="$(_tests_config || true)"
+	if [[ -z "$config" ]]; then
+		fail "no PHPUnit config declares a directory containing tests."
+	fi
+	if [[ "$config" == *integration* ]]; then
+		printf 'integration\n'
+	else
+		printf 'test\n'
+	fi
 }
 
 cmd_matrix() {
@@ -1430,6 +1454,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness build|start         assets via @wordpress/scripts
   bin/harness test                unit suite
   bin/harness integration [args]  integration suite (real WordPress)
+  bin/harness suite               the suite command this project's tests need
   bin/harness setup [--force]     install dependencies + the WP test stack
   bin/harness coverage [--suite=integration]
   bin/harness mutation            Infection on the diff (anti-tautology)
@@ -1471,6 +1496,7 @@ main() {
 	start) cmd_start ;;
 	test) cmd_test ;;
 	integration) cmd_integration ;;
+	suite) cmd_suite ;;
 	setup) cmd_setup "$@" ;;
 	coverage) cmd_coverage ;;
 	mutation) cmd_mutation ;;

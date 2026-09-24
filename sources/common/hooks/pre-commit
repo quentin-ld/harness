@@ -60,10 +60,17 @@ if [[ ${#CSS_FILES[@]} -gt 0 ]]; then
 	"$ROOT/bin/harness" exec npx wp-scripts lint-style -- "${CSS_FILES[@]}" || status=1
 fi
 
-# Behaviour check: only when PHP changed, and only the unit suite, which has no
-# database dependency and therefore no reason to be slow.
+# Behaviour check: only when PHP changed, and only the fast suite — pre-commit
+# carries a budget, and a project whose tests are all integration has no unit
+# suite to run here. `test` against one fails on the empty-suite guard, which
+# reports a red build for a project whose tests are fine.
 if [[ ${#PHP_FILES[@]} -gt 0 && "${HARNESS_SKIP_TESTS:-0}" != "1" ]]; then
-	"$ROOT/bin/harness" test || status=1
+	SUITE="$("$ROOT/bin/harness" suite)" || SUITE="test"
+	if [[ "$SUITE" == "integration" ]]; then
+		printf 'pre-commit: no unit suite — run bin/harness integration before pushing.\n' >&2
+	else
+		"$ROOT/bin/harness" "$SUITE" || status=1
+	fi
 fi
 
 if [[ $status -ne 0 ]]; then
