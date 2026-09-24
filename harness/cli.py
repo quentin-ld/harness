@@ -21,6 +21,7 @@ from harness.sources import audit_skills
 from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
 from harness import skills as skills_pkg
 from harness.site import Discovery, sync_site
+from harness.skills import SkillError
 from harness.sync import SyncResult, mark_drift
 
 EXIT_OK = 0
@@ -120,9 +121,17 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 else sync_project(project, apply=True, only=only)
             )
         if args.include_site or not args.project:
-            results.append(
-                _check_site(site, discovery) if args.check else sync_site(site, discovery=discovery)
-            )
+            if args.check:
+                # Nothing was written, so the discovery taken at the start still
+                # describes the disk.
+                results.append(_check_site(site, discovery))
+            else:
+                # Re-discover rather than reuse: the projects were written
+                # during this run, and the fleet table reports their onboarding
+                # state. Reusing the stale list baked a table that was wrong the
+                # moment it was written, so the very next `sync --check`
+                # reported drift on the site the previous run had just synced.
+                results.append(sync_site(site))
 
     problems = sum(len(result.problems) for result in results)
     changed = sum(len(result.changed) for result in results)
@@ -347,6 +356,12 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_ERROR
     except RolloutError as exc:
         print(f"error: rollout configuration is broken: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except SkillError as exc:
+        # Raised by the skills pipeline for anything from a bad package id to an
+        # unfinished distillation brief. Letting it escape printed a Python
+        # traceback where the user needed one sentence.
+        print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)

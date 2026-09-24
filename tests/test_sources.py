@@ -21,12 +21,15 @@ from harness.sources import (
     BLOCK,
     CLASSES,
     MERGE,
+    MIRROR,
     OWNED,
     SOURCES,
     SOURCES_DIR,
     SourceFile,
     by_class,
+    fleet_skills,
     for_project,
+    skill_mirrors,
 )
 
 PLUGIN_FIXTURE = """<?php
@@ -251,6 +254,72 @@ class SiteSourceIntegrityTest(unittest.TestCase):
         )
         self.assertIn("fixture", rendered)
         self.assertIn("1", facts["FLEET_COUNT"])
+
+
+class FleetSkillTest(FixtureMixin):
+    """Fleet skills are authored here and must reach a project in one sync.
+
+    The order matters: mirrors read the canonical file from disk, so the fleet
+    skill has to be written before the mirror runs. Reading the disk alone would
+    delay every fleet skill by a full sync.
+    """
+
+    def test_fleet_skills_are_declared(self) -> None:
+        declared = fleet_skills()
+        self.assertTrue(declared, "no fleet skill found under sources/skills/")
+        for source in declared:
+            self.assertEqual(source.klass, OWNED)
+            self.assertTrue(source.dest.startswith(".agents/skills/"))
+            self.assertTrue((SOURCES_DIR / source.src).is_file(), source.src)
+
+    def test_the_mutation_testing_skill_is_present(self) -> None:
+        names = {Path(source.dest).parent.name for source in fleet_skills()}
+        self.assertIn("mutation-testing", names)
+
+    def test_a_fleet_skill_comes_before_its_mirror(self) -> None:
+        destinations = [source.dest for source in for_project(self.make_project("plugin"))]
+        for source in fleet_skills():
+            name = Path(source.dest).parent.name
+            mirror = f".reasonix/skills/{name}/SKILL.md"
+            with self.subTest(skill=name):
+                self.assertIn(source.dest, destinations)
+                self.assertIn(mirror, destinations)
+                self.assertLess(
+                    destinations.index(source.dest),
+                    destinations.index(mirror),
+                    "the mirror reads the canonical file from disk",
+                )
+
+    def test_a_mirror_is_declared_before_the_project_has_the_file(self) -> None:
+        # Fresh project, no .agents/skills/ on disk at all.
+        project = self.make_project("plugin")
+        self.assertFalse((project.root / ".agents/skills").exists())
+        mirrors = {Path(s.dest).parent.name for s in for_project(project)}
+        self.assertIn("mutation-testing", mirrors)
+
+    def test_the_mirror_reads_the_canonical_path(self) -> None:
+        for source in skill_mirrors(self.make_project("plugin")):
+            self.assertTrue(source.from_project)
+            self.assertEqual(source.klass, MIRROR)
+            self.assertTrue(source.src.startswith(".agents/skills/"))
+            self.assertEqual(
+                Path(source.src).parent.name, Path(source.dest).parent.name
+            )
+
+    def test_every_fleet_skill_is_a_valid_document(self) -> None:
+        # A fleet skill ships to every project: a broken frontmatter here is
+        # broken everywhere, and the mirror refuses to write an invalid one.
+        for source in fleet_skills():
+            folder = Path(source.src).parent.name
+            text = (SOURCES_DIR / source.src).read_text(encoding="utf-8")
+            document = SkillDoc.parse(text, fallback_name=folder)
+            with self.subTest(skill=folder):
+                self.assertEqual(document.errors(folder=folder), [])
+
+    def test_no_destination_collides_across_classes(self) -> None:
+        destinations = [source.dest for source in for_project(self.make_project("plugin"))]
+        duplicates = {d for d in destinations if destinations.count(d) > 1}
+        self.assertEqual(duplicates, set())
 
 
 if __name__ == "__main__":

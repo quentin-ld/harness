@@ -35,6 +35,8 @@ AGENTS_SKILLS_DIR = ".agents/skills"
 # Reasonix loads from here, and the file is generated from the canonical copy.
 REASONIX_SKILLS_DIR = ".reasonix/skills"
 SKILL_FILENAME = "SKILL.md"
+# Fleet skills: authored once in this repository, synced into every project.
+FLEET_SKILLS_DIR = "skills"
 
 
 @dataclass(frozen=True)
@@ -176,38 +178,86 @@ def by_class(klass: str) -> list[SourceFile]:
     return [source for source in SOURCES if source.klass == klass]
 
 
+def fleet_skills() -> list[SourceFile]:
+    """Skills authored in this repository and synced into every project.
+
+    Ownership is `owned`, not a mirror: a fleet skill must be identical
+    everywhere or it stops being a fleet skill. Project-specific skills stay
+    hand-written in the project and are only mirrored into `.reasonix/`.
+    """
+    root = SOURCES_DIR / FLEET_SKILLS_DIR
+    if not root.is_dir():
+        return []
+
+    declared: list[SourceFile] = []
+    for folder in sorted(root.iterdir()):
+        document = folder / SKILL_FILENAME
+        if not folder.is_dir() or not document.is_file():
+            continue
+        declared.append(
+            SourceFile(
+                klass=OWNED,
+                src=f"{FLEET_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
+                dest=f"{AGENTS_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
+                scope=frozenset({ALL}),
+                note="fleet skill: identical in every project, by contract",
+            )
+        )
+    return declared
+
+
 def skill_mirrors(project: Project) -> list[SourceFile]:
-    """One mirror per canonical skill in the project.
+    """One mirror per skill the project will have, declared or already written.
 
     Reasonix resolves a skill by its folder name and reads its frontmatter, so
     the generated copy is what the agent actually sees. Keeping the canonical
     text in ``.agents/`` means the same skill still works for an agent that
     reads that directory, and means the text is written once.
+
+    Declared fleet skills are included even though their file does not exist
+    yet: ``for_project`` orders them first, so they are written before the
+    mirrors read them. Reading the disk alone would delay every fleet skill by
+    one full sync.
     """
     skills_dir = project.root / AGENTS_SKILLS_DIR
-    if not skills_dir.is_dir():
-        return []
+    declared = {Path(source.dest).parent.name for source in fleet_skills()}
 
-    mirrors: list[SourceFile] = []
-    for folder in sorted(skills_dir.iterdir()):
-        document = folder / SKILL_FILENAME
-        if not folder.is_dir() or not document.is_file():
-            continue
-        mirrors.append(
-            SourceFile(
-                klass=MIRROR,
-                src=str(document.relative_to(project.root)),
-                dest=f"{REASONIX_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
-                scope=frozenset({ALL}),
-                from_project=True,
-                note=f"generated from {AGENTS_SKILLS_DIR}/{folder.name}",
-            )
+    names = set(declared)
+    if skills_dir.is_dir():
+        names |= {
+            folder.name
+            for folder in skills_dir.iterdir()
+            if (folder / SKILL_FILENAME).is_file()
+        }
+
+    return [
+        SourceFile(
+            klass=MIRROR,
+            src=f"{AGENTS_SKILLS_DIR}/{name}/{SKILL_FILENAME}",
+            dest=f"{REASONIX_SKILLS_DIR}/{name}/{SKILL_FILENAME}",
+            scope=frozenset({ALL}),
+            from_project=True,
+            note=(
+                f"fleet skill from {FLEET_SKILLS_DIR}/{name}"
+                if name in declared
+                else f"generated from {AGENTS_SKILLS_DIR}/{name}"
+            ),
         )
-    return mirrors
+        for name in sorted(names)
+    ]
 
 
 def for_project(project: Project) -> list[SourceFile]:
-    return [s for s in SOURCES if s.applies_to(project)] + skill_mirrors(project)
+    """Everything to write, in the order it must be written.
+
+    Fleet skills come first because the mirrors read them from disk. Order is
+    load-bearing here, which is why this is a list and not a set.
+    """
+    return (
+        fleet_skills()
+        + [s for s in SOURCES if s.applies_to(project)]
+        + skill_mirrors(project)
+    )
 
 
 def prepare_skill(raw: str, facts: dict[str, str], folder: str) -> SkillDoc:

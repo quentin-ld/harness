@@ -461,9 +461,25 @@ class SkillMirrorTest(SyncFixture):
         sync_project(self.project)
         self.assertIn("description: Text domain is updatronix.", self.mirrored("architect"))
 
-    def test_a_project_without_agents_skills_gets_no_reasonix_dir(self) -> None:
+    def test_a_project_with_nothing_still_gets_the_fleet_skills(self) -> None:
+        # The old behaviour was "no .agents/skills on disk, no .reasonix/".
+        # Fleet skills changed that on purpose: they are authored in the
+        # generator and must reach an empty project in a single sync.
         sync_project(self.project)
-        self.assertFalse((self.project_root / ".reasonix").exists())
+        self.assertTrue(
+            (self.project_root / ".reasonix/skills/mutation-testing/SKILL.md").is_file()
+        )
+        self.assertTrue(
+            (self.project_root / ".agents/skills/mutation-testing/SKILL.md").is_file()
+        )
+
+    def test_a_fleet_skill_is_identical_to_its_source(self) -> None:
+        sync_project(self.project)
+        generated = (
+            self.project_root / ".reasonix/skills/mutation-testing/SKILL.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("name: mutation-testing", generated)
+        self.assertNotIn("{{", generated)
 
 
 class AuditSkillsTest(SyncFixture):

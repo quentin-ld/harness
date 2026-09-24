@@ -176,13 +176,16 @@ def sync_root(
     manifest = _load_manifest(root)
     files: dict[str, Any] = dict(manifest.get("files") or {})
     actions: list[Action] = []
+    written: dict[str, str] = {}
 
     selected = set(only) if only else None
 
     for source in sources:
         if selected is not None and source.dest not in selected:
             continue
-        actions.append(_apply_source(root, source, facts, files, apply=apply))
+        actions.append(
+            _apply_source(root, source, facts, files, apply=apply, written=written)
+        )
 
     if apply:
         manifest.update(
@@ -207,9 +210,18 @@ def _template_text(source: SourceFile) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _source_text(source: SourceFile, root: Path) -> str:
-    """Raw text of the source file, wherever the declaration puts it."""
+def _source_text(source: SourceFile, root: Path, written: dict[str, str]) -> str:
+    """Raw text of the source file, wherever the declaration puts it.
+
+    ``written`` holds what this run has already produced, keyed by destination.
+    A mirror whose canonical file is itself generated is read from there rather
+    than from disk, which removes the ordering dependency entirely: without it,
+    a newly declared fleet skill made its own mirror fail, and in ``--check``
+    mode it failed permanently because nothing is ever written.
+    """
     if source.from_project:
+        if source.src in written:
+            return written[source.src]
         path = _resolve_within(root, source.src)
         if not path.is_file():
             raise SyncError(f"missing project file: {source.src}")
@@ -224,11 +236,12 @@ def _apply_source(
     files: dict[str, Any],
     *,
     apply: bool,
+    written: dict[str, str],
 ) -> Action:
     target = _resolve_within(root, source.dest)
 
     try:
-        raw = _source_text(source, root)
+        raw = _source_text(source, root, written)
     except SyncError as exc:
         return Action(source.dest, source.klass, ERROR, str(exc))
 
@@ -241,6 +254,9 @@ def _apply_source(
         rendered = R.render_tokens(raw, facts)
     except R.RenderError as exc:
         return Action(source.dest, source.klass, ERROR, str(exc))
+
+    # Recorded before writing, so a later mirror can read it even in --check.
+    written[source.dest] = raw
 
     if source.klass == OWNED:
         return _apply_owned(target, source, rendered, existing, files, apply=apply)
