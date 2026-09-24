@@ -416,11 +416,54 @@ cmd_format() {
 	run npm run format
 }
 
+# The test directories a PHPUnit config declares, resolved from that config's
+# own directory.
+#
+# `<directory>` is relative to the config file, not to the project — `.config`
+# holds `<directory>../tests/Unit</directory>`, which means `tests/Unit`. Read
+# from the project root it means `wp-content/plugins/tests/Unit`, which does not
+# exist, so the guard counted zero tests in a suite that has 194 of them. It
+# happened to give the right answer for zenpress, whose unit suite really is
+# empty, which is exactly how this kind of bug survives a check.
+_suite_dirs() {
+	local config_dir
+	config_dir="$(dirname "$1")"
+	while read -r dir; do
+		[[ -n "$dir" ]] || continue
+		printf '%s\n' "${config_dir}/${dir}"
+	done < <(sed -n 's:.*<directory[^>]*>\([^<]*\)</directory>.*:\1:p' "$PROJECT_ROOT/$1" 2>/dev/null || true)
+}
+
+# The PHPUnit config whose declared directories actually contain tests.
+#
+# Not "the first config that exists". This fleet keeps the unit and integration
+# configs side by side in `.config/`, and a project whose tests are all
+# integration still has a valid unit config — one that points at a directory
+# that does not exist. A lookup by filename picks it every time. That mistake
+# has been made twice in this repository: once in the empty-suite guard below,
+# and once when Infection was pointed at the integration suite.
+_config_with_tests() {
+	local candidate dir count total
+	for candidate in "$@"; do
+		[[ -f "$PROJECT_ROOT/$candidate" ]] || continue
+		total=0
+		while read -r dir; do
+			[[ -n "$dir" ]] || continue
+			count="$(run_sh "find ${dir@Q} -name '*Test.php' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+			total=$(( total + ${count:-0} ))
+		done < <(_suite_dirs "$candidate")
+		if [[ "$total" -gt 0 ]]; then
+			printf '%s' "$candidate"
+			return 0
+		fi
+	done
+	return 1
+}
+
 cmd_test() {
 	local config
 	config="$(_require_config 'PHPUnit' .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"
 	_require_binary phpunit phpunit/phpunit
-
 	# A configured suite with no test files reports OK, which is
 	# indistinguishable from a suite that passes. This is the tautology the rest
 	# of these gates exist to catch, one level up — and PHPUnit 9 has no
@@ -431,19 +474,15 @@ cmd_test() {
 	# integration tests while its unit config pointed at a directory that did
 	# not exist, so PHPUnit died with "Test directory not found" — which reads
 	# as a broken setup rather than as the empty suite it actually is.
-	local suite_dirs
-	suite_dirs="$(run_sh "sed -n 's:.*<directory[^>]*>\\([^<]*\\)</directory>.*:\\1:p' ${config@Q} 2>/dev/null")"
-
+	local suite_dirs=""
 	local test_files=0
-	if [[ -n "$suite_dirs" ]]; then
-		local dir count
-		for dir in $suite_dirs; do
-			count="$(run_sh "find ${dir@Q} -name '*Test.php' 2>/dev/null | wc -l" | tr -d '[:space:]')"
-			test_files=$(( test_files + ${count:-0} ))
-		done
-	else
-		test_files="$(run_sh "find . -name '*Test.php' -not -path './vendor/*' -not -path './node_modules/*' -not -path './.git/*' 2>/dev/null | wc -l" | tr -d '[:space:]')"
-	fi
+	local dir count
+	while read -r dir; do
+		[[ -n "$dir" ]] || continue
+		suite_dirs="${suite_dirs}${suite_dirs:+, }${dir}"
+		count="$(run_sh "find ${dir@Q} -name '*Test.php' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+		test_files=$(( test_files + ${count:-0} ))
+	done < <(_suite_dirs "$config")
 
 	if [[ "${test_files:-0}" -eq 0 ]]; then
 		fail "${PROJECT_SLUG} declares a PHPUnit suite but it contains no *Test.php file.
@@ -788,15 +827,6 @@ cmd_mutation() {
 	# flags. Without it the integration bootstrap dies with "WordPress test
 	# library not found", which reads like a setup problem rather than a
 	# missing export.
-	#
-	# Note for integration-only suites: Infection reads the PHPUnit config from
-	# `phpUnit.configDir` in infection.json5, and that directory holds both
-	# configs, so it takes `phpunit.xml.dist`. Passing the integration config
-	# through `--test-framework-extra-args` does NOT work — it lands after
-	# Infection's own `--configuration`, PHPUnit honours the last one, and the
-	# report Infection is waiting for is never written. Verified. Supporting
-	# that case means running coverage here and passing `--coverage`, so that
-	# Infection never runs the initial tests itself.
 	local prefix=""
 	if [[ -f "$PROJECT_ROOT/.config/wp-tests.env" ]]; then
 		prefix="set -a; . ./.config/wp-tests.env; set +a; \
@@ -805,17 +835,67 @@ cmd_mutation() {
 			       TMPDIR=\"\$PWD/\$TMPDIR\";"
 	fi
 
-	# `--initial-tests-php-options` is not optional here. Infection spawns
-	# PHPUnit as a child process with a plain `php`, so the `-d` flags on our own
-	# invocation do not reach it: the first version loaded xdebug correctly and
-	# the child still reported "No code coverage driver available", then failed
-	# with "index.xml could not be found" because no coverage report was written.
-	# The driver is environmental, so it is passed here and not baked into the
-	# generated infection.json5, which only owns paths.
-	run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/infection \
+	# Which suite Infection mutates against.
+	#
+	# Infection runs the initial tests itself, using the config it finds in
+	# `phpUnit.configDir` — and that directory holds both configs, so it takes
+	# whichever sorts first, whatever the project's tests actually are. For a
+	# project whose tests are all integration, that is an empty unit suite and
+	# Infection reports invalid coverage.
+	#
+	# Passing the integration config through `--test-framework-extra-args` does
+	# NOT work: it lands after Infection's own `--configuration`, PHPUnit
+	# honours the last one, and the report Infection is waiting for is never
+	# written. Verified, twice. So the coverage is produced here instead and
+	# handed over, and Infection is only ever asked to consume a report.
+	local phpunit_config
+	phpunit_config="$(_config_with_tests \
+		.config/phpunit.xml.dist .config/phpunit.xml \
+		.config/phpunit.integration.xml.dist .config/phpunit.integration.xml \
+		phpunit.xml.dist phpunit.xml || true)"
+	if [[ -z "$phpunit_config" ]]; then
+		fail "no PHPUnit config declares a directory containing tests.
+  Infection changes the code and asks the suite which mutants survived. With no
+  suite to ask, every mutant survives and the report is noise."
+	fi
+
+	# PHPUnit prints "No filter is configured, code coverage will not be
+	# processed" and writes nothing when the config has no include list, so
+	# Infection then reports invalid coverage rather than naming the real cause.
+	if ! grep -q '<coverage' "$PROJECT_ROOT/$phpunit_config" 2>/dev/null; then
+		fail "${phpunit_config} declares no <coverage> section.
+  PHPUnit writes no report without one, and Infection reports that as invalid
+  coverage. Add the paths the suite covers:
+    <coverage><include><directory suffix=\".php\">../inc</directory></include></coverage>"
+	fi
+
+	# `.cache/` rather than `build/`: both are transient, but only `.cache/` is
+	# ignored in every project — a report directory that shows up in
+	# `git status` is a report directory people will try to delete.
+	local coverage_dir=".cache/infection-coverage"
+	run_sh "rm -rf ${coverage_dir@Q} && mkdir -p ${coverage_dir@Q}"
+
+	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
+	# Both reports land in one directory: Infection looks for `index.xml` and a
+	# `junit.xml` side by side and will not look in two places.
+	run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+		--configuration=${phpunit_config@Q} \
+		--coverage-xml=${coverage_dir@Q} \
+		--log-junit=${coverage_dir@Q}/junit.xml"
+
+	step "Mutation testing on the diff against ${base}"
+	# No `--initial-tests-php-options` here, and that is not an oversight: it
+	# owns the `-d` flags for the initial run, which this invocation has just
+	# done itself. Passing it alongside `--skip-initial-tests` makes Infection
+	# reject the whole command with `The "-d" option does not exist`, which
+	# points at the flags rather than at the two options being mutually
+	# exclusive. The mutant runs need no coverage driver, so they are faster
+	# without one.
+	run_sh "${prefix} exec php vendor/bin/infection \
 		--configuration=${config@Q} \
+		--coverage=${coverage_dir@Q} \
+		--skip-initial-tests \
 		--threads=${threads} \
-		--initial-tests-php-options=${COVERAGE_FLAGS[*]@Q} \
 		--git-diff-lines \
 		--git-diff-base=${base@Q} \
 		--min-msi=70 \

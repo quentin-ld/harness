@@ -125,10 +125,12 @@ class RuntimeTemplateTest(unittest.TestCase):
         ]
         self.assertEqual(offenders, [], f"PROJECT_REL used as a command argument: {offenders}")
 
-    def test_coverage_flags_are_passed_to_infection_children(self) -> None:
-        # Infection spawns PHPUnit as a plain `php`, so -d flags on our own
-        # invocation do not reach it.
-        self.assertIn("--initial-tests-php-options=", self.text)
+    def test_mutation_does_not_rely_on_infection_running_the_tests(self) -> None:
+        # This used to assert that `--initial-tests-php-options` was passed, so
+        # that Infection's own initial run had a coverage driver. The report is
+        # now produced by `cmd_mutation` itself, which makes that option both
+        # unnecessary and actively harmful — see the test below.
+        self.assertNotIn("--initial-tests-php-options=", self.text)
 
     def test_already_being_inside_the_container_is_detected(self) -> None:
         # `ddev` is on PATH inside the container, so a runner invoked from a
@@ -150,23 +152,89 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("ssh-entry", self.text)
         self.assertIn('LOCAL_SITE_SHELL="$(_find_local_shell || true)"', self.text)
 
-    def test_the_unit_guard_counts_the_configured_suites_directory(self) -> None:
+    def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
         # the guard with its integration tests while its unit config pointed at
         # a directory that does not exist. PHPUnit then died with "Test
         # directory not found", which reads as a broken setup rather than as
         # the empty suite it was. zenpress reproduced it exactly.
+        #
+        # Reading the declared directory was itself wrong until the path was
+        # resolved from the config's own folder — see
+        # `test_suite_directories_are_resolved_from_the_config` below.
+        body = self.text[self.text.index("cmd_test()") :]
         self.assertIn("<directory", self.text)
-        self.assertLess(
-            self.text.index("<directory"),
-            self.text.index("-not -path './vendor/*'"),
-            "the declared directory must be tried before the project-wide fallback",
-        )
+        self.assertIn("_suite_dirs", body)
 
     def test_the_empty_suite_message_names_what_the_config_points_at(self) -> None:
         # The old message claimed the project "contains no *Test.php file",
         # which was untrue for the case that triggered it.
         self.assertIn("points at:", self.text)
+
+    def mutation_body(self) -> str:
+        start = self.text.index("cmd_mutation()")
+        return self.text[start : self.text.index("\ncmd_build()", start)]
+
+    def mutation_command(self) -> str:
+        """`cmd_mutation` with its comments removed.
+
+        The comments quote the flags they explain — `--skip-initial-tests` and
+        `--initial-tests-php-options` both appear in prose — so an assertion
+        about what is actually passed has to look past them.
+        """
+        return "\n".join(
+            line
+            for line in self.mutation_body().splitlines()
+            if not line.strip().startswith("#")
+        )
+
+    def test_mutation_makes_the_coverage_run_before_infection(self) -> None:
+        # Infection's own initial run takes the config it finds in
+        # `phpUnit.configDir`, which is the unit one whatever the project's
+        # tests are. Producing the report here is what lets an
+        # integration-only suite be mutated at all.
+        body = self.mutation_command()
+        self.assertIn("--coverage-xml=", body)
+        self.assertIn("--log-junit=", body)
+        self.assertIn("--coverage=", body)
+        self.assertIn("--skip-initial-tests", body)
+        self.assertLess(
+            body.index("--coverage-xml="),
+            body.index("--skip-initial-tests"),
+            "the report must be produced before Infection consumes it",
+        )
+
+    def test_mutation_does_not_pass_initial_test_options_when_skipping_them(self) -> None:
+        # The two are mutually exclusive. Passing both makes Infection reject
+        # the whole command with `The "-d" option does not exist`, which points
+        # at the flags rather than at the conflict.
+        body = self.mutation_command()
+        self.assertIn("--skip-initial-tests", body)
+        self.assertNotIn("--initial-tests-php-options", body)
+
+    def test_mutation_aborts_on_a_failing_suite(self) -> None:
+        # Infection warns that skipping the initial run is dangerous unless
+        # something has proved the tests pass. That something is the coverage
+        # run above it: PHPUnit exits non-zero, `set -e` stops the command, and
+        # Infection never starts — so no mutant is ever reported as caught by a
+        # suite that was already failing.
+        body = self.mutation_command()
+        # `rindex` for Infection: the existence check near the top of the
+        # function mentions the same path, and it is not the invocation.
+        self.assertLess(
+            body.index("vendor/bin/phpunit"),
+            body.rindex("vendor/bin/infection"),
+            "the suite must be run, and must be able to fail, before Infection",
+        )
+
+    def test_suite_directories_are_resolved_from_the_config(self) -> None:
+        # `<directory>` is relative to the config file. Read from the project
+        # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
+        # and the guard counts zero tests in a suite that has 194.
+        self.assertIn("_suite_dirs()", self.text)
+        self.assertIn('config_dir="$(dirname "$1")"', self.text)
+        self.assertIn('"${config_dir}/${dir}"', self.text)
+        self.assertNotIn("-not -path './vendor/*'", self.text)
 
     def test_local_shell_is_filtered_not_sourced_raw(self) -> None:
         # The Site Shell file ends with `exec $SHELL`. Sourcing it raw replaced
