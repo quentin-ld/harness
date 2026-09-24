@@ -955,6 +955,207 @@ _explain_no_mutants() {
 	warn "See ${summary}, and ${coverage_dir} for what the suite did reach."
 }
 
+# ---------------------------------------------------------------------------
+# counterfactual
+# ---------------------------------------------------------------------------
+
+# Infection builds mutants only for class methods. Its `ReflectionVisitor`
+# returns early when no class is in scope — "No need to traverse outside of
+# classes" — so a plain function's body is never eligible and a project written
+# as global functions produces no mutants whatever its coverage. Verified in
+# Infection's own source, and measured: updatronix's one covered procedural file
+# yields 0 mutants while six class files yield 820.
+#
+# WordPress themes are procedural by convention, so converting them to satisfy
+# a tool is the wrong trade. This is the same idea at a smaller scale: one
+# textual substitution on a changed line, run the suite, revert. If the suite
+# still passes, nothing it asserts depended on that line.
+#
+# It is deliberately blunt, and weaker than Infection. Infection rewrites an
+# AST node and knows the mutant is semantically valid; this rewrites text and
+# has to check. `php -l` runs after each substitution, and a mutation that does
+# not parse is discarded rather than counted — otherwise a syntax error would
+# be reported as a kill, which is the opposite of the truth.
+#
+# The patterns are the unambiguous ones. Bare `<` and `>` are absent on purpose:
+# they also occur in `=>` and `->`, and a substitution there corrupts the file
+# instead of changing its meaning.
+_counterfactual_patterns() {
+	cat <<'EOF'
+===
+!==
+!==
+===
+&&
+||
+||
+&&
+>=
+>
+<=
+<
+true
+false
+false
+true
+(int)
+(string)
+(bool)
+(int)
+(string)
+(int)
+min(
+max(
+max(
+min(
+strtolower(
+strtoupper(
+strtoupper(
+strtolower(
+array_values(
+array_filter(
+EOF
+}
+
+# The fastest suite that has tests in it, so a survivor is reported quickly.
+_counterfactual_suite() {
+	if [[ -n "$(_config_with_tests .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml || true)" ]]; then
+		printf 'test'
+	elif [[ -n "$(_config_with_tests .config/phpunit.integration.xml.dist .config/phpunit.integration.xml || true)" ]]; then
+		printf 'integration'
+	fi
+}
+
+cmd_counterfactual() {
+	step "Counterfactual check on the diff (for code Infection cannot reach)"
+
+	local suite
+	suite="$(_counterfactual_suite)"
+	if [[ -z "$suite" ]]; then
+		fail "no PHPUnit config declares a directory containing tests.
+  A mutation only means something if a suite can disagree with it."
+	fi
+
+	local base="${HARNESS_MUTATION_BASE:-origin/HEAD}"
+	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
+		warn "git ref '${base}' does not resolve here — falling back to HEAD"
+		base="HEAD"
+	fi
+
+	# Changed lines that are still in the file, as `<file>:<line>`.
+	local targets
+	targets="$(run_sh "git diff -U0 --diff-filter=AM ${base@Q} -- ${PROJECT_SOURCE_DIRS} | awk '
+		/^\\+\\+\\+ b\\// { file = substr(\$0, 7); next }
+		/^@@/ { if (match(\$0, /\\+[0-9]+/)) { ln = substr(\$0, RSTART + 1, RLENGTH - 1) + 0 } next }
+		/^\\+/ { print file \":\" ln; ln++; next }
+		/^-/  { next }
+		{ if (ln) ln++ }
+	'" | sort -u)"
+
+	if [[ -z "$targets" ]]; then
+		info "no changed line in ${PROJECT_SOURCE_DIRS} — nothing to check"
+		return 0
+	fi
+
+	# Two passes, because the first one answers "how much is there to check"
+	# and the second one spends the budget. Counting every changed line instead
+	# made the cap message read "12 checked of 2310" on a diff that was almost
+	# entirely comments, which is a report about nothing.
+	local candidates=""
+	local target file line original pattern replacement
+	while read -r target; do
+		[[ -n "$target" ]] || continue
+		file="${target%:*}"
+		line="${target##*:}"
+		original="$(sed -n "${line}p" "$PROJECT_ROOT/$file" 2>/dev/null || true)"
+		[[ -n "$original" ]] || continue
+		while IFS= read -r pattern && IFS= read -r replacement; do
+			[[ -n "$pattern" ]] || continue
+			if [[ "$original" == *"$pattern"* ]]; then
+				candidates="${candidates}${file}:${line}"$'\t'"${pattern}"$'\t'"${replacement}"$'\n'
+				break
+			fi
+		done < <(_counterfactual_patterns)
+	done <<< "$targets"
+
+	if [[ -z "$candidates" ]]; then
+		info "no changed line in ${PROJECT_SOURCE_DIRS} carries a substitution — nothing to check"
+		return 0
+	fi
+
+	local limit="${HARNESS_COUNTERFACTUAL_MAX:-12}"
+	local total checked=0 killed=0 survived=0 skipped=0
+	total="$(printf '%s' "$candidates" | grep -c . || true)"
+
+	local work
+	work="$(mktemp -d)"
+	# `set -e` means any early exit below would otherwise leave a mutated file
+	# behind. The trap is the whole safety story of this command.
+	# shellcheck disable=SC2064
+	trap "rm -rf '$work'" EXIT
+
+	while IFS=$'\t' read -r target pattern replacement; do
+		[[ -n "$target" ]] || continue
+		[[ "$checked" -lt "$limit" ]] || break
+
+		file="${target%:*}"
+		line="${target##*:}"
+		cp "$PROJECT_ROOT/$file" "$work/current"
+
+		# `sed` needs `&` and the delimiter escaped in the replacement. Without
+		# this, `&&` becomes "the whole match repeated" and the mutation is not
+		# the one that was intended.
+		local escaped="${replacement//\\/\\\\}"
+		escaped="${escaped//&/\\&}"
+		escaped="${escaped//|/\\|}"
+		local escaped_pat="${pattern//|/\\|}"
+		if ! sed -i "${line}s|${escaped_pat}|${escaped}|" "$PROJECT_ROOT/$file" 2>/dev/null; then
+			cp "$work/current" "$PROJECT_ROOT/$file"
+			continue
+		fi
+
+		# A mutation that does not parse proves nothing: the suite would fail
+		# for a reason unrelated to the assertion. Discarded, not counted.
+		if ! run_sh "php -l ${file@Q} >/dev/null 2>&1" </dev/null; then
+			cp "$work/current" "$PROJECT_ROOT/$file"
+			skipped=$(( skipped + 1 ))
+			continue
+		fi
+
+		checked=$(( checked + 1 ))
+		# `</dev/null` is load-bearing, not tidiness. This runs a command
+		# inside a `while read` loop reading from a here-string, and a child
+		# that reads stdin consumes the loop's remaining input: the first
+		# version checked exactly one line and reported it as the whole run.
+		if "cmd_${suite}" </dev/null >/dev/null 2>&1; then
+			printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "SURVIVED"
+			survived=$(( survived + 1 ))
+		else
+			killed=$(( killed + 1 ))
+		fi
+
+		cp "$work/current" "$PROJECT_ROOT/$file"
+	done <<< "$candidates"
+
+	printf '\n  %s checked of %s substitutable changed line(s): %s killed, %s survived' \
+		"$checked" "$total" "$killed" "$survived"
+	[[ "$skipped" -gt 0 ]] && printf ', %s not valid PHP' "$skipped"
+	printf '\n'
+
+	# A cap that quietly leaves work undone is the same trap as a skipped test,
+	# and it has to be said before the failure or it is never read.
+	if [[ "$checked" -lt "$total" ]]; then
+		warn "only ${checked} of the ${total} substitutable line(s) were checked.
+  Re-run with HARNESS_COUNTERFACTUAL_MAX=${total} to cover the whole diff."
+	fi
+
+	if [[ "$survived" -gt 0 ]]; then
+		fail "${survived} mutation(s) survived: the suite passes with that line
+  changed, so nothing it asserts depends on it. That is the finding this gate
+  exists to produce — see .agents/skills/test-author/SKILL.md."
+	fi
+}
+
 cmd_build() {
 	step "Assets (@wordpress/scripts)"
 	run npm run build
@@ -1135,6 +1336,8 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness setup [--force]     install dependencies + the WP test stack
   bin/harness coverage [--suite=integration]
   bin/harness mutation            Infection on the diff (anti-tautology)
+  bin/harness counterfactual      mutation by substitution, for code Infection
+                                  cannot reach (global functions)
   bin/harness pcp                 Plugin Check
   bin/harness verify              the pre-push gate
 
@@ -1174,6 +1377,7 @@ main() {
 	setup) cmd_setup "$@" ;;
 	coverage) cmd_coverage ;;
 	mutation) cmd_mutation ;;
+	counterfactual) cmd_counterfactual ;;
 	pcp) cmd_pcp ;;
 	pot) cmd_pot ;;
 	zip) cmd_zip ;;

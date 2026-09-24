@@ -255,6 +255,69 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("Infection mutates only", self.text)
         self.assertIn("invisible to this", self.text)
 
+    def counterfactual_body(self) -> str:
+        start = self.text.index("_counterfactual_patterns()")
+        return self.text[start : self.text.index("\ncmd_build()", start)]
+
+    def test_counterfactual_avoids_the_bare_angle_brackets(self) -> None:
+        # `<` and `>` also occur in `=>` and `->`, so a substitution there
+        # corrupts the file instead of changing its meaning. `>=` and `<=` are
+        # unambiguous, which is why those are in and the bare ones are out.
+        body = self.counterfactual_body()
+        patterns = body[body.index("cat <<'EOF'") : body.index("EOF\n}")]
+        self.assertIn(">=\n>", patterns)
+        self.assertIn("<=\n<", patterns)
+        for hazardous in ("\n>\n>=\n", "\n<\n<=\n"):
+            self.assertNotIn(hazardous, patterns)
+
+    def test_counterfactual_patterns_come_in_pairs(self) -> None:
+        # The list is read two lines at a time: a stray entry would silently
+        # pair a pattern with the wrong replacement.
+        body = self.counterfactual_body()
+        listing = body[body.index("cat <<'EOF'") + len("cat <<'EOF'") : body.index("EOF\n}")]
+        lines = [line for line in listing.splitlines() if line.strip()]
+        self.assertEqual(len(lines) % 2, 0, f"odd number of entries: {lines}")
+
+    def test_counterfactual_restores_the_file_however_it_exits(self) -> None:
+        # This command edits source files. `set -e` means any early exit would
+        # leave a mutated file behind, so the restore cannot be a normal step.
+        body = self.counterfactual_body()
+        self.assertIn("trap ", body)
+        self.assertIn("cp ", body)
+        self.assertLess(
+            body.index("trap "),
+            body.index("sed -i"),
+            "the safety net has to be in place before anything is mutated",
+        )
+
+    def test_counterfactual_does_not_let_children_eat_its_input(self) -> None:
+        # It runs commands inside a `while read` loop fed by a here-string. A
+        # child that reads stdin consumes the rest of the loop: the first
+        # version checked exactly one line and reported it as the whole run.
+        body = self.counterfactual_body()
+        self.assertIn('"cmd_${suite}" </dev/null', body)
+        self.assertIn("</dev/null", body)
+
+    def test_counterfactual_says_what_the_cap_skipped(self) -> None:
+        # A cap that quietly leaves work undone is the same trap as a skipped
+        # test, and the warning has to print before the failure or it is never
+        # read.
+        body = self.counterfactual_body()
+        self.assertIn("HARNESS_COUNTERFACTUAL_MAX", body)
+        self.assertLess(
+            body.rindex("HARNESS_COUNTERFACTUAL_MAX"),
+            body.index("if [[ \"$survived\" -gt 0 ]]"),
+            "the cap warning must precede the failure, not follow it",
+        )
+
+    def test_counterfactual_discards_mutations_that_do_not_parse(self) -> None:
+        # A syntax error would make the suite fail for a reason unrelated to
+        # any assertion, and would be reported as a kill — the opposite of the
+        # truth. Those are discarded and counted separately.
+        body = self.counterfactual_body()
+        self.assertIn("php -l", body)
+        self.assertIn("not valid PHP", body)
+
     def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.

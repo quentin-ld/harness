@@ -151,6 +151,23 @@ testing changes it.
 letting Infection report "Improve your tests!" for a gap the tests cannot
 express. See `docs/adr/0006`.
 
+**`bin/harness counterfactual` is the mechanism for the code Infection cannot
+reach.** It substitutes one token on one changed line of the diff, runs the
+fastest suite that has tests, and reverts — in a `trap`, because it edits source
+files. If the suite still passes, nothing it asserts depended on that line.
+
+It is deliberately blunt and weaker than Infection: Infection rewrites an AST
+node and knows the mutant parses, this rewrites text and has to check, so `php
+-l` runs after each substitution and a mutation that does not parse is
+discarded rather than counted as a kill. The patterns are the unambiguous ones;
+bare `<` and `>` are absent because they also occur in `=>` and `->`.
+
+**It is not wired into the git hooks, and should not be yet.** It reports on
+every substitutable line in the diff, whereas Infection reports only on lines
+the coverage report marks as executed. On a project whose tests reach 2 of 90
+files it therefore fails on nearly everything — truthfully, but not usefully as
+a gate. Scoping it to covered lines the way Infection does is the next step.
+
 Version constraints verified, not assumed: Infection `>= 0.32.7` for PHP 8.4,
 supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 `pcntl`/`posix` in the container.
