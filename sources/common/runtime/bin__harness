@@ -764,6 +764,28 @@ cmd_mutation() {
 	threads="$(run_sh 'nproc' 2>/dev/null | tr -d '[:space:]')"
 	threads="${threads:-4}"
 
+	# The WordPress test stack, when there is one. Infection's child processes
+	# inherit the environment, so it is sourced here rather than passed as PHP
+	# flags. Without it the integration bootstrap dies with "WordPress test
+	# library not found", which reads like a setup problem rather than a
+	# missing export.
+	#
+	# Note for integration-only suites: Infection reads the PHPUnit config from
+	# `phpUnit.configDir` in infection.json5, and that directory holds both
+	# configs, so it takes `phpunit.xml.dist`. Passing the integration config
+	# through `--test-framework-extra-args` does NOT work — it lands after
+	# Infection's own `--configuration`, PHPUnit honours the last one, and the
+	# report Infection is waiting for is never written. Verified. Supporting
+	# that case means running coverage here and passing `--coverage`, so that
+	# Infection never runs the initial tests itself.
+	local prefix=""
+	if [[ -f "$PROJECT_ROOT/.config/wp-tests.env" ]]; then
+		prefix="set -a; . ./.config/wp-tests.env; set +a; \
+			export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
+			       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
+			       TMPDIR=\"\$PWD/\$TMPDIR\";"
+	fi
+
 	# `--initial-tests-php-options` is not optional here. Infection spawns
 	# PHPUnit as a child process with a plain `php`, so the `-d` flags on our own
 	# invocation do not reach it: the first version loaded xdebug correctly and
@@ -771,15 +793,15 @@ cmd_mutation() {
 	# with "index.xml could not be found" because no coverage report was written.
 	# The driver is environmental, so it is passed here and not baked into the
 	# generated infection.json5, which only owns paths.
-	run php "${COVERAGE_FLAGS[@]}" vendor/bin/infection \
-		--configuration="$config" \
-		--threads="$threads" \
-		--initial-tests-php-options="${COVERAGE_FLAGS[*]}" \
+	run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/infection \
+		--configuration=${config@Q} \
+		--threads=${threads} \
+		--initial-tests-php-options=${COVERAGE_FLAGS[*]@Q} \
 		--git-diff-lines \
-		--git-diff-base="$base" \
+		--git-diff-base=${base@Q} \
 		--min-msi=70 \
 		--min-covered-msi=80 \
-		--no-progress
+		--no-progress"
 }
 
 cmd_build() {

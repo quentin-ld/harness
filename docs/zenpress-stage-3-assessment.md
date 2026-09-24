@@ -99,6 +99,59 @@ zenpress declares a PHPUnit suite but contains no *Test.php file.
   without testing anything. Add tests, or remove the suite configuration.
 ```
 
+## First tests, and the skill that should have written them
+
+zenpress now has ten tests, 185 assertions, against real WordPress. Two files:
+`tests/Integration/SnippetOptionTest.php` and `SnippetMetadataTest.php`, covering
+`zenpress_sanitize_snippets_option()` and `zenpress_extract_snippet_metadata()`.
+
+Integration, not unit, and deliberately: both functions are largely WordPress's
+behaviour. A stub for `sanitize_file_name()` would have had to re-implement it,
+and the tests would have been checking the stub — the oracle problem.
+
+The bootstrap had to come first. It was sixteen lines that loaded three source
+files and stubbed none of the WordPress functions they call, so no test could
+ever have run. It now branches on `ZENPRESS_INTEGRATION_TESTS`, which its own
+`.config/phpunit.integration.xml.dist` had been setting all along.
+
+**Verified by hand, mutation-style, one change at a time:**
+
+| mutation | verdict |
+|---|---|
+| `array_values()` removed | killed |
+| `array_merge( $defaults, … )` replaced by `$data` | killed |
+| `(int)` removed from `weight` | survived — equivalent |
+| `sanitize_text_field()` removed from `title` | survived — equivalent |
+
+Two of four survived. Both survivors are equivalent mutations rather than weak
+assertions: every metadata file declares the literal `0` for `weight`, and no
+shipped title contains anything the sanitiser would change. Each survivor is
+classified in the test's own docblock, with the reason, so nobody re-litigates
+it later.
+
+This produced `sources/skills/test-author/`, the fleet's playbook for writing a
+test that can fail. The step it insists on — break the source, watch the test
+fail, restore — is exactly what found the two equivalent mutations, and it is
+the step a suite grown by asserting shapes never performs.
+
+## Mutation testing is blocked here, for a reason worth recording
+
+`bin/harness mutation` cannot run against zenpress yet. Infection takes the
+PHPUnit config from `phpUnit.configDir`, which is `.config`, and that directory
+holds both `phpunit.xml.dist` and `phpunit.integration.xml.dist` — so it always
+takes the unit one, which here is empty.
+
+Passing the integration config through `--test-framework-extra-args` was tried
+and **does not work**: it lands after Infection's own `--configuration`, PHPUnit
+honours the last one, and the coverage report Infection is waiting for is never
+written. The failure is misleading — it reports invalid coverage rather than a
+config conflict.
+
+Supporting this case means running coverage in the runtime and handing Infection
+`--coverage`, so it never runs the initial tests itself. That is a change to
+`cmd_mutation` affecting every project, and it belongs in its own pass rather
+than being bolted on here.
+
 ## Two defects introduced and fixed in the same round
 
 Both were caught by running the whole fleet rather than the project at hand:
