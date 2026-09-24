@@ -1,0 +1,9 @@
+{
+	"scripts": {
+		"harness": "bash bin/harness",
+		"harness:verify": "bash bin/harness verify",
+		"harness:mutation": "bash bin/harness mutation",
+		"harness:pot": "bash bin/harness pot",
+		"harness:zip": "bash bin/harness zip"
+	}
+}

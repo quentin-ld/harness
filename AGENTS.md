@@ -1,0 +1,96 @@
+# wp-harness — Agent Instructions
+
+## Communication
+
+Messages may arrive in French or English. **Always reply in US English** in
+anything written to this repository. Chat replies may follow the owner's
+language.
+
+**Reply verbosity:** conclusion first, then evidence. No preamble, no recap.
+Action over explanation. 1–4 lines unless the task needs more. **Stop when
+done.**
+
+## Project Facts
+
+| | |
+|---|---|
+| Purpose | generate and maintain the agent harness of every WordPress project on this machine |
+| Runtime | Python 3.11+, **stdlib only** — no dependency may be added without an ADR |
+| Entry point | `bin/harness` (a shim over `python3 -m harness`) |
+| Tests | `python3 -m unittest discover -s tests -t .` |
+| Design contract | `DESIGN.md` — frozen; changing a decision requires an ADR |
+| Language | Python here, **bash in the projects** (see DESIGN section 1) |
+
+## The one rule that explains all the others
+
+**A project must never depend on this repository.** Every other developer
+clones one project and gets a working toolchain. Nothing generated may
+reference a path outside the project it lands in.
+
+If a change would make a project import, source, or fetch something from here
+at run time, the change is wrong.
+
+## Layout
+
+| Path | Role |
+|---|---|
+| `harness/` | the generator: `project`, `sources`, `render`, `sync`, `skills`, `cli` |
+| `sources/` | the **source of truth** for everything generated into projects |
+| `tests/` | unittest suite; 87 tests, no network except the explicit skills tests |
+| `mirrors/` | large documentation mirrors, moved out of the projects (DESIGN 8) |
+| `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
+| `distilled/` | distillation briefs, awaiting promotion into `sources/` |
+
+## Ownership classes
+
+Every generated file is `owned`, `block`, `merge` or `adopt` (DESIGN 2).
+Choosing the wrong class is the most expensive mistake available here:
+
+- `owned` — the whole file is ours. Only for files nobody has a reason to edit.
+- `block` — a marked region inside a hand-written file. **Default choice.**
+- `merge` — declared keys inside a structured file.
+- `adopt` — never written; only checked and reported.
+
+Never widen a class to make a sync simpler. That trade destroys someone's work.
+
+## Hard Rules
+
+**Tests before sources.** Adding a template without adding it to
+`tests/test_sources.py` coverage is not done. The suite checks that every
+declared template exists, renders for both a plugin and a theme, and leaves no
+`{{` behind.
+
+**No new dependency.** `pyproject.toml` has an empty `dependencies` list and it
+stays that way. `urllib`, `json`, `subprocess` and `dataclasses` are enough for
+what this does.
+
+**Never write outside a project root.** All writes go through
+`sync._resolve_within`. Do not add a bypass.
+
+**Untrusted input stays untrusted.** Anything fetched from skills.sh goes to
+`vendor/skills-cache/`, is scanned deterministically, and reaches
+`.agents/skills/` only as a distillate with provenance. `promote` refuses a
+brief that still contains `TODO(`.
+
+**Deterministic output.** No timestamps, no random identifiers, no absolute
+host paths in generated files. Two syncs of the same input must produce
+byte-identical output — `test_sync.py` asserts it.
+
+## Workflow
+
+| Step | Action |
+|---|---|
+| 1 | change `sources/` or `harness/`, never a project by hand |
+| 2 | `python3 -m unittest discover -s tests -t .` |
+| 3 | `./bin/harness sync --check --project <slug>` to see the blast radius |
+| 4 | `./bin/harness sync --project <slug>` |
+| 5 | `./bin/harness doctor` for the fleet picture |
+
+Regenerating a project is the *last* step, never the debugging tool. If the
+output is wrong, fix the source or the engine.
+
+## Rollout
+
+Step 2 of `DESIGN.md` is `updatronix` + `updatronix-pro`, and it must be fully
+green before `zenpress` or any theme is touched. Applying the generator to a
+new project early makes the fleet harder to reason about, not easier.

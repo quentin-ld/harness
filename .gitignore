@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Quarantine: regenerable, and untrusted by definition (DESIGN 7).
+vendor/skills-cache/
+
+# Local editor state
+.DS_Store
+*.swp
