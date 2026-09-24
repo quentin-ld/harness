@@ -136,6 +136,17 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         condition=lambda project: project.has_package_json,
     ),
+    # --- mutation testing: the anti-tautology gate (DESIGN section 5) --------
+    # Plugins first. The themes join at rollout stage 4, when they get a test
+    # suite to mutate: a config without tests would just make Infection fail.
+    SourceFile(
+        klass=OWNED,
+        src="plugin/infection.json5",
+        dest="infection.json5",
+        scope=_scopes(PLUGIN),
+        condition=lambda project: bool(project.phpunit_dir),
+        note="owns the paths; the thresholds live in bin/harness mutation",
+    ),
 )
 
 

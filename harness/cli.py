@@ -20,7 +20,7 @@ from harness.rollout import RolloutError, load as load_rollout
 from harness.sources import audit_skills
 from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
 from harness import skills as skills_pkg
-from harness.site import site_facts, sync_site
+from harness.site import Discovery, sync_site
 from harness.sync import SyncResult, mark_drift
 
 EXIT_OK = 0
@@ -84,15 +84,16 @@ def cmd_projects(args: argparse.Namespace) -> int:
 def cmd_sync(args: argparse.Namespace) -> int:
     site = Path(args.site)
     rollout = load_rollout()
-    projects, skipped = load_projects(site)
+    discovery = load_projects(site)
+    all_projects, skipped = discovery
 
     if args.project:
-        projects = _select(projects, args.project)
+        projects = _select(all_projects, args.project)
     elif not args.all:
         # The rollout order is enforced, not documented. Syncing ahead of it is
         # how the fleet ends up with a fifth maturity tier.
-        deferred = [p for p in projects if not rollout.covers(p.slug)]
-        projects = [p for p in projects if rollout.covers(p.slug)]
+        deferred = [p for p in all_projects if not rollout.covers(p.slug)]
+        projects = [p for p in all_projects if rollout.covers(p.slug)]
         if deferred:
             print(
                 f"rollout stage {rollout.current}: deferring {len(deferred)} project(s) "
@@ -100,12 +101,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 f"{', …' if len(deferred) > 3 else ''}) — use --all to override",
                 file=sys.stderr,
             )
+    else:
+        projects = list(all_projects)
 
     only = [part for part in (args.only or "").replace(",", " ").split() if part] or None
     results = []
 
     if args.site_only:
-        results.append(sync_site(site, apply=not args.check))
+        results.append(sync_site(site, apply=not args.check, discovery=discovery))
     else:
         # No "no project matched" guard here: `_select` already fails loudly on
         # a name that does not exist, so an empty list means the rollout
@@ -117,7 +120,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 else sync_project(project, apply=True, only=only)
             )
         if args.include_site or not args.project:
-            results.append(_check_site(site) if args.check else sync_site(site))
+            results.append(
+                _check_site(site, discovery) if args.check else sync_site(site, discovery=discovery)
+            )
 
     problems = sum(len(result.problems) for result in results)
     changed = sum(len(result.changed) for result in results)
@@ -150,9 +155,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _check_site(site: Path) -> SyncResult:
+def _check_site(site: Path, discovery: Discovery | None = None) -> SyncResult:
     """Report site drift against the previous manifest, same as a project."""
-    result = sync_site(site, apply=False)
+    result = sync_site(site, apply=False, discovery=discovery)
     return mark_drift(result, _read_manifest(site).get("files") or {})
 
 

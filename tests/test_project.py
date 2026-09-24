@@ -127,6 +127,9 @@ class FactsTest(ProjectFixture):
             "PROJECT_REMOTE",
             "PROJECT_WEB_ROOT_REL",
             "PROJECT_GRAFT_SCOPE",
+            "PROJECT_PHPUNIT_DIR",
+            "PROJECT_SOURCE_DIRS",
+            "PROJECT_SOURCE_DIRS_JSON",
         ):
             self.assertIn(token, facts)
 

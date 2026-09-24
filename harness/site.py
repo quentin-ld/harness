@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 from harness import HARNESS_VERSION
+from harness.project import Project
 from harness.registry import load_projects
 from harness.sources import ALL, BLOCK, OWNED, SourceFile
 from harness.sync import SyncResult, sync_root
@@ -35,6 +36,10 @@ from harness.sync import SyncResult, sync_root
 SITE_AGENTS_BLOCK = "site/blocks/AGENTS.site.md"
 FLEET_SKILL = "site/reasonix/fleet/SKILL.md"
 HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
+
+# What `registry.load_projects` returns: the projects it understood, and the
+# directories it skipped. Carried together because the fleet table reports both.
+Discovery = tuple[list[Project], list[str]]
 
 DEFAULT_SITE_URL_SUFFIX = "ddev.site"
 
@@ -79,14 +84,14 @@ def site_name(site: Path) -> str:
     return site.name
 
 
-def fleet_table(site: Path) -> str:
+def fleet_table(site: Path, discovery: Discovery | None = None) -> str:
     """A markdown table of every project the generator manages.
 
     The onboarding column reports what exists, not what should exist: sending an
     agent to a file that is not there reads as a broken repository rather than
     an unfinished one.
     """
-    projects, skipped = load_projects(site)
+    projects, skipped = discovery if discovery is not None else load_projects(site)
     rows = [
         "| directory | kind | text domain | php | onboarding |",
         "|---|---|---|---|---|",
@@ -109,8 +114,15 @@ def fleet_table(site: Path) -> str:
     return "\n".join(rows)
 
 
-def site_facts(site: Path) -> dict[str, str]:
-    projects, _ = load_projects(site)
+def site_facts(site: Path, discovery: Discovery | None = None) -> dict[str, str]:
+    """Facts for the site control plane.
+
+    ``discovery`` is accepted because scanning the fleet spawns git twice per
+    project. It must always be the **unfiltered** result: passing a list already
+    narrowed by the rollout would make the generated table depend on how the
+    command was invoked, and the same file would render differently on two runs.
+    """
+    projects, _ = discovery if discovery is not None else load_projects(site)
     name = site_name(site)
     return {
         "HARNESS_VERSION": HARNESS_VERSION,
@@ -118,17 +130,24 @@ def site_facts(site: Path) -> dict[str, str]:
         "SITE_URL": f"https://{name}.{DEFAULT_SITE_URL_SUFFIX}",
         "SITE_PATH": str(site),
         "FLEET_COUNT": str(len(projects)),
-        "FLEET_TABLE": fleet_table(site),
+        "FLEET_TABLE": fleet_table(site, discovery),
         "FLEET_SLUGS": ", ".join(f"`{p.root.name}`" for p in projects),
     }
 
 
-def sync_site(site: Path, *, apply: bool = True) -> SyncResult:
+def sync_site(
+    site: Path,
+    *,
+    apply: bool = True,
+    discovery: Discovery | None = None,
+) -> SyncResult:
     """Render the fleet control plane at the site root."""
+    if discovery is None:
+        discovery = load_projects(site)
     return sync_root(
         site,
         label=f"{site.name} (site root)",
-        facts=site_facts(site),
+        facts=site_facts(site, discovery),
         sources=site_sources(),
         meta={"slug": site.name, "kind": "site", "text_domain": ""},
         apply=apply,

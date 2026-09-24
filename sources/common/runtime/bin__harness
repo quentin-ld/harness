@@ -20,6 +20,7 @@ PROJECT_KIND="{{PROJECT_KIND}}"
 PROJECT_TEXT_DOMAIN="{{PROJECT_TEXT_DOMAIN}}"
 PROJECT_MAIN_FILE="{{PROJECT_MAIN_FILE}}"
 PROJECT_PHP_MIN="{{PROJECT_PHP_MIN}}"
+PROJECT_SOURCE_DIRS="{{PROJECT_SOURCE_DIRS}}"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_REL=""
@@ -166,7 +167,9 @@ cmd_graft() {
 	if ! bin="$(_resolve_graft)"; then
 		fail "graft not found. Install it with the Node toolchain (nvm), or add it to PATH."
 	fi
-	if [[ ! -d "$PROJECT_ROOT/graft" ]]; then
+	# Do not pre-build when the caller is already building: that ran the whole
+	# index twice on the first invocation.
+	if [[ "${1:-}" != "build" && ! -d "$PROJECT_ROOT/graft" ]]; then
 		info "no graft index yet — building one (first run only)"
 		(cd "$PROJECT_ROOT" && "$bin" build)
 	fi
@@ -177,36 +180,103 @@ cmd_graft() {
 # gates
 # ---------------------------------------------------------------------------
 
-_composer_script() {
-	# Prefer a declared composer script: it is the project's own contract, and
-	# duplicating it here would let the two drift.
-	local script="$1"
-	if [[ -f "$PROJECT_ROOT/composer.json" ]] && run_sh "grep -q '\"${script}\"' composer.json"; then
-		run composer run "$script"
-		return 0
-	fi
+# ---------------------------------------------------------------------------
+# tool configuration
+# ---------------------------------------------------------------------------
+# Every tool is invoked through its vendored binary, with a probed config path.
+#
+# Delegating to `composer run <script>` was the first design and it broke on the
+# first real run: `"test": "phpunit --configuration=…"` resolves only because
+# LocalWP's Site Shell put `phpunit` on PATH. Under DDEV there is no such
+# binary, so the project's own contract fails for a reason that has nothing to
+# do with the project. A runtime that only works under one backend is the
+# coupling this harness exists to remove.
+#
+# The other reason is a cycle: the projects are converging on `bin/harness` as
+# the entry point, so a composer script will eventually call back into here.
+# Calling it from here would be infinite recursion.
+
+_find_file() {
+	local candidate
+	for candidate in "$@"; do
+		if [[ -f "$PROJECT_ROOT/$candidate" ]]; then
+			printf '%s' "$candidate"
+			return 0
+		fi
+	done
 	return 1
 }
 
+_require_config() {
+	local label="$1"
+	shift
+	local found
+	if ! found="$(_find_file "$@")"; then
+		fail "no $label configuration in ${PROJECT_SLUG}. Looked for: $*"
+	fi
+	printf '%s' "$found"
+}
+
+_require_binary() {
+	local binary="$1" package="$2"
+	if [[ ! -x "$PROJECT_ROOT/vendor/bin/$binary" ]]; then
+		fail "vendor/bin/$binary is missing. Install it with:
+  bin/harness composer require --dev $package"
+	fi
+}
+
+# Paths to hand PHPStan: the bootstrap file, the uninstaller, and every
+# top-level source directory the generator derived from the project layout.
+_phpstan_paths() {
+	local paths=()
+	[[ -f "$PROJECT_ROOT/$PROJECT_MAIN_FILE" ]] && paths+=("$PROJECT_MAIN_FILE")
+	[[ -f "$PROJECT_ROOT/uninstall.php" ]] && paths+=("uninstall.php")
+	local dir
+	for dir in $PROJECT_SOURCE_DIRS; do
+		paths+=("$dir")
+	done
+	if [[ ${#paths[@]} -eq 0 ]]; then
+		paths=(".")
+	fi
+	printf '%s\n' "${paths[@]}"
+}
+
 cmd_lint() {
-	step "WPCS + PHPStan (${PROJECT_SLUG})"
-	if _composer_script lint:php; then return 0; fi
-	run vendor/bin/phpcs --standard=.config/phpcs.xml
-	run vendor/bin/phpstan analyse --memory-limit=2048M --configuration=.config/phpstan.neon
+	local phpcs_config phpstan_config
+	phpcs_config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
+	phpstan_config="$(_require_config 'PHPStan' .config/phpstan.neon phpstan.neon phpstan.neon.dist)"
+	_require_binary phpcs squizlabs/php_codesniffer
+	_require_binary phpstan phpstan/phpstan
+
+	step "WPCS (${phpcs_config})"
+	run vendor/bin/phpcs --standard="$phpcs_config"
+
+	step "PHPStan (${phpstan_config})"
+	local -a targets=()
+	while IFS= read -r line; do
+		[[ -n "$line" ]] && targets+=("$line")
+	done < <(_phpstan_paths)
+	run vendor/bin/phpstan analyse --memory-limit=2048M \
+		--configuration="$phpstan_config" "${targets[@]}"
 }
 
 cmd_lint_fix() {
-	step "WPCS autofix"
-	if _composer_script lint:wpcs:fix; then return 0; fi
-	run vendor/bin/phpcbf --standard=.config/phpcs.xml || true
+	local phpcs_config
+	phpcs_config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
+	_require_binary phpcbf squizlabs/php_codesniffer
+	step "WPCS autofix (${phpcs_config})"
+	run vendor/bin/phpcbf --standard="$phpcs_config" || true
 }
 
 cmd_lint_files() {
 	# Staged-file lint for the pre-commit budget. Paths are relative to the
 	# project root, which is where every backend lands.
 	[[ $# -gt 0 ]] || return 0
+	local phpcs_config
+	phpcs_config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
+	_require_binary phpcs squizlabs/php_codesniffer
 	step "WPCS (${#} file(s))"
-	run vendor/bin/phpcs --standard=.config/phpcs.xml "$@"
+	run vendor/bin/phpcs --standard="$phpcs_config" "$@"
 }
 
 cmd_antipatterns() {
@@ -230,33 +300,139 @@ cmd_format() {
 }
 
 cmd_test() {
-	step "Unit tests"
-	if _composer_script test; then return 0; fi
-	run vendor/bin/phpunit --configuration=.config/phpunit.xml.dist
+	local config
+	config="$(_require_config 'PHPUnit' .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"
+	_require_binary phpunit phpunit/phpunit
+	step "Unit tests (${config})"
+	# --no-coverage because the gate is correctness, not instrumentation: the
+	# config declares coverage, so PHPUnit prints "No code coverage driver
+	# available" on every run and teaches everyone to ignore its warnings.
+	run vendor/bin/phpunit --configuration="$config" --no-coverage
 }
 
 cmd_integration() {
-	step "Integration tests (real WordPress)"
-	if _composer_script test:integration; then return 0; fi
-	fail "no integration suite wired for ${PROJECT_SLUG}"
+	local config
+	if ! config="$(_find_file .config/phpunit.integration.xml.dist .config/phpunit.integration.xml phpunit.integration.xml.dist)"; then
+		fail "no integration suite wired for ${PROJECT_SLUG}.
+  An integration suite needs its own PHPUnit config plus the WordPress test
+  library. See tests/README.md, or .agents/docs/BUILD.md for the reference."
+	fi
+	_require_binary phpunit phpunit/phpunit
+	step "Integration tests, real WordPress (${config})"
+	run vendor/bin/phpunit --configuration="$config"
+}
+
+# Xdebug is off by default on this machine, on purpose. `ddev xdebug status`
+# used to report "enabled" while config.yaml said otherwise, and a permanent
+# step debugger costs every PHP call in the project, not just the instrumented
+# ones — plus a "could not connect to debugging client" line on every command.
+# Coverage is therefore requested per invocation.
+#
+# PCOV is preferred when it is loaded: it is roughly ten times faster than
+# Xdebug and has no debugger side effects.
+COVERAGE_FLAGS=()
+
+# Probed by output, not by exit status. `ddev exec` prints a loud
+# "Failed to execute command" line to stderr whenever the wrapped command exits
+# non-zero, so a `grep -q` that legitimately finds nothing looked like a
+# failure on every coverage and mutation run.
+_php_has_module() {
+	local module="$1"
+	local found
+	found="$(run_sh "php -m 2>/dev/null | grep -ix ${module@Q} || true" | tr -d '[:space:]')"
+	[[ -n "$found" ]]
+}
+
+_coverage_driver() {
+	if _php_has_module pcov; then
+		COVERAGE_FLAGS=(-d pcov.enabled=1)
+		info "coverage driver: pcov"
+		return 0
+	fi
+
+	if _php_has_module xdebug; then
+		COVERAGE_FLAGS=(-d xdebug.mode=coverage)
+		info "coverage driver: xdebug, already loaded"
+		return 0
+	fi
+
+	# `ddev xdebug off` does not set mode=off: it stops loading the extension
+	# altogether, so `-d xdebug.mode=coverage` alone has nothing to configure.
+	# The shared object is still on disk, so loading it for a single invocation
+	# works — verified: extension_loaded(xdebug) goes false -> true and
+	# xdebug_get_code_coverage() becomes available. No image rebuild, no
+	# permanently loaded debugger, and coverage only where it was asked for.
+	if run_sh 'php -d zend_extension=xdebug.so -m 2>/dev/null | grep -qix xdebug || true' >/dev/null 2>&1; then
+		COVERAGE_FLAGS=(
+			-d zend_extension=xdebug.so
+			-d xdebug.mode=coverage
+			# opcache JIT cannot coexist with an extension overriding
+			# zend_execute_ex; without this every run prints a warning.
+			-d opcache.jit=disable
+		)
+		info "coverage driver: xdebug, loaded for this invocation only"
+		return 0
+	fi
+
+	fail "no coverage driver available in the '$BACKEND' backend.
+  Neither pcov nor xdebug is loaded, and xdebug.so could not be loaded on demand.
+  Install one in .ddev/web-build/Dockerfile, or run: ddev xdebug on"
 }
 
 cmd_coverage() {
-	step "Coverage (PCOV — Xdebug is ~10x slower)"
-	run_sh 'php -r "exit(extension_loaded(\"pcov\")||extension_loaded(\"xdebug\")?0:1);"' ||
-		fail "no coverage driver. Enable pcov in .ddev/php/ or run: ddev xdebug on"
-	if _composer_script test:coverage; then return 0; fi
-	run vendor/bin/phpunit --configuration=.config/phpunit.xml.dist --coverage-text
+	step "Coverage"
+	_coverage_driver
+	if [[ ! -f "$PROJECT_ROOT/.config/phpunit.xml.dist" ]]; then
+		fail "no .config/phpunit.xml.dist to run under coverage"
+	fi
+	run php "${COVERAGE_FLAGS[@]}" vendor/bin/phpunit \
+		--configuration=.config/phpunit.xml.dist --coverage-text
 }
 
 cmd_mutation() {
 	step "Mutation testing on the diff (anti-tautology)"
-	[[ -f "$PROJECT_ROOT/infection.json5" || -f "$PROJECT_ROOT/infection.json" ]] ||
-		fail "no infection config. See DESIGN.md section 5."
-	require_tool vendor/bin/infection
+
+	local config=""
+	local candidate
+	for candidate in infection.json5 infection.json infection.json5.dist infection.json.dist; do
+		if [[ -f "$PROJECT_ROOT/$candidate" ]]; then
+			config="$candidate"
+			break
+		fi
+	done
+	if [[ -z "$config" ]]; then
+		fail "no infection config. The harness owns this file: run \`harness sync\` from ~/_DDEV/harness.
+  See DESIGN.md section 5."
+	fi
+
+	if [[ ! -x "$PROJECT_ROOT/vendor/bin/infection" ]]; then
+		fail "infection is not installed. Add it once:
+  bin/harness composer require --dev infection/infection"
+	fi
+
+	_coverage_driver
+
 	local base="${HARNESS_MUTATION_BASE:-origin/HEAD}"
-	run vendor/bin/infection \
-		--threads="$(nproc 2>/dev/null || echo 4)" \
+	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
+		warn "git ref '${base}' does not resolve here — falling back to HEAD"
+		base="HEAD"
+	fi
+
+	local threads
+	threads="$(run_sh 'nproc' 2>/dev/null | tr -d '[:space:]')"
+	threads="${threads:-4}"
+
+	# `--initial-tests-php-options` is not optional here. Infection spawns
+	# PHPUnit as a child process with a plain `php`, so the `-d` flags on our own
+	# invocation do not reach it: the first version loaded xdebug correctly and
+	# the child still reported "No code coverage driver available", then failed
+	# with "index.xml could not be found" because no coverage report was written.
+	# The driver is environmental, so it is passed here and not baked into the
+	# generated infection.json5, which only owns paths.
+	run php "${COVERAGE_FLAGS[@]}" vendor/bin/infection \
+		--configuration="$config" \
+		--threads="$threads" \
+		--initial-tests-php-options="${COVERAGE_FLAGS[*]}" \
 		--git-diff-lines \
 		--git-diff-base="$base" \
 		--min-msi=70 \
@@ -288,18 +464,29 @@ cmd_pot() {
 
 cmd_zip() {
 	step "Packaging"
+
+	# Best path: wp-cli/dist-archive-command honours .distignore and works for
+	# plugins and themes alike. It is not bundled with WP-CLI, so it is probed.
 	if has_tool wp && run_sh "wp help dist-archive >/dev/null 2>&1"; then
 		run wp dist-archive "$PROJECT_REL" "$PROJECT_SLUG.zip"
-		info "wrote $PROJECT_SLUG.zip (via wp dist-archive, honours .distignore)"
+		info "wrote $PROJECT_SLUG.zip via wp dist-archive (honours .distignore)"
 		return 0
 	fi
-	if [[ "$PROJECT_KIND" == "plugin" ]] && [[ -f "$PROJECT_ROOT/package.json" ]] &&
-		run_sh "grep -q plugin-zip package.json"; then
-		run npm run plugin-zip
-		info "wrote the plugin zip (via wp-scripts plugin-zip)"
+
+	# Official packaging path for plugins, shipped with @wordpress/scripts.
+	# Called directly rather than through an npm script so a project does not
+	# need one: nothing extra to keep in sync.
+	if [[ "$PROJECT_KIND" == "plugin" ]] && run_sh 'test -d node_modules/@wordpress/scripts'; then
+		run npx wp-scripts plugin-zip
+		info "wrote the plugin zip via wp-scripts plugin-zip"
 		return 0
 	fi
-	fail "no packaging path available. Install wp-cli/dist-archive-command, or add a plugin-zip script."
+
+	fail "no packaging path available for ${PROJECT_SLUG}.
+  Preferred (plugins and themes, honours .distignore):
+      bin/harness wp package install wp-cli/dist-archive-command
+  Alternative (plugins, already in devDependencies):
+      bin/harness npm install"
 }
 
 cmd_pcp() {

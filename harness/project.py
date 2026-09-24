@@ -69,6 +69,16 @@ class Project:
     uses_php_cs_fixer: bool
     uses_custom_frontend: bool
 
+    # Derived once at load time rather than recomputed: `facts()` is called on
+    # every render, in every loop, and walking directories there turned a five
+    # second test suite into a fourteen second one.
+    source_dirs: tuple[str, ...] = ()
+
+    # Directory holding the PHPUnit configuration, or "" when there is none.
+    # Infection needs it explicitly: it looks for `phpunit.xml` at the project
+    # root and this fleet keeps it under `.config/`.
+    phpunit_dir: str = ""
+
     @property
     def rel_web_root(self) -> str:
         """Path of the project relative to the WordPress install, or ``""``."""
@@ -124,6 +134,8 @@ class Project:
             has_bin=(root / "bin").is_dir(),
             uses_php_cs_fixer=(root / ".config/php-cs-fixer.php").is_file(),
             uses_custom_frontend=(root / ".config/esbuild.config.js").is_file(),
+            source_dirs=detect_source_dirs(root),
+            phpunit_dir=detect_phpunit_dir(root),
         )
 
     def facts(self, harness_version: str) -> dict[str, str]:
@@ -142,7 +154,61 @@ class Project:
             "PROJECT_WEB_ROOT_REL": self.rel_web_root,
             "PROJECT_KIND_LABEL": "plugin" if self.kind == "plugin" else "theme",
             "PROJECT_GRAFT_SCOPE": self.rel_web_root or self.slug,
+            "PROJECT_PHPUNIT_DIR": self.phpunit_dir,
+            "PROJECT_SOURCE_DIRS": " ".join(self.source_dirs),
+            "PROJECT_SOURCE_DIRS_JSON": ", ".join(
+                f'"{name}"' for name in self.source_dirs
+            ),
         }
+
+
+def detect_phpunit_dir(root: Path) -> str:
+    """Directory holding the PHPUnit configuration, or ``""``.
+
+    Ordered most-specific first so a project that keeps its config under
+    `.config/` is not shadowed by a stray root-level file.
+    """
+    for candidate in (
+        ".config/phpunit.xml.dist",
+        ".config/phpunit.xml",
+        "phpunit.xml.dist",
+        "phpunit.xml",
+    ):
+        if (root / candidate).is_file():
+            parent = str(Path(candidate).parent)
+            return parent
+    return ""
+
+
+def detect_source_dirs(root: Path) -> tuple[str, ...]:
+    """Top-level directories holding PHP, for tools that take a path list.
+
+    Derived rather than configured: a project that adds an `src/` next year
+    should not also need a harness change. Directories that never hold shipping
+    code are excluded by name, so a fixture or a vendored tree cannot end up
+    analysed as source.
+    """
+    ignored = {
+        "tests",
+        "test",
+        "vendor",
+        "node_modules",
+        "assets",
+        "languages",
+        "bin",
+        "graft",
+        "build",
+        "dist",
+    }
+    found: list[str] = []
+    for child in sorted(root.iterdir()):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if child.name in ignored or child.is_symlink():
+            continue
+        if next(child.rglob("*.php"), None) is not None:
+            found.append(child.name)
+    return tuple(found)
 
 
 def _identify(root: Path) -> tuple[str, str, str, str]:
