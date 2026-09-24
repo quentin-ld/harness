@@ -77,6 +77,19 @@ detect_backend() {
 		printf '%s' "$HARNESS_BACKEND"
 		return 0
 	fi
+
+	# Already inside the web container. DDEV sets IS_DDEV_PROJECT there, and it
+	# is the one reliable signal: `ddev` is on PATH inside the container too, so
+	# without this check the runtime nests a second `ddev exec` and DDEV answers
+	#   "You executed 'ddev exec …' inside the web container but many DDEV
+	#    commands are not available."
+	# Reached by any composer script that calls back into this runner, which is
+	# exactly what `"test": "bash bin/harness test"` does.
+	if [[ -n "${IS_DDEV_PROJECT:-}" ]]; then
+		printf 'host'
+		return 0
+	fi
+
 	if [[ -f "$WP_ROOT/.ddev/config.yaml" ]] && command -v ddev >/dev/null 2>&1; then
 		if (cd "$WP_ROOT" && ddev exec -- true >/dev/null 2>&1); then
 			printf 'ddev'
@@ -295,6 +308,14 @@ _phpstan_paths() {
 		paths=(".")
 	fi
 	printf '%s\n' "${paths[@]}"
+}
+
+cmd_lint_wpcs() {
+	local config
+	config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
+	_require_binary phpcs squizlabs/php_codesniffer
+	step "WPCS (${config})"
+	run vendor/bin/phpcs --standard="$config"
 }
 
 cmd_lint() {
@@ -615,13 +636,46 @@ _coverage_driver() {
 }
 
 cmd_coverage() {
-	step "Coverage"
-	_coverage_driver
-	if [[ ! -f "$PROJECT_ROOT/.config/phpunit.xml.dist" ]]; then
-		fail "no .config/phpunit.xml.dist to run under coverage"
+	local suite="unit"
+	if [[ "${1:-}" == "--suite" ]]; then
+		suite="${2:-unit}"
+		shift 2 || true
 	fi
+
+	local config
+	case "$suite" in
+	unit)
+		config="$(_require_config 'PHPUnit' .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"
+		;;
+	integration)
+		config="$(_require_config 'PHPUnit integration' .config/phpunit.integration.xml.dist .config/phpunit.integration.xml)"
+		;;
+	*)
+		fail "unknown coverage suite: ${suite} (expected unit or integration)"
+		;;
+	esac
+
+	step "Coverage — ${suite} (${config})"
+	_coverage_driver
+
+	if [[ "$suite" == "integration" ]]; then
+		# The integration suite needs the WordPress test stack, exactly as
+		# `bin/harness integration` does. The coverage flags have to reach the
+		# child through the shell, hence one string rather than an argv.
+		[[ -f "$PROJECT_ROOT/.config/wp-tests.env" ]] ||
+			fail "no WordPress test stack configured. Run this once: bin/harness setup"
+		run_sh "set -a; . ./.config/wp-tests.env; set +a; \
+			export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
+			       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
+			       TMPDIR=\"\$PWD/\$TMPDIR\"; \
+			mkdir -p \"\$WP_TESTS_DIR\" \"\$WP_CORE_DIR\"; \
+			exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+				--configuration=${config@Q} --coverage-text"
+		return 0
+	fi
+
 	run php "${COVERAGE_FLAGS[@]}" vendor/bin/phpunit \
-		--configuration=.config/phpunit.xml.dist --coverage-text
+		--configuration="$config" --coverage-text
 }
 
 cmd_mutation() {
@@ -843,6 +897,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness graft <args...>     code graph (runs on the host, needs nvm Node)
 
   bin/harness lint                WPCS + PHPStan
+  bin/harness lint:wpcs           WPCS only
   bin/harness lint:fix            WPCS autofix
   bin/harness lint:files <files…> WPCS on named files (used by the git hooks)
   bin/harness antipatterns <files…>
@@ -852,7 +907,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness test                unit suite
   bin/harness integration [args]  integration suite (real WordPress)
   bin/harness setup [--force]     install dependencies + the WP test stack
-  bin/harness coverage            coverage with PCOV
+  bin/harness coverage [--suite=integration]
   bin/harness mutation            Infection on the diff (anti-tautology)
   bin/harness pcp                 Plugin Check
   bin/harness verify              the pre-push gate
@@ -879,6 +934,7 @@ main() {
 	php | composer | wp | node | npm | npx) require_tool "$command"; run "$command" "$@" ;;
 	graft) cmd_graft "$@" ;;
 	lint) cmd_lint ;;
+	lint:wpcs) cmd_lint_wpcs ;;
 	lint:fix) cmd_lint_fix ;;
 	lint:files) cmd_lint_files "$@" ;;
 	antipatterns) cmd_antipatterns "$@" ;;

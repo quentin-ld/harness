@@ -117,15 +117,41 @@ class FirstSyncTest(SyncFixture):
         self.assertIn(BLOCK_END, agents)
         self.assertLess(agents.index("Hard Rules"), agents.index(BLOCK_START))
 
-    def test_composer_scripts_merge_without_touching_existing_ones(self) -> None:
+    def test_composer_run_commands_are_repointed_at_the_runner(self) -> None:
+        # These scripts used to invoke bare `phpunit`, `vendor/bin/phpcs` and
+        # `.config/local-wp-cli.sh` directly, none of which resolve outside
+        # LocalWP's Site Shell. Routing them through bin/harness is what makes
+        # `composer run test` work under DDEV as well.
+        sync_project(self.project)
+        scripts = json.loads(self.read("composer.json"))["scripts"]
+        for key in (
+            "test",
+            "test:integration",
+            "test:coverage",
+            "lint:php",
+            "lint:wpcs",
+            "lint:pcp",
+            "make:pot",
+            "setup",
+        ):
+            with self.subTest(key=key):
+                self.assertTrue(
+                    scripts[key].startswith("bash bin/harness"), scripts[key]
+                )
+
+    def test_composer_keys_the_harness_does_not_own_survive(self) -> None:
+        # Overriding a declared set is the point; touching anything else is not.
+        (self.project_root / "composer.json").write_text(
+            COMPOSER.replace(
+                '"lint:wpcs":', '"team:custom": "echo mine",\n\t\t"lint:wpcs":'
+            ),
+            encoding="utf-8",
+        )
+        self.project = Project.load(self.project_root)
         sync_project(self.project)
         composer = json.loads(self.read("composer.json"))
-        self.assertEqual(
-            composer["scripts"]["test"],
-            "phpunit --configuration=.config/phpunit.xml.dist",
-        )
-        self.assertIn("lint:wpcs", composer["scripts"])
-        self.assertEqual(composer["scripts"]["harness"], "bash bin/harness")
+        self.assertEqual(composer["scripts"]["team:custom"], "echo mine")
+        self.assertEqual(composer["name"], "quentin-ld/updatronix")
         self.assertEqual(composer["require"]["php"], ">=8.1")
 
     def test_composer_keeps_tab_indentation(self) -> None:

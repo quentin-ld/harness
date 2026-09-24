@@ -130,6 +130,18 @@ class RuntimeTemplateTest(unittest.TestCase):
         # invocation do not reach it.
         self.assertIn("--initial-tests-php-options=", self.text)
 
+    def test_already_being_inside_the_container_is_detected(self) -> None:
+        # `ddev` is on PATH inside the container, so a runner invoked from a
+        # composer script — which is itself running inside the container —
+        # nested a second `ddev exec`. DDEV answers that with
+        # "You executed 'ddev exec …' inside the web container".
+        self.assertIn("IS_DDEV_PROJECT", self.text)
+        self.assertLess(
+            self.text.index("IS_DDEV_PROJECT"),
+            self.text.index("command -v ddev"),
+            "the inside-the-container check must come before the ddev probe",
+        )
+
     def test_local_backend_is_discovered_not_assumed(self) -> None:
         # The fallback used to depend on LOCAL_SITE_SHELL being exported by
         # something. Nothing exported it, so the LocalWP path never activated
