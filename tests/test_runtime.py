@@ -243,6 +243,18 @@ class RuntimeTemplateTest(unittest.TestCase):
             "runs after the invocation rather than before it",
         )
 
+    def test_mutation_names_the_structural_limit_of_the_gate(self) -> None:
+        # A second reason to find nothing, and it is not a testing gap.
+        # Infection builds mutants only for class methods: ReflectionVisitor
+        # returns early when no class is in scope, so IS_INSIDE_FUNCTION_KEY is
+        # never set for a plain function and ExcludeNonMutableCodeVisitor marks
+        # everything inside it ineligible. Measured: updatronix's one covered
+        # procedural file yields 0 mutants while six class files yield 820, and
+        # zenpress declares a class in 4 of its 90 source files.
+        self.assertIn("class methods only", self.text)
+        self.assertIn("Infection mutates only", self.text)
+        self.assertIn("invisible to this", self.text)
+
     def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.

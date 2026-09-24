@@ -132,6 +132,25 @@ Enforced by tooling, not by prose:
   and reviewed, never typed by hand. The integration suite loads real core.
 - **A test that survives a mutation is a finding**, not a warning.
 
+**The gate has a structural limit, measured on 2026-09-24.** Infection builds
+mutants only for **class methods**: its `ReflectionVisitor` returns early when no
+class is in scope ("No need to traverse outside of classes"), so a plain
+function's body is never eligible. A project written as global functions
+therefore produces no mutants at all, whatever its coverage, and no amount of
+testing changes it.
+
+| project (source) | files | with a class |
+|---|---|---|
+| `updatronix/inc` | 33 | 23 (69%) |
+| `updatronix-pro/inc` | 14 | 11 (78%) |
+| `zenpress/inc` | 90 | 4 (4%) |
+| `holdmywp-theme` | 55 | 33 (60%) |
+| the other **9 themes** | | **0** |
+
+`bin/harness mutation` says so when it finds nothing to mutate, rather than
+letting Infection report "Improve your tests!" for a gap the tests cannot
+express. See `docs/adr/0006`.
+
 Version constraints verified, not assumed: Infection `>= 0.32.7` for PHP 8.4,
 supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 `pcntl`/`posix` in the container.

@@ -916,14 +916,42 @@ cmd_mutation() {
 # Measured on updatronix: 27 of its 33 source files sit at 0% coverage and
 # produce 0 mutants between them, while the covered ones produce 820. The
 # correlation is the mechanism, not a coincidence.
+#
+# There is a second reason, and it is structural rather than a coverage gap.
+# Infection builds mutants only for **class methods**. `ReflectionVisitor`
+# returns early when no class is in scope — "No need to traverse outside of
+# classes" — so `IS_INSIDE_FUNCTION_KEY` is never set for a plain function and
+# `ExcludeNonMutableCodeVisitor` marks everything inside it ineligible. A
+# project written as global functions produces no mutants at all, whatever its
+# coverage, and no amount of testing changes that.
+#
+# Measured on updatronix: its one covered procedural file — 57 covered lines of
+# `if`, `(bool)`, `in_array( …, true )`, `preg_match` — yields 0 mutants, while
+# six class files yield 820.
 _explain_no_mutants() {
 	local summary="build/infection-summary.log"
 	[[ -f "$PROJECT_ROOT/$summary" ]] || return 0
 	grep -qE '^Total: 0$' "$PROJECT_ROOT/$summary" || return 0
 
+	local with_class total
+	with_class="$(run_sh "grep -rlE '^[[:space:]]*(final |abstract )?class ' --include='*.php' ${PROJECT_SOURCE_DIRS} 2>/dev/null | wc -l" | tr -d '[:space:]')"
+	total="$(run_sh "find ${PROJECT_SOURCE_DIRS} -name '*.php' 2>/dev/null | wc -l" | tr -d '[:space:]')"
+
 	warn "Infection found nothing to mutate, so the MSI threshold says nothing here."
-	warn "It mutates only lines the coverage report marks as executed, and this diff"
-	warn "touched none of them — the gate cannot protect code the suite never runs."
+	if [[ "${with_class:-1}" -eq 0 ]]; then
+		warn "${PROJECT_SLUG} declares no class at all, and Infection mutates only"
+		warn "class methods: a project written as global functions yields no mutants"
+		warn "whatever its coverage. That is structural, not a testing gap. See"
+		warn "DESIGN.md section 5 and docs/adr/0006."
+	else
+		warn "It mutates only lines the coverage report marks as executed, and this diff"
+		warn "touched none of them — the gate cannot protect code the suite never runs."
+		if [[ -n "${total:-}" && "${total:-0}" -gt 0 ]]; then
+			warn "Classes appear in ${with_class} of ${total} source file(s), and Infection"
+			warn "mutates class methods only, so the procedural rest is invisible to this"
+			warn "gate however well it is tested. See docs/adr/0006."
+		fi
+	fi
 	warn "See ${summary}, and ${coverage_dir} for what the suite did reach."
 }
 

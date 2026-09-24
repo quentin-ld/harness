@@ -91,16 +91,54 @@ now reads `build/infection-summary.log` after a non-zero exit and, when it says
 `Total: 0`, states what really happened — the gate cannot protect code the suite
 never runs.
 
-**Still open, and not guessed at:** `inc/settings/options.php` is the one file
-that breaks the correlation — 20.4% covered, 0 mutants. It is a file of global
-functions, which suggests Infection may additionally skip global functions in
-favour of class methods. Three attempts to test that each failed on a different
-confound (a probe file with no coverage, a test extending a class the unit
-bootstrap does not load, and a source file the bootstrap never requires), so the
-question is recorded rather than answered.
+**Resolved, and it is structural rather than a coverage gap.** The open question
+was `inc/settings/options.php` — 20.4% covered, 0 mutants, and procedural. With a
+report regenerated and verified in the same command, it has **57 covered lines of
+unambiguously mutatable code**: `if`, `isset( … ) && is_array( … )`, `(string)`,
+`(bool)`, `in_array( …, true )`, `preg_match`, `max( 0, min( 23, $h ) )`,
+`return $merged` — and no uncovered code line at all. It yields zero mutants
+while six class files yield 820.
 
-Two byproducts of the investigation, both worth remembering: **Infection
-resolves config paths relative to the config file, not the project root** —
-`configDir: ".config"` in `.cache/probe.json5` became `.cache/.config` — and
-**a probe can silently be invalid**. Every wrong turn this round came from
-reading a number produced by an instrument that was not measuring anything.
+The source says why. `ReflectionVisitor::enterNode`:
+
+```php
+// No need to traverse outside of classes
+if (count($this->classScopeStack) === 0) {
+    return null;
+}
+```
+
+For a global function the class stack is empty, so `IS_INSIDE_FUNCTION_KEY` is
+never set. `ExcludeNonMutableCodeVisitor` then marks the node ineligible:
+
+```php
+if (!$this->isOnFunctionSignature($node) && !$this->isInsideFunction($node)) {
+    LabelNodesAsEligibleVisitor::markAsIneligible($node);
+}
+```
+
+**Infection 0.35 builds mutants for class methods only.** A project written as
+global functions produces none, whatever its coverage.
+
+That matters beyond zenpress:
+
+| project (source) | files | with a class |
+|---|---|---|
+| `updatronix/inc` | 33 | 23 (69%) |
+| `updatronix-pro/inc` | 14 | 11 (78%) |
+| `zenpress/inc` | 90 | **4 (4%)** |
+| `holdmywp-theme` | 55 | 33 (60%) |
+| the other **9 themes** | | **0** |
+
+Nine of the ten projects still in stage 4 declare no class at all, so D7's
+mutation gate is structurally unavailable to them. That is a decision about the
+rollout, not a harness defect, and it is not one this ADR can make.
+
+**A byproduct worth keeping, and it cost this round three separate wrong
+answers.** Infection resolves config paths relative to the config file, not the
+project root: `configDir: ".config"` inside `.cache/probe.json5` became
+`.cache/.config`. And a probe can be silently invalid — a source file the
+bootstrap never `require`s has no coverage, so it proves nothing. Every wrong
+turn came from reading a number produced by an instrument that was not
+measuring anything. Calibrating a probe against a known-good case *before*
+trusting it is what finally worked.
