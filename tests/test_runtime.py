@@ -124,5 +124,42 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertNotIn("grep -qix pcov'", self.text)
 
 
+class PackagingTemplateTest(unittest.TestCase):
+    """The packaging script must not grow a second exclusion list.
+
+    It had one — a hardcoded array duplicating `.distignore` by hand — and the
+    two had already diverged: `.githooks/`, `.harness/manifest.json` and
+    `infection.json5` were shipping inside release archives.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = (
+            SOURCES_DIR / "common/runtime/config__zip.js"
+        ).read_text(encoding="utf-8")
+
+    def test_reads_distignore(self) -> None:
+        self.assertIn(".distignore", self.text)
+        self.assertIn("loadPatterns", self.text)
+
+    def test_carries_no_hardcoded_ignore_list(self) -> None:
+        self.assertNotIn("const ignore = [", self.text)
+        self.assertNotIn("'.agents/**'", self.text)
+
+    def test_refuses_to_package_without_the_list(self) -> None:
+        # Packaging a development checkout because a file went missing is worse
+        # than failing.
+        self.assertIn("Refusing to package", self.text)
+
+    def test_refuses_a_pattern_it_cannot_honour(self) -> None:
+        # Silent under-exclusion ships files; a loud failure does not.
+        self.assertIn("Unsupported .distignore pattern", self.text)
+
+    def test_anchors_a_separator_in_the_middle(self) -> None:
+        # gitignore semantics: a separator anywhere anchors the pattern. Missing
+        # this shipped 37 `assets/src/**` files (verified against the archive).
+        self.assertIn("pattern.includes('/')", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

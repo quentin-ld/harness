@@ -18,6 +18,7 @@ from harness.project import Project
 from harness.skilldoc import SkillDocError
 from harness.sources import (
     BLOCK,
+    LINES,
     MERGE,
     MIRROR,
     OWNED,
@@ -247,6 +248,8 @@ def _apply_source(
         return _apply_block(target, source, rendered, existing, files, apply=apply)
     if source.klass == MERGE:
         return _apply_merge(target, source, rendered, existing, files, apply=apply)
+    if source.klass == LINES:
+        return _apply_lines(target, source, rendered, existing, files, apply=apply)
 
     return Action(source.dest, source.klass, ERROR, f"unknown class {source.klass}")
 
@@ -416,6 +419,47 @@ def mark_drift(result: SyncResult, recorded: dict[str, Any]) -> SyncResult:
         if entry and entry.get("class") == action.klass:
             action.status = DRIFT
     return result
+
+
+def _apply_lines(
+    target: Path,
+    source: SourceFile,
+    rendered: str,
+    existing: str,
+    files: dict[str, Any],
+    *,
+    apply: bool,
+) -> Action:
+    """Ensure every declared line is present, and change nothing else.
+
+    Line-based exclusion files have no comment syntax worth relying on and no
+    structure to merge into, so the only safe operation is append-only. Nothing
+    is removed and nothing is reordered: the file belongs to the project, and
+    the generator is a guest in it.
+
+    Comment lines in the template are skipped. They explain the rule to whoever
+    reads `sources/`, and shipping seven lines of prose into every project's
+    exclusion file is noise, not documentation.
+    """
+    if not existing.strip():
+        return Action(source.dest, LINES, ERROR, "target file does not exist")
+
+    wanted = [
+        line.strip()
+        for line in rendered.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    present = {line.strip() for line in existing.splitlines()}
+    missing = [line for line in wanted if line not in present]
+
+    files[source.dest] = {"class": LINES, "sha256": sha256(rendered)}
+    if not missing:
+        return Action(source.dest, LINES, UNCHANGED)
+
+    updated = existing.rstrip("\n") + "\n" + "\n".join(missing) + "\n"
+    if apply:
+        _write(target, updated, None)
+    return Action(source.dest, LINES, UPDATED, f"{len(missing)} line(s) appended")
 
 
 def check_drift(project: Project) -> SyncResult:

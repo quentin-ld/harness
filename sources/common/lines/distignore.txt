@@ -1,0 +1,20 @@
+# The harness's own files live in the repository but must never ship.
+#
+# `.distignore` is the only exclusion list the WordPress packaging tools read,
+# and the harness added several paths after this file was written: `.harness/`
+# (the manifest), `.githooks/` (three shell scripts), `.reasonix/` (generated
+# skills) and `infection.json5` (mutation-testing config). Without these lines a
+# release archive carries the whole harness.
+#
+# `harness sync` only ever APPENDS missing lines here. Order and existing
+# entries are preserved, and nothing is ever removed: this file is the
+# project's, and the generator is a guest in it.
+.agents
+.agents/
+.githooks
+.githooks/
+.harness
+.harness/
+.reasonix
+.reasonix/
+infection.json5

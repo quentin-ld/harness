@@ -478,28 +478,40 @@ cmd_pot() {
 cmd_zip() {
 	step "Packaging"
 
-	# Best path: wp-cli/dist-archive-command honours .distignore and works for
-	# plugins and themes alike. It is not bundled with WP-CLI, so it is probed.
+	# Best path: the WP-CLI command that honours .distignore. Probed rather than
+	# assumed, because it is not installable here — wp-cli/dist-archive-command
+	# requires WP-CLI 3.0 and DDEV ships 2.12.0.
 	if has_tool wp && run_sh "wp help dist-archive >/dev/null 2>&1"; then
 		run wp dist-archive . "$PROJECT_SLUG.zip"
 		info "wrote $PROJECT_SLUG.zip via wp dist-archive (honours .distignore)"
 		return 0
 	fi
 
-	# Official packaging path for plugins, shipped with @wordpress/scripts.
-	# Called directly rather than through an npm script so a project does not
-	# need one: nothing extra to keep in sync.
-	if [[ "$PROJECT_KIND" == "plugin" ]] && run_sh 'test -d node_modules/@wordpress/scripts'; then
+	# `wp-scripts plugin-zip` does NOT read .distignore. Learned the hard way:
+	# it shipped build/infection.log, build/infection.json and
+	# build/coverage/unit.xml inside a release archive. Where the project
+	# declares its own packaging script, that script is the one that knows the
+	# exclusions, so it wins.
+	if run_sh "test -f package.json && grep -qE '\"zip\"[[:space:]]*:' package.json"; then
+		run npm run zip
+		info "wrote the archive via the project's own zip script (honours .distignore)"
+		return 0
+	fi
+
+	# Only now is the official path safe: there is no exclusion list to ignore.
+	if [[ "$PROJECT_KIND" == "plugin" ]] && [[ ! -f "$PROJECT_ROOT/.distignore" ]] &&
+		run_sh 'test -d node_modules/@wordpress/scripts'; then
 		run npx wp-scripts plugin-zip
 		info "wrote the plugin zip via wp-scripts plugin-zip"
 		return 0
 	fi
 
 	fail "no packaging path available for ${PROJECT_SLUG}.
-  Preferred (plugins and themes, honours .distignore):
-      bin/harness wp package install wp-cli/dist-archive-command
-  Alternative (plugins, already in devDependencies):
-      bin/harness npm install"
+  The project has a .distignore, and neither tool that honours it is usable:
+    - wp dist-archive needs wp-cli/dist-archive-command, which needs WP-CLI 3.0
+      (this environment has 2.12.0), so it cannot be installed here
+    - the project's own zip script is not declared in package.json
+  Add a 'zip' script to package.json, or run: bin/harness npm install"
 }
 
 cmd_pcp() {

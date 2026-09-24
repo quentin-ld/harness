@@ -269,6 +269,74 @@ class ClassifyStatusTest(SyncFixture):
         self.assertEqual([str(a) for a in result.problems], [])
 
 
+class LineAppendTest(SyncFixture):
+    """The `lines` class: append-only, for exclusion lists.
+
+    `.distignore` is the only list the WordPress packaging tools read, and it
+    has no comment syntax worth relying on and no structure to merge into. The
+    generator may only add what is missing.
+    """
+
+    DISTIGNORE = "vendor/\nnode_modules/\n/build/\n\n*.zip\n"
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.project_root / ".distignore").write_text(self.DISTIGNORE, encoding="utf-8")
+        self.project = Project.load(self.project_root)
+
+    def read(self) -> str:
+        return (self.project_root / ".distignore").read_text(encoding="utf-8")
+
+    def test_appends_the_missing_lines(self) -> None:
+        sync_project(self.project)
+        text = self.read()
+        self.assertIn(".harness/", text)
+        self.assertIn(".githooks/", text)
+        self.assertIn("infection.json5", text)
+
+    def test_never_removes_or_reorders_existing_entries(self) -> None:
+        sync_project(self.project)
+        text = self.read()
+        self.assertTrue(text.startswith(self.DISTIGNORE.rstrip("\n")))
+        for entry in ("vendor/", "node_modules/", "/build/", "*.zip"):
+            self.assertIn(entry, text)
+
+    def test_is_idempotent(self) -> None:
+        sync_project(self.project)
+        first = self.read()
+        result = sync_project(self.project)
+        self.assertEqual(self.read(), first)
+        self.assertEqual(result.changed, [])
+
+    def test_a_hand_removed_line_is_re_added(self) -> None:
+        sync_project(self.project)
+        (self.project_root / ".distignore").write_text(
+            self.read().replace(".harness/\n", ""), encoding="utf-8"
+        )
+        sync_project(self.project)
+        self.assertIn(".harness/", self.read())
+
+    def test_an_already_complete_file_is_untouched(self) -> None:
+        sync_project(self.project)
+        before = self.read()
+        result = sync_project(self.project)
+        action = next(a for a in result.actions if a.dest == ".distignore")
+        self.assertEqual(action.status, UNCHANGED)
+        self.assertEqual(self.read(), before)
+
+    def test_a_project_without_distignore_is_skipped(self) -> None:
+        (self.project_root / ".distignore").unlink()
+        project = Project.load(self.project_root)
+        result = sync_project(project)
+        self.assertFalse(any(a.dest == ".distignore" for a in result.actions))
+
+    def test_template_comments_never_reach_the_project(self) -> None:
+        # The template explains why these lines exist. That explanation belongs
+        # in sources/, not appended to somebody's exclusion file.
+        sync_project(self.project)
+        self.assertNotIn("#", self.read())
+
+
 class SkillMirrorTest(SyncFixture):
     """The `.agents/skills` -> `.reasonix/skills` transform.
 

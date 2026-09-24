@@ -22,8 +22,9 @@ BLOCK = "block"
 MERGE = "merge"
 ADOPT = "adopt"
 MIRROR = "mirror"
+LINES = "lines"
 
-CLASSES = (OWNED, BLOCK, MERGE, ADOPT, MIRROR)
+CLASSES = (OWNED, BLOCK, MERGE, ADOPT, MIRROR, LINES)
 
 PLUGIN = "plugin"
 THEME = "theme"
@@ -84,6 +85,16 @@ SOURCES: tuple[SourceFile, ...] = (
         mode=0o644,
         note="tokenizer scan for assertions that cannot fail",
     ),
+    # Packaging reads .distignore rather than duplicating it. The two WordPress
+    # paths were tried first and neither is usable here; see the file's header.
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/config__zip.js",
+        dest=".config/zip.js",
+        scope=_scopes(ALL),
+        condition=lambda project: (project.root / ".distignore").is_file(),
+        note="one exclusion list, the one the WordPress tooling also reads",
+    ),
     # --- git hooks: three stages, see DESIGN.md section 4 ---------------------
     SourceFile(
         klass=OWNED,
@@ -135,6 +146,17 @@ SOURCES: tuple[SourceFile, ...] = (
         dest="package.json",
         scope=_scopes(ALL),
         condition=lambda project: project.has_package_json,
+    ),
+    # Line-based exclusion lists: append what is missing, never remove or
+    # reorder. The harness adds paths that must not ship, and `.distignore` is
+    # the only list the packaging tools actually read.
+    SourceFile(
+        klass=LINES,
+        src="common/lines/distignore.txt",
+        dest=".distignore",
+        scope=_scopes(ALL),
+        condition=lambda project: (project.root / ".distignore").is_file(),
+        note="the harness's own files must not reach a release archive",
     ),
     # --- mutation testing: the anti-tautology gate (DESIGN section 5) --------
     # Plugins first. The themes join at rollout stage 4, when they get a test
