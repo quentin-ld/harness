@@ -506,7 +506,22 @@ cmd_pcp() {
 	step "Plugin Check"
 	[[ "$PROJECT_KIND" == "plugin" ]] || fail "Plugin Check only applies to plugins"
 	require_tool wp
-	run wp plugin check "$PROJECT_SLUG" --exclude-directories=.git,.github,.agents,.config,bin,tests,vendor,node_modules
+
+	# Development trees and files are not part of the distributable, so scanning
+	# them reports on a zip that does not exist. The hand-written
+	# `.config/local-wp-cli.sh` carried such a list and the first generated
+	# runtime dropped it, which made Plugin Check complain about `.agents/`,
+	# `.githooks/` and `AGENTS.md` — the harness's own files.
+	local exclude_dirs=".git,.github,.agents,.reasonix,.harness,.githooks,.config,.claude,.cursor,.vscode,graft,bin,tests,vendor,node_modules,build,assets/src"
+	local exclude_files="workflow.md,AGENTS.md,infection.json5,.distignore,.ignore,.gitignore,.gitattributes,.editorconfig,.mcp.json"
+
+	# Only two codes are silenced outright, and both because this plugin exists
+	# to use them: it is an update manager, so touching the update APIs is the
+	# feature, not a defect. Everything else is reported.
+	run wp plugin check "$PROJECT_SLUG" \
+		--exclude-directories="$exclude_dirs" \
+		--exclude-files="$exclude_files" \
+		--ignore-codes=plugin_updater_detected,update_modification_detected
 }
 
 cmd_package() {
