@@ -25,6 +25,7 @@ PROJECT_SOURCE_DIRS="{{PROJECT_SOURCE_DIRS}}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_REL=""
 WP_ROOT=""
+LOCAL_SITE_SHELL=""
 
 # ---------------------------------------------------------------------------
 # environment
@@ -42,6 +43,35 @@ _find_wp_root() {
 	return 1
 }
 
+# LocalWP is a compatibility floor, not a second implementation. Only the
+# documented "Site Shell" environment file is supported: Local writes one into
+# ~/.config/Local/ssh-entry/ the first time a site's shell is opened, and it
+# carries the exports that put Local's PHP, MySQL and WP-CLI on PATH.
+#
+# The hand-written `.config/local-wp-cli.sh` resolved this from
+# `~/.config/Local/sites.json` with an embedded Python helper. Bash cannot parse
+# JSON without a dependency and this runtime is required to run with none, so
+# the entry is located by matching the `cd` line it already contains against the
+# WordPress root. `LOCAL_SITE_SHELL` still overrides.
+_find_local_shell() {
+	if [[ -n "${LOCAL_SITE_SHELL:-}" && -f "${LOCAL_SITE_SHELL}" ]]; then
+		printf '%s' "$LOCAL_SITE_SHELL"
+		return 0
+	fi
+
+	local entry cd_path
+	for entry in "${HOME}"/.config/Local/ssh-entry/*.sh; do
+		[[ -f "$entry" ]] || continue
+		cd_path="$(sed -n 's/^cd "\(.*\)"$/\1/p' "$entry" | head -1)"
+		[[ -n "$cd_path" ]] || continue
+		if [[ "$(cd "$cd_path" 2>/dev/null && pwd -P)" == "$WP_ROOT" ]]; then
+			printf '%s' "$entry"
+			return 0
+		fi
+	done
+	return 1
+}
+
 detect_backend() {
 	if [[ -n "${HARNESS_BACKEND:-}" ]]; then
 		printf '%s' "$HARNESS_BACKEND"
@@ -55,7 +85,7 @@ detect_backend() {
 		warn "DDEV project detected but not running — treating the host as fallback."
 		warn "Start it with: cd ${WP_ROOT} && ddev start"
 	fi
-	if [[ -n "${LOCAL_SITE_SHELL:-}" && -f "${LOCAL_SITE_SHELL}" ]]; then
+	if [[ -n "$LOCAL_SITE_SHELL" && -f "$LOCAL_SITE_SHELL" ]]; then
 		printf 'local'
 		return 0
 	fi
@@ -77,6 +107,7 @@ _init() {
 	# its working directory instead of being wrapped in `cd … && …`.
 	PROJECT_CONTAINER_DIR="/var/www/html/${PROJECT_REL}"
 
+	LOCAL_SITE_SHELL="$(_find_local_shell || true)"
 	BACKEND="$(detect_backend)"
 }
 
@@ -109,13 +140,20 @@ _ddev_exec() {
 	(cd "$WP_ROOT" && ddev exec -q --raw -d "$PROJECT_CONTAINER_DIR" -- "$@")
 }
 
-_local_exec() {
-	# LocalWP is a compatibility floor, not a second implementation. Only the
-	# documented "Site Shell" environment file is supported; the full
-	# lightning-services bootstrap lives in .config/local-wp-cli.sh and is
-	# retired along with LocalWP itself.
+# The Site Shell file ends with `exec $SHELL`. Sourcing it raw replaces this
+# process with an interactive shell, so every command after it silently does
+# nothing — the LocalWP backend looked like it worked and ran nothing at all.
+# Only the lines that set up the environment are kept: the exports, the `cd`,
+# and the NODE_ENV unset. The hand-written `.config/local-wp-cli.sh` filtered
+# the file the same way; this is that behaviour, carried over.
+_source_local_shell() {
+	[[ -f "$LOCAL_SITE_SHELL" ]] || return 0
 	# shellcheck disable=SC1090
-	source "$LOCAL_SITE_SHELL"
+	source <(awk '/^export / { print } /^cd "/ { print } /^unset NODE_ENV$/ { print }' "$LOCAL_SITE_SHELL")
+}
+
+_local_exec() {
+	_source_local_shell
 	local command
 	command="$(printf '%q ' "$@")"
 	(cd "$PROJECT_ROOT" && eval "$command")
@@ -140,8 +178,7 @@ run_sh() {
 	case "$BACKEND" in
 	ddev) (cd "$WP_ROOT" && ddev exec -q --raw -d "$PROJECT_CONTAINER_DIR" -- bash -lc "$1") ;;
 	local)
-		# shellcheck disable=SC1090
-		source "$LOCAL_SITE_SHELL"
+		_source_local_shell
 		(cd "$PROJECT_ROOT" && bash -lc "$1")
 		;;
 	host) (cd "$PROJECT_ROOT" && bash -lc "$1") ;;

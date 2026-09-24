@@ -130,6 +130,28 @@ class RuntimeTemplateTest(unittest.TestCase):
         # invocation do not reach it.
         self.assertIn("--initial-tests-php-options=", self.text)
 
+    def test_local_backend_is_discovered_not_assumed(self) -> None:
+        # The fallback used to depend on LOCAL_SITE_SHELL being exported by
+        # something. Nothing exported it, so the LocalWP path never activated
+        # and every project silently fell through to the host.
+        self.assertIn("_find_local_shell", self.text)
+        self.assertIn("ssh-entry", self.text)
+        self.assertIn('LOCAL_SITE_SHELL="$(_find_local_shell || true)"', self.text)
+
+    def test_local_shell_is_filtered_not_sourced_raw(self) -> None:
+        # The Site Shell file ends with `exec $SHELL`. Sourcing it raw replaced
+        # the process with an interactive shell, so the LocalWP backend printed
+        # its banner and then ran nothing at all.
+        self.assertIn("_source_local_shell", self.text)
+        self.assertIn("exec $SHELL", self.text)  # named in the comment explaining why
+        self.assertNotIn('source "$LOCAL_SITE_SHELL"', self.text)
+
+    def test_local_discovery_needs_no_interpreter_beyond_bash(self) -> None:
+        # The hand-written `.config/local-wp-cli.sh` parsed sites.json with an
+        # embedded Python helper. This runtime has to run with nothing installed.
+        self.assertNotIn("python3", self.text)
+        self.assertNotIn("json.load", self.text)
+
     def test_health_probes_do_not_rely_on_exit_status(self) -> None:
         # A `grep -q` that finds nothing is not a failure, but ddev says it is.
         self.assertIn("|| true", self.text)
