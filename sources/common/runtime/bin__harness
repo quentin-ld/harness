@@ -88,16 +88,25 @@ step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 # ---------------------------------------------------------------------------
 # backends
 # ---------------------------------------------------------------------------
-# `-q` is not cosmetic. Without it, `ddev exec` prints
+# Two DDEV flags, both load-bearing, both discovered by a command failing for a
+# reason that had nothing to do with the command.
+#
+# `-q` — without it, `ddev exec` prints
 #   Failed to execute command `bash -lc "…"`: exit status 1
-# whenever the wrapped command exits non-zero — which is exactly what a gate is
-# supposed to do when it finds something. A legitimate "your test is weak"
-# failure read as "your environment is broken". Verified: `-q` preserves the
-# real exit status and the command's own stderr, and suppresses only DDEV's
-# banner.
+# whenever the wrapped command exits non-zero, which is exactly what a gate does
+# when it finds something. A legitimate "your test is weak" failure read as
+# "your environment is broken".
+#
+# `--raw` — the help text says "default true", and it is not. Without it DDEV
+# re-parses the command through its own bash, which still has `nounset` and
+# `errexit` on: `echo "${DEFINITELY_UNSET}"` failed with "unbound variable", a
+# `$-` in our own string reported DDEV's shell options rather than ours, and
+# `set +u` inside the command had no effect because the expansion had already
+# happened in the wrapper. Sources of shell variables read as broken files.
+# Verified: with `--raw`, `$-` is a clean `hBc` and the same command works.
 
 _ddev_exec() {
-	(cd "$WP_ROOT" && ddev exec -q -d "$PROJECT_CONTAINER_DIR" -- "$@")
+	(cd "$WP_ROOT" && ddev exec -q --raw -d "$PROJECT_CONTAINER_DIR" -- "$@")
 }
 
 _local_exec() {
@@ -129,7 +138,7 @@ run() {
 # straight through with no shell, so `php -m | grep x` must come here.
 run_sh() {
 	case "$BACKEND" in
-	ddev) (cd "$WP_ROOT" && ddev exec -q -d "$PROJECT_CONTAINER_DIR" -- bash -lc "$1") ;;
+	ddev) (cd "$WP_ROOT" && ddev exec -q --raw -d "$PROJECT_CONTAINER_DIR" -- bash -lc "$1") ;;
 	local)
 		# shellcheck disable=SC1090
 		source "$LOCAL_SITE_SHELL"
@@ -328,8 +337,179 @@ cmd_integration() {
   library. See tests/README.md, or .agents/docs/BUILD.md for the reference."
 	fi
 	_require_binary phpunit phpunit/phpunit
+
+	local env_file=".config/wp-tests.env"
+	if [[ ! -f "$PROJECT_ROOT/$env_file" ]]; then
+		fail "no WordPress test stack configured for ${PROJECT_SLUG}.
+  Run this once:
+      bin/harness setup"
+	fi
+
 	step "Integration tests, real WordPress (${config})"
-	run vendor/bin/phpunit --configuration="$config"
+
+	# The env file holds paths *relative to the project*, because the absolute
+	# path differs between the host and the container. It is sourced inside the
+	# backend and absolutised there, so one file is valid in both.
+	#
+	# The previous LocalWP-only path sourced the file on the host and then ran
+	# PHPUnit with container paths that pointed at the host's home directory.
+	#
+	# `WP_MULTISITE` is forwarded explicitly: ddev exec does not carry arbitrary
+	# host variables into the container, so `WP_MULTISITE=1 bin/harness
+	# integration` would otherwise quietly run the single-site suite and report
+	# the twelve multisite tests as skipped.
+	local forward=""
+	if [[ -n "${WP_MULTISITE:-}" ]]; then
+		forward="export WP_MULTISITE=${WP_MULTISITE@Q};"
+		info "multisite mode: WP_MULTISITE=${WP_MULTISITE}"
+	fi
+
+	run_sh "set -a; . ./${env_file}; set +a; \
+		export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
+		       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
+		       TMPDIR=\"\$PWD/\$TMPDIR\"; \
+		${forward} \
+		mkdir -p \"\$WP_TESTS_DIR\" \"\$WP_CORE_DIR\" \"\$TMPDIR\"; \
+		exec vendor/bin/phpunit --configuration=${config@Q} --no-coverage"
+}
+
+cmd_setup() {
+	step "Development environment (${PROJECT_SLUG})"
+
+	[[ -d "$PROJECT_ROOT/vendor" ]] || { step "Composer dependencies"; run composer install; }
+	[[ -d "$PROJECT_ROOT/node_modules" ]] || { step "npm dependencies"; run npm install; }
+
+	step "WordPress integration test stack"
+	require_tool wp
+	_require_binary phpunit phpunit/phpunit
+
+	local env_file=".config/wp-tests.env"
+	local force="${1:-}"
+
+	if [[ ! -f "$PROJECT_ROOT/$env_file" || "$force" == "--force" ]]; then
+		local db_name db_user db_pass db_host
+		db_name="$(run_sh 'wp config get DB_NAME' 2>/dev/null | tr -d '[:space:]')"
+		db_user="$(run_sh 'wp config get DB_USER' 2>/dev/null | tr -d '[:space:]')"
+		db_pass="$(run_sh 'wp config get DB_PASSWORD' 2>/dev/null | tr -d '[:space:]')"
+		db_host="$(run_sh 'wp config get DB_HOST' 2>/dev/null | tr -d '[:space:]')"
+
+		if [[ -z "$db_name" || -z "$db_user" ]]; then
+			fail "could not read the database credentials from ${PROJECT_SLUG}.
+  \`wp config get\` returned nothing for DB_NAME/DB_USER. Check that the site
+  is reachable from the '$BACKEND' backend."
+		fi
+		db_host="${db_host:-localhost}"
+		info "site database: ${db_name} on ${db_host}, as ${db_user}"
+
+		# The site's own user has rights on the site's database, not on the
+		# MySQL server, so it can neither create the test database nor use it
+		# afterwards. Verified on DDEV: `mariadb --user=db` fails to CREATE
+		# DATABASE with "Access denied for user 'db'@'%' to database 'db_test'".
+		#
+		# Every local WordPress stack this fleet runs on exposes a root
+		# superuser, and `.config/wp-tests-env.example` documented `root`/`root`
+		# before this file existed. It is probed, not assumed.
+		local admin_user admin_pass
+		if ! _admin_db_credentials "$db_host" "$db_pass"; then
+			fail "no database user in the '$BACKEND' backend can create a database.
+  Tried root/root, root/<site password>, and ${db_user}/<site password>.
+  The WordPress test suite needs a fresh database to install into."
+		fi
+		admin_user="$_DB_ADMIN_USER"
+		admin_pass="$_DB_ADMIN_PASS"
+		[[ "$admin_user" == "$db_user" ]] || info "using ${admin_user} for the test database"
+
+		_local_write_env "$env_file" "${db_name}_test" "$admin_user" "$admin_pass" "$db_host"
+		info "wrote ${env_file}"
+	else
+		info "keeping existing ${env_file} (pass --force to regenerate)"
+	fi
+
+	# `install-wp-tests.sh` downloads WordPress core and the test library, and
+	# creates the test database. Both land under .cache/, which is gitignored
+	# and inside the project, so the container can see them as well as the host.
+	run_sh "set -a; . ./${env_file}; set +a; \
+		export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
+		       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
+		       TMPDIR=\"\$PWD/\$TMPDIR\"; \
+		mkdir -p \"\$WP_TESTS_DIR\" \"\$WP_CORE_DIR\" \"\$TMPDIR\"; \
+		if [ -f \"\$WP_TESTS_DIR/includes/functions.php\" ] \
+			&& [ -f \"\$WP_CORE_DIR/wp-settings.php\" ] \
+			&& [ -f \"\$WP_TESTS_DIR/wp-tests-config.php\" ]; then \
+			echo 'WordPress test library already installed.'; \
+		else \
+			echo 'Installing WordPress core and the test library (one-time, may take a minute)...'; \
+			bash bin/install-wp-tests.sh \"\$WP_TEST_DB_NAME\" \"\$WP_TEST_DB_USER\" \"\$WP_TEST_DB_PASSWORD\" \"\$WP_TEST_DB_HOST\" latest; \
+		fi"
+
+	# All three files, not just the library. `install-wp-tests.sh` leaves
+	# `wp-tests-config.php` alone when it already exists, so a first run with the
+	# wrong credentials leaves a config that silently points at a database the
+	# user cannot open. Checking only for the library reported success.
+	if ! run_sh "set -a; . ./${env_file}; set +a; \
+		test -f \"\$PWD/\$WP_TESTS_DIR/includes/functions.php\" \
+		&& test -f \"\$PWD/\$WP_CORE_DIR/wp-settings.php\" \
+		&& test -f \"\$PWD/\$WP_TESTS_DIR/wp-tests-config.php\""; then
+		fail "the WordPress test stack is incomplete after setup.
+  Look above for the first error the installer reported."
+	fi
+
+	step "Ready"
+	info "bin/harness test          unit suite"
+	info "bin/harness integration   the real WordPress suite"
+	info "bin/harness verify        the pre-push gate"
+}
+
+# Sets _DB_ADMIN_USER / _DB_ADMIN_PASS to a pair that can create a database.
+_admin_db_credentials() {
+	local host="$1" site_pass="$2"
+	local client
+	client="$(run_sh 'command -v mariadb 2>/dev/null || command -v mysql 2>/dev/null' | tr -d '[:space:]')"
+	if [[ -z "$client" ]]; then
+		fail "no MySQL client in the '$BACKEND' backend"
+	fi
+
+	local attempt user pass protocol
+	# `--protocol=tcp` first: DDEV's database service is reached over the
+	# network. A socket-based host (LocalWP's `localhost`) only answers the
+	# second pass, which is why the protocol is not hardcoded.
+	for protocol in "--protocol=tcp" ""; do
+		for attempt in "root:root" "root:${site_pass}" "root:"; do
+			user="${attempt%%:*}"
+			pass="${attempt#*:}"
+			if run_sh "${client} --user=${user@Q} --password=${pass@Q} --host=${host@Q} ${protocol} --execute='SELECT 1' >/dev/null 2>&1"; then
+				_DB_ADMIN_USER="$user"
+				_DB_ADMIN_PASS="$pass"
+				return 0
+			fi
+		done
+	done
+	return 1
+}
+
+# Paths are relative on purpose: the same file then works on the host and in the
+# container, where $HOME and the absolute prefix differ. `cmd_setup` and
+# `cmd_integration` absolutise them against $PWD at run time.
+_local_write_env() {
+	local env_file="$1" db_name="$2" db_user="$3" db_pass="$4" db_host="$5"
+	local target="$PROJECT_ROOT/$env_file"
+	mkdir -p "$PROJECT_ROOT/.config" "$PROJECT_ROOT/.cache/wp-tests/tmp"
+
+	{
+		printf '# Generated by `bin/harness setup` on %s.\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+		printf '# Machine-specific and gitignored. Regenerate with: bin/harness setup --force\n'
+		printf '#\n'
+		printf '# Paths are relative to the project root so this file is valid on the\n'
+		printf '# host and inside the container alike.\n\n'
+		printf 'WP_TESTS_DIR=".cache/wp-tests/wordpress-tests-lib"\n'
+		printf 'WP_CORE_DIR=".cache/wp-tests/wordpress"\n'
+		printf 'TMPDIR=".cache/wp-tests/tmp"\n'
+		printf 'WP_TEST_DB_NAME=%s\n' "$(printf '%q' "$db_name")"
+		printf 'WP_TEST_DB_USER=%s\n' "$(printf '%q' "$db_user")"
+		printf 'WP_TEST_DB_PASSWORD=%s\n' "$(printf '%q' "$db_pass")"
+		printf 'WP_TEST_DB_HOST=%s\n' "$(printf '%q' "$db_host")"
+		printf 'export WP_TESTS_DIR WP_CORE_DIR TMPDIR WP_TEST_DB_NAME WP_TEST_DB_USER WP_TEST_DB_PASSWORD WP_TEST_DB_HOST\n'
+	} > "$target"
 }
 
 # Xdebug is off by default on this machine, on purpose. `ddev xdebug status`
@@ -626,10 +806,13 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness build|start         assets via @wordpress/scripts
   bin/harness test                unit suite
   bin/harness integration         integration suite (real WordPress)
+  bin/harness setup [--force]     install dependencies + the WP test stack
   bin/harness coverage            coverage with PCOV
   bin/harness mutation            Infection on the diff (anti-tautology)
   bin/harness pcp                 Plugin Check
   bin/harness verify              the pre-push gate
+
+  WP_MULTISITE=1 bin/harness integration   also run the multisite suite
 
   bin/harness pot                 i18n: pot + mo + json + php
   bin/harness zip                 distributable archive
@@ -661,6 +844,7 @@ main() {
 	start) cmd_start ;;
 	test) cmd_test ;;
 	integration) cmd_integration ;;
+	setup) cmd_setup "$@" ;;
 	coverage) cmd_coverage ;;
 	mutation) cmd_mutation ;;
 	pcp) cmd_pcp ;;

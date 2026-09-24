@@ -96,6 +96,18 @@ class RuntimeTemplateTest(unittest.TestCase):
         )
         self.assertNotIn("ddev exec -- bash", self.text)
 
+    def test_ddev_exec_does_not_reinterpret_the_command(self) -> None:
+        # Without --raw, DDEV re-parses the command through its own bash, which
+        # has nounset on: `echo "${UNSET}"` failed with "unbound variable", a
+        # `$-` reported DDEV's shell options, and `set +u` had no effect because
+        # the expansion had already happened. Both call sites need it.
+        self.assertEqual(
+            self.text.count("ddev exec -q --raw"),
+            2,
+            "both _ddev_exec and run_sh must pass --raw to ddev exec",
+        )
+        self.assertNotIn("ddev exec -q -d", self.text)
+
     def test_container_dir_is_absolute(self) -> None:
         # DDEV's --dir rejects a relative path with "Cwd must be an absolute
         # path", so the runtime must build it from the docroot.
