@@ -43,42 +43,74 @@ plugin's multisite *behaviour* is exercised and correct; what fails is the
 general REST suite, which was written for single site and silently inherited a
 different capability topology.
 
-## What is known, and what is not
+## The cause, established
 
-Known:
+Hypothesis 3 was right, and the plugin is behaving exactly as designed.
 
-- The plugin exposes exactly **one** capability, `manage_updatronix`, with no
-  `manage_network` branch anywhere (`inc/core/constants.php:41`, checked with
-  `inc/classes/class-updatronix-security.php:211`).
-- The general REST tests create a plain `administrator` and set it as the
-  current user; only the dedicated multisite tests call `grant_super_admin()`.
-- The test bootstrap adds the capability to the `administrator` role from an
-  `init` filter (`tests/bootstrap.php`).
-- Single site passes, so the capability is present there.
+```php
+// inc/classes/class-updatronix-security.php:206
+public static function user_can_manage_logs(): bool {
+	if ( is_multisite() && ! is_super_admin() ) {
+		return false;
+	}
 
-Not established: **why** the capability does not reach the test user under
-multisite. Three candidates, in the order they are worth checking:
+	return current_user_can( UPDATRONIX_CAP_MANAGE );
+}
+```
 
-1. The role capability is written to the wrong site's `{prefix}_user_roles`
-   because the `init` filter runs before the multisite context is settled.
-2. A newly created `administrator` in a multisite install is not a super admin,
-   and the REST route's permission callback resolves differently than the test
-   assumes.
-3. The tests, not the plugin, need a different fixture under multisite — the
-   same `grant_super_admin()` the neighbouring multisite tests already call.
+**On multisite the plugin deliberately requires a Super Admin.** Update
+management is a network-level concern there, and the guard is explicit rather
+than accidental. The general REST tests create an ordinary administrator, which
+is refused — correctly — so every request answered `403 rest_forbidden`.
 
-Determining which is a task of its own. It is recorded here rather than guessed
-at because a 403 in a test is evidence about the fixture at least as much as
-about the code, and "fix the plugin" would be the wrong first move if the answer
-is (3).
+A temporary diagnostic made this unambiguous by reporting both paths at once:
+
+```
+single site : cap_now=yes  is_super_admin=yes  callback_result=true    status=200
+multisite   : cap_now=yes  is_super_admin=no   callback_result=false   status=403
+```
+
+`cap_now` is a direct `current_user_can( UPDATRONIX_CAP_MANAGE )` and it is
+**true in both modes**. The capability is present; what differs is the extra
+Super Admin requirement in the method the route actually calls. That is why the
+first two hypotheses were wrong: the role, the site context and the capability
+were all fine, and the answer was in a guard two frames below the route.
+
+## The fix, and why it belongs in the tests
+
+The plugin was not changed. That behaviour is the author's call, and "make a
+site administrator able to manage updates network-wide" is a product decision,
+not a bug fix.
+
+Three test files gained a `create_admin()` helper that grants Super Admin when
+`is_multisite()`, mirroring what `MultisiteNetworkScopeTest` already did:
+
+| file | administrator fixtures |
+|---|---|
+| `LogsRestApiTest.php` | 1 helper |
+| `AutoUpdatesRestApiTest.php` | helper added, 9 call sites |
+| `RestSettingsAuthTest.php` | helper added, 4 call sites |
+
+The refusal tests were left alone. `test_get_auto_updates_returns_403_for_user_without_cap`
+creates a **subscriber**, and the two `$role`-driven dataProvider tests create
+whatever the provider names. Promoting those would have deleted the only tests
+that check the gate exists.
+
+| | before | after |
+|---|---|---|
+| single site | 64 tests, 172 assertions, 12 skipped, OK | unchanged |
+| multisite | 64 tests, 135 assertions, **21 failures** | 64 tests, **198 assertions**, 0 failures, 1 skipped, OK |
+
+The assertion count rose from 135 to 198. Failures had been short-circuiting
+before the rest of each test could run, so 63 assertions were never reached.
 
 ## Why this matters more than the count
 
 `workflow.md` documents the multisite command as
 `WP_MULTISITE=1 bash .config/local-wp-cli.sh integration-test --filter Multisite`.
 `--filter Multisite` runs **only** the two files that were written to pass. The
-general REST suite has never been run under multisite, so these 21 failures are
-not a regression — they are the first time anyone looked.
+general REST suite has never been run under multisite, so these 21 failures were
+not a regression — they were the first time anyone looked.
 
 That is worth keeping in mind for the other projects: a filtered run that passes
 proves the filter, not the suite.

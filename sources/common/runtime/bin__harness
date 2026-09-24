@@ -364,13 +364,21 @@ cmd_integration() {
 		info "multisite mode: WP_MULTISITE=${WP_MULTISITE}"
 	fi
 
+	# Extra arguments are forwarded, so `bin/harness integration --filter X`
+	# works. `workflow.md` documented exactly that through local-wp-cli.sh, and
+	# a runner that cannot narrow a suite makes "run this one file" impossible.
+	local extra=""
+	if [[ $# -gt 0 ]]; then
+		extra="$(printf '%q ' "$@")"
+	fi
+
 	run_sh "set -a; . ./${env_file}; set +a; \
 		export WP_TESTS_DIR=\"\$PWD/\$WP_TESTS_DIR\" \
 		       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
 		       TMPDIR=\"\$PWD/\$TMPDIR\"; \
 		${forward} \
 		mkdir -p \"\$WP_TESTS_DIR\" \"\$WP_CORE_DIR\" \"\$TMPDIR\"; \
-		exec vendor/bin/phpunit --configuration=${config@Q} --no-coverage"
+		exec vendor/bin/phpunit --configuration=${config@Q} --no-coverage ${extra}"
 }
 
 cmd_setup() {
@@ -805,7 +813,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness lint:js|lint:css|format
   bin/harness build|start         assets via @wordpress/scripts
   bin/harness test                unit suite
-  bin/harness integration         integration suite (real WordPress)
+  bin/harness integration [args]  integration suite (real WordPress)
   bin/harness setup [--force]     install dependencies + the WP test stack
   bin/harness coverage            coverage with PCOV
   bin/harness mutation            Infection on the diff (anti-tautology)
