@@ -429,7 +429,7 @@ cmd_lint_files() {
 }
 
 cmd_test_js() {
-	step "JS unit tests (Jest via @wordpress/scripts)"
+	step "JS unit tests (Vitest via @wordpress/scripts)"
 
 	# Jest ships inside @wordpress/scripts, so a project with JS tests needs no
 	# dependency of its own.
@@ -443,15 +443,13 @@ cmd_test_js() {
 		return 0
 	fi
 
-	# `test-unit-jest`, not `test-unit-js`. `@wordpress/scripts` v31+ replaced
-	# Jest with Vitest and `test-unit-js` now refuses to run without it, telling
-	# you to switch to this command; v30 has this command too, running the Jest
-	# it still bundles. One command, both generations of the tooling.
+	# Vitest, which is what `wp-scripts` uses now. It resolves the runner from
+	# the project and passes `--watch=false`, so a run is a run.
 	#
-	# The older projects need nothing. A project on v31+ needs `jest@^30` of its
-	# own, which is the documented "keep an existing Jest suite" path; the
-	# message says so when it is missing.
-	run npx wp-scripts test-unit-jest --config "$PROJECT_ROOT/tests/js/jest.config.js"
+	# The fleet is aligned on `@wordpress/scripts` 36 and on Vitest; there is no
+	# Jest anywhere. Carrying both meant carrying two configs, two dependency
+	# sets, and a command that worked for only one generation of the tooling.
+	run npx wp-scripts test-unit-js --config "$PROJECT_ROOT/tests/js/vitest.config.js"
 }
 
 cmd_antipatterns() {
