@@ -432,6 +432,14 @@ cmd_antipatterns() {
 	run php bin/check-test-antipatterns.php "$@"
 }
 
+# Reports, never fails. A prose-only diff is worth a second look -- was the
+# comment wrong, or was it reflowed? -- and a gate that fires wrongly inside a
+# hook is a gate people route around.
+cmd_prose() {
+	step "Prose drift (comments without code)"
+	run php bin/check-prose-drift.php "$@"
+}
+
 cmd_lint_js() {
 	step "ESLint (WordPress preset)"
 	run npm run lint
@@ -1764,6 +1772,11 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness lint:fix            WPCS autofix
   bin/harness lint:files <files…> WPCS on named files (used by the git hooks)
   bin/harness antipatterns <files…>
+                               tests that cannot fail -- literal assertions,
+                               skipped without a reason, mocks asserted on
+  bin/harness prose [--base=<ref>]
+                               comments that changed while the code did not.
+                               Reports, never fails
                                   scan tests for assertions that cannot fail
   bin/harness lint:js|lint:css|format
   bin/harness build|start         assets via @wordpress/scripts
@@ -1804,6 +1817,7 @@ main() {
 	lint:fix) cmd_lint_fix ;;
 	lint:files) cmd_lint_files "$@" ;;
 	antipatterns) cmd_antipatterns "$@" ;;
+	prose) cmd_prose "$@" ;;
 	lint:js) cmd_lint_js ;;
 	lint:css) cmd_lint_css ;;
 	format) cmd_format ;;

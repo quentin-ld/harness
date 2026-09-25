@@ -97,6 +97,13 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__check-prose-drift.php",
+        dest="bin/check-prose-drift.php",
+        scope=_scopes(ALL),
+        note="comments that change while the code does not",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-test-antipatterns.php",
         dest="bin/check-test-antipatterns.php",
         scope=_scopes(ALL),
