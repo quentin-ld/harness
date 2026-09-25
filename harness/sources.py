@@ -220,6 +220,13 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         note="the harness's own files must not reach a release archive",
     ),
+    SourceFile(
+        klass=LINES,
+        src="common/lines/gitignore.txt",
+        dest=".gitignore",
+        scope=_scopes(ALL),
+        note="the harness's local artifacts must not reach a commit",
+    ),
     # --- mutation testing: the anti-tautology gate (DESIGN section 5) --------
     # Plugins first. The themes join at rollout stage 4, when they get a test
     # suite to mutate: a config without tests would just make Infection fail.

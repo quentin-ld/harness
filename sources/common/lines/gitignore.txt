@@ -1,0 +1,19 @@
+# Harness: local artifacts. None of these are ever committed.
+#
+# `.cache/` holds the WordPress test stack, `.config/wp-tests.env` holds this
+# machine's database credentials, and the PHPUnit result cache is rewritten on
+# every run. They are local by nature, so they are ignored rather than deleted —
+# and ignored by the harness rather than by hand, because two of the five
+# projects had these lines written out and the other three were showing untracked
+# junk in `git status` for months.
+.cache/
+**/.cache/
+.config/.phpunit.result.cache
+.config/wp-tests.env
+.phpunit.cache/
+**/.phpunit.result.cache
+
+# Root-anchored on purpose. `assets/build/` is the compiled bundle and IS
+# committed; an unanchored `build/` would swallow it, and updatronix has the
+# release in its history where exactly that happened.
+/build/
