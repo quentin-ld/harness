@@ -283,19 +283,19 @@ class PhpstanLevelTest(InspectFixture):
 
     def test_a_level_below_the_floor_is_reported(self) -> None:
         project = self.plugin()
-        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 5\n")
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 7\n")
         found = self.checks(project, "phpstan-level")
         self.assertEqual(len(found), 1)
-        self.assertIn("floor is 6", found[0].detail)
+        self.assertIn("floor is 8", found[0].detail)
 
     def test_the_floor_itself_is_accepted(self) -> None:
         project = self.plugin()
-        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 6\n")
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 8\n")
         self.assertEqual(self.checks(project, "phpstan-level"), [])
 
     def test_above_the_floor_is_accepted(self) -> None:
         project = self.plugin()
-        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 8\n")
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 10\n")
         self.assertEqual(self.checks(project, "phpstan-level"), [])
 
     def test_no_level_and_no_rules_is_reported(self) -> None:

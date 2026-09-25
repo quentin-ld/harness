@@ -52,7 +52,7 @@ _PHPUNIT_CONFIGS = (
 
 # docs/TOOLCHAIN.md, in the one form a machine can check. The document is the
 # contract; this is the part of it that is a number.
-PHPSTAN_LEVEL_FLOOR = 6
+PHPSTAN_LEVEL_FLOOR = 8
 
 
 @dataclass(frozen=True)
