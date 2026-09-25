@@ -1578,49 +1578,16 @@ cmd_pot() {
 	info "wrote $langs/$PROJECT_TEXT_DOMAIN.pot (+ mo/json/php)"
 }
 
+# `.config/zip.js` is the harness's own packager and the only one that reads
+# `.distignore`. `wp-scripts plugin-zip` ignores it and has shipped
+# `build/infection.log` inside a release archive. `wp dist-archive` would be
+# the official answer but needs WP-CLI 3.0, and DDEV ships 2.12.0.
+#
+# Invoked directly, not through `npm run zip`: that script is this command.
 cmd_zip() {
 	step "Packaging"
-
-	# Best path: the WP-CLI command that honours .distignore. Probed rather than
-	# assumed, because it is not installable here — wp-cli/dist-archive-command
-	# requires WP-CLI 3.0 and DDEV ships 2.12.0.
-	if has_tool wp && run_sh "wp help dist-archive >/dev/null 2>&1"; then
-		run wp dist-archive . "$PROJECT_SLUG.zip"
-		info "wrote $PROJECT_SLUG.zip via wp dist-archive (honours .distignore)"
-		return 0
-	fi
-
-	# `wp-scripts plugin-zip` does NOT read .distignore. Learned the hard way:
-	# it shipped build/infection.log, build/infection.json and
-	# build/coverage/unit.xml inside a release archive. The harness's own
-	# `.config/zip.js` does read it, so it wins wherever it is present.
-	#
-	# Invoked directly, never as `npm run zip`. `zip` in package.json is this
-	# command, so calling the script calls this function again — an unbounded
-	# recursion through two process launches per level, which presents as a
-	# hang with almost no CPU rather than as a stack trace. A wrapper must call
-	# the tool, not the name of the wrapper.
-	if run_sh "test -f .config/zip.js && test -d node_modules/archiver"; then
-		run node .config/zip.js
-		info "wrote ${PROJECT_SLUG}.zip via .config/zip.js (honours .distignore)"
-		return 0
-	fi
-
-	# Only now is the official path safe: there is no exclusion list to ignore.
-	if [[ "$PROJECT_KIND" == "plugin" ]] && [[ ! -f "$PROJECT_ROOT/.distignore" ]] &&
-		run_sh 'test -d node_modules/@wordpress/scripts'; then
-		run npx wp-scripts plugin-zip
-		info "wrote the plugin zip via wp-scripts plugin-zip"
-		return 0
-	fi
-
-	fail "no packaging path available for ${PROJECT_SLUG}.
-  Neither tool that honours .distignore is usable:
-    - wp dist-archive needs wp-cli/dist-archive-command, which needs WP-CLI 3.0
-      (this environment has 2.12.0), so it cannot be installed here
-    - .config/zip.js or its archiver dependency is missing
-  Restore them with: bin/harness npm install
-  and, if .config/zip.js itself is gone: harness sync --force"
+	run node .config/zip.js
+	info "wrote ${PROJECT_SLUG}.zip"
 }
 
 cmd_pcp() {
