@@ -117,6 +117,29 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         note="one exclusion list, the one the WordPress tooling also reads",
     ),
+    # --- the WordPress test stack, for themes --------------------------------
+    #
+    # Themes only, and deliberately. A plugin's bootstrap requires its main file
+    # on `muplugins_loaded` and needs nothing from wp-content; a theme has to be
+    # switched to, which is a different file with a different job. The three
+    # plugins have working hand-written ones and this does not touch them.
+    #
+    # Before these existed, a theme could not have tests at all: `setup` had no
+    # bootstrap to point PHPUnit at, and no suite for it to run.
+    SourceFile(
+        klass=OWNED,
+        src="theme/tests__bootstrap.php",
+        dest="tests/bootstrap.php",
+        scope=_scopes(THEME),
+        note="switches the theme on before WordPress loads it",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="theme/config__phpunit.integration.xml.dist",
+        dest=".config/phpunit.integration.xml.dist",
+        scope=_scopes(THEME),
+        note="the suite, and what the coverage report is allowed to see",
+    ),
     # --- git hooks: three stages, see DESIGN.md section 4 ---------------------
     SourceFile(
         klass=OWNED,
