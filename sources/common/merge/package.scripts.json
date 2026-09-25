@@ -1,12 +1,13 @@
 {
 	"scripts": {
+		"build:all": "npm run test:all && composer run make:pot && npm run build",
 		"harness": "bash bin/harness",
-		"harness:verify": "bash bin/harness verify",
 		"harness:pot": "bash bin/harness pot",
+		"harness:verify": "bash bin/harness verify",
 		"harness:zip": "bash bin/harness zip",
 		"setup": "bash bin/harness setup",
-		"zip": "bash bin/harness zip",
-		"build:all": "npm run test:all && composer run make:pot && npm run build",
-		"test:all": "composer run verify:all && composer run lint:pcp && npm run lint && npm run lint:css && npm run format"
+		"test:all": "composer run verify:all && composer run lint:pcp && npm run lint && npm run lint:css && npm run format && npm run test:js",
+		"test:js": "bash bin/harness test:js",
+		"zip": "bash bin/harness zip"
 	}
 }

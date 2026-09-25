@@ -427,6 +427,24 @@ cmd_lint_files() {
 	run vendor/bin/phpcs --standard="$phpcs_config" "$@"
 }
 
+cmd_test_js() {
+	step "JS unit tests (Jest via @wordpress/scripts)"
+
+	# Jest ships inside @wordpress/scripts, so a project with JS tests needs no
+	# dependency of its own.
+	#
+	# A project without them is not failing: say so, as the PHP side does for a
+	# missing suite. And no `--passWithNoTests` -- a directory with no test file
+	# in it should say so rather than report a green run over nothing, which is
+	# the same tautology the PHP gates ban.
+	if [[ ! -d "$PROJECT_ROOT/tests/js" ]]; then
+		info "${PROJECT_SLUG} has no JS tests; tests/js/ does not exist."
+		return 0
+	fi
+
+	run npx wp-scripts test-unit-js --config "$PROJECT_ROOT/tests/js/jest.config.js"
+}
+
 cmd_antipatterns() {
 	step "Anti-tautology scan"
 	run php bin/check-test-antipatterns.php "$@"
@@ -1771,6 +1789,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness lint:wpcs           WPCS only
   bin/harness lint:fix            WPCS autofix
   bin/harness lint:files <files…> WPCS on named files (used by the git hooks)
+  bin/harness test:js             Jest, through @wordpress/scripts
   bin/harness antipatterns <files…>
                                tests that cannot fail -- literal assertions,
                                skipped without a reason, mocks asserted on
@@ -1817,6 +1836,7 @@ main() {
 	lint:fix) cmd_lint_fix ;;
 	lint:files) cmd_lint_files "$@" ;;
 	antipatterns) cmd_antipatterns "$@" ;;
+	test:js) cmd_test_js ;;
 	prose) cmd_prose "$@" ;;
 	lint:js) cmd_lint_js ;;
 	lint:css) cmd_lint_css ;;
