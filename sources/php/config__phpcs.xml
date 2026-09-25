@@ -16,6 +16,23 @@
 	<!-- Declared floor, so PHPCompatibility checks against it. -->
 	<config name="testVersion" value="{{PROJECT_PHP_MIN}}-"/>
 
+	<!--
+		PHP only.
+
+		PHP_CodeSniffer ships with a default extension list that includes `js`
+		and `css`, so without this the WordPress standard is applied to
+		JavaScript and stylesheets. It reports things that are not defects —
+		`OperatorSpacing` and `PEAR.Functions.FunctionCallSignature` on `.js`
+		files, and a tokenizer error on a `.css` — and it reports them against
+		the wrong standard: JavaScript belongs to ESLint and CSS to Stylelint,
+		both of which this project already runs through `lint:js` and
+		`lint:css`.
+
+		Measured on holdmywp-theme: 180 of its 358 remaining violations were in
+		files PHP_CodeSniffer should never have opened.
+	-->
+	<arg name="extensions" value="php"/>
+
 	<!-- One text domain, the slug. -->
 	<config name="text_domain" value="{{PROJECT_TEXT_DOMAIN}}"/>
 

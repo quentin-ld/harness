@@ -496,6 +496,17 @@ class RuntimeTemplateTest(unittest.TestCase):
             self.assertIn('"$ROOT/bin/harness" suite', text, hook)
             self.assertNotIn('"$ROOT/bin/harness" test ||', text, hook)
 
+    def test_the_ruleset_is_restricted_to_php(self) -> None:
+        # PHP_CodeSniffer's default extension list includes `js` and `css`, so
+        # without this the WordPress standard is applied to JavaScript and
+        # stylesheets. It reports things that are not defects, against the wrong
+        # standard: JavaScript belongs to ESLint and CSS to Stylelint, both of
+        # which the project already runs through `lint:js` and `lint:css`.
+        # Measured on holdmywp-theme: 180 of its 358 remaining violations were
+        # in files PHP_CodeSniffer should never have opened.
+        ruleset = (SOURCES_DIR / "php/config__phpcs.xml").read_text(encoding="utf-8")
+        self.assertIn('<arg name="extensions" value="php"/>', ruleset)
+
     def test_suite_directories_are_resolved_from_the_config(self) -> None:        # `<directory>` is relative to the config file. Read from the project
         # root, `.config` + `../tests/Unit` becomes `wp-content/plugins/...`
         # and the guard counts zero tests in a suite that has 194.
