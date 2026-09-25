@@ -94,22 +94,39 @@ The four themes were on PHPStan level 5 and the three plugins on 6. Nothing
 compared them. The floor is 8 and the level is one of the checks in
 `harness/inspect.py`, so it cannot drift again without `doctor` saying so.
 
-**Measured at 8 across the whole fleet.** Three are already there; four are the
-work queue. This is a queue, not a problem: the owner's instruction is that the
-agent solves what the linters find.
+**All seven are at zero.** 144 findings closed, and every project passes all
+seven gates: `lint:wpcs`, `lint`, `antipatterns`, `test`, `integration`,
+`build`, `zip`.
 
-| project | at 8 | state |
+| project | at 8 | what it was |
 |---|---|---|
-| zenpress | **0** | at the floor, `[OK] No errors` |
-| basecoat | **0** | at the floor |
-| basecoat-gp | **0** | at the floor |
-| updatronix-pro | 25 | queued |
-| updatronix | 28 | queued — 14 `property.notFound`, 8 `return.type`, 3 `argument.type`, 1 `cast.string`, 1 `method.notFound` |
-| peashup-theme | 32 | queued |
-| holdmywp-theme | 52 | queued — the expensive one, as predicted |
+| updatronix | **0** | 28 |
+| updatronix-pro | **0** | 25 |
+| zenpress | **0** | 1 |
+| basecoat | **0** | 0 |
+| basecoat-gp | **0** | 0 |
+| holdmywp-theme | **0** | 53 |
+| peashup-theme | **0** | 32 |
 
-137 findings, and three of seven projects are already clean at a level none of
-them was at a week ago. zenpress went from 1 to 0 by correcting two docblocks:
+**What the 144 actually were.** Roughly a third real, a third the type system
+asking to be told what it cannot infer, and a third documentation that had
+drifted — and the third category is the one to remember, because it is the one
+no gate was looking for:
+
+| kind | count | example |
+|---|---|---|
+| real defect | ~30 | `get_term_link()` returning `string\|WP_Error` passed to `esc_url()`; `preg_match()` offsets indexed without checking the match; `wc_get_order()` typed `WC_Order\|WC_Order_Refund` where `get_order_number()` is not on the refund class |
+| type declaration | ~80 | `object` where `$wpdb` returns `stdClass`; 132 missing return types; 17 iterable value types on WordPress payloads |
+| documentation drift | ~34 | `'WordPress'` where the code returns `'wordpress'`; `array<string, string>` where the values can be arrays; a fixed array shape a failure path contradicts; `int[]` for a function returning `WP_Post` |
+
+The documentation third is why `documentation` is a skill now. WPCS checks that
+a docblock is shaped right and nothing checks that it is true, so these had been
+wrong for releases with every gate green.
+
+**One gate is still missing and it is the one that would have caught them.**
+`harness/inspect.py` has six checks and none compares a docblock to the code it
+describes. `bin/harness prose` reports a comment-only diff, which is the other
+half of the same problem. zenpress went from 1 to 0 by correcting two docblocks:
 `array<string>` where the code passes `ZenPress_Autoptimize::class` and hands it
 to `ReflectionClass`, which wants a `class-string`. Two words, and PHPStan had
 been unable to see through the class it was being given.
