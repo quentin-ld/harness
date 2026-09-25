@@ -250,6 +250,21 @@ SOURCES: tuple[SourceFile, ...] = (
         condition=lambda project: bool(project.phpunit_dir),
         note="owns the paths; the thresholds live in bin/harness mutation",
     ),
+    # A custom webpack config is needed only where one bundle is not enough.
+    # `wp-scripts build` takes a single entry, so a plugin with a second script
+    # that must be its own file declares it here. The condition is the presence
+    # of that script, not a project name: the file appearing is what makes the
+    # entry necessary, and the config disappears again if it goes.
+    SourceFile(
+        klass=OWNED,
+        src="plugin/config__webpack.config.js",
+        dest=".config/webpack.config.js",
+        scope=_scopes("plugin"),
+        condition=lambda project: (
+            project.root / "assets/src/js/safe-mode-augment.js"
+        ).is_file(),
+        note="extra webpack entries; only where a plugin has more than one bundle",
+    ),
     # --- PHP standards: one ruleset for every project (DESIGN section 6) -----
     # WordPress Coding Standards are not optional, and a project that never had
     # a phpcs.xml had no gate at all. Generated so the standard cannot drift
