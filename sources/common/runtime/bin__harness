@@ -2059,6 +2059,23 @@ cmd_doctor() {
 			printf '  git hooks NOT wired — run: bin/harness setup\n'
 		fi
 	fi
+	# Reported because nothing else does. `composer install` prints advisories
+	# while it works and then scrolls them away, and no gate reads them: a
+	# project can carry a known-vulnerable dependency through every green run.
+	# Two of the seven did -- one advisory on zenpress, four on peashup-theme.
+	#
+	# `doctor` reports and never fails, so this says what it found rather than
+	# refusing to continue.
+	if [[ -f "$PROJECT_ROOT/composer.lock" ]]; then
+		step "composer audit"
+		local audit
+		audit="$(run_sh 'composer audit --no-interaction --format=plain' 2>&1 || true)"
+		if grep -qiE "no security vulnerability advisories" <<< "$audit"; then
+			printf '  none\n'
+		else
+			printf '%s\n' "$audit" | grep -vE "^$|^>" | head -10 | sed 's/^/  /'
+		fi
+	fi
 }
 
 usage() {

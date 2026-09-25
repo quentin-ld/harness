@@ -32,6 +32,16 @@ JS_FILES=()
 CSS_FILES=()
 for file in "${STAGED[@]}"; do
 	[[ -f "$file" ]] || continue
+	# Generated output is committed, so it is staged, so it arrives here -- and
+	# both linters ignore it, so ESLint emits "File ignored because of a matching
+	# ignore pattern" as a *warning*, on every commit, for every artefact.
+	# `--max-warnings=0` turns that into a failure in `npm run lint`.
+	#
+	# Build output is checked by the build, not by a linter. Skipping it here
+	# keeps the hook reporting on the source it is meant to report on.
+	case "$file" in
+	assets/build/* | node_modules/* | vendor/* | .cache/*) continue ;;
+	esac
 	case "$file" in
 	*.php)
 		PHP_FILES+=("$file")

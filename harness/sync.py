@@ -188,6 +188,26 @@ def sync_root(
             _apply_source(root, source, facts, files, apply=apply, written=written)
         )
 
+    # A destination the harness used to manage and no longer does.
+    #
+    # The manifest is carried forward entry by entry, so a source that is
+    # removed leaves its record behind: `.config/zip.js` and
+    # `.config/webpack.config.js` were both still listed in all seven projects
+    # long after the files were gone. It is only a record, so nothing broke --
+    # but the manifest is what `sync --check` and drift detection read, and a
+    # stale entry describes a file that cannot drift.
+    #
+    # Pruning is skipped for a filtered run. `only=` is how the hooks sync one
+    # destination at a time, and a partial view of the sources must not be
+    # mistaken for the whole set. Conditions are ignored on purpose: a source
+    # that is skipped today because the project lacks its precondition is still
+    # a source, and its entry has to survive until the precondition is met.
+    if selected is None:
+        live = {source.dest for source in sources}
+        for dest in sorted(set(files) - live):
+            del files[dest]
+            actions.append(Action(dest, MERGE, UPDATED, "manifest entry pruned"))
+
     if apply:
         manifest.update(
             {
