@@ -394,6 +394,95 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("_covered_lines()", self.text)
         self.assertIn('$0 ~ /\\/>[[:space:]]*$/', self.text)
 
+    def test_setup_ensures_the_toolchain_the_gates_need(self) -> None:
+        # The gates belong to the harness, not the project: `lint:wpcs` cannot
+        # run without WPCS. Discovering that from "vendor/bin/phpcs is missing"
+        # and running `composer require` by hand, per project, is the copy-paste
+        # the harness exists to remove — done by hand once for the stage 4
+        # pilot, which was one theme too many.
+        self.assertIn("_ensure_dev_toolchain", self.text)
+        self.assertIn("HARNESS_DEV_REQUIREMENTS=(", self.text)
+        for package in ("wp-coding-standards/wpcs", "phpunit/phpunit", "infection/infection"):
+            self.assertIn(package, self.text, package)
+
+    def test_the_toolchain_list_is_name_colon_version(self) -> None:
+        # `${entry%%:*}` splits on the first colon, so an entry without one
+        # would reach composer as a bare name and resolve to whatever is newest
+        # — which is how a PHP 8.1 leg gets dropped.
+        start = self.text.index("HARNESS_DEV_REQUIREMENTS=(")
+        block = self.text[start : self.text.index("\n)", start)]
+        entries = [line.strip().strip('"') for line in block.splitlines()[1:] if line.strip()]
+        self.assertTrue(entries)
+        for entry in entries:
+            self.assertIn(":", entry, entry)
+
+    def test_the_toolchain_is_installed_before_the_test_stack(self) -> None:
+        # That step requires PHPUnit and fails outright without it, which is how
+        # the pilot theme's first WPCS run ended in "vendor/bin/phpcs is
+        # missing" rather than in a lint report. The requirement itself moved
+        # into `_setup_wp_test_stack`, so the ordering that matters is now the
+        # call to the toolchain before the call to that function.
+        setup = self.text[self.text.index("cmd_setup()") :]
+        self.assertLess(
+            setup.index("_ensure_dev_toolchain"),
+            setup.index("_setup_wp_test_stack"),
+            "the toolchain has to arrive before the step that requires it",
+        )
+        stack = self.text[self.text.index("_setup_wp_test_stack() {") :]
+        self.assertIn("_require_binary phpunit", stack[: stack.index("\n}\n")])
+
+    def test_setup_does_not_build_a_test_stack_without_a_suite(self) -> None:
+        # A project with no tests/ has nothing to point at a test database, and
+        # the installer is a project file a theme does not carry: building one
+        # anyway costs a WordPress download and then fails on
+        # `bash: bin/install-wp-tests.sh: No such file or directory`, which
+        # reads as a broken setup rather than an absent suite. Verified on
+        # holdmywp-theme.
+        setup = self.text[self.text.index("cmd_setup()") :]
+        setup = setup[: setup.index("\n}\n")]
+        self.assertIn("_config_with_tests .config/phpunit.integration.xml.dist", setup)
+        self.assertIn("no integration suite declared", self.text)
+
+    def test_the_composer_plugins_are_answered(self) -> None:
+        # Composer refuses to finish an install while a package's plugin is
+        # undecided, and the failure lands *after* the lock file is written — so
+        # it reads as a broken dependency rather than as a missing answer.
+        # Verified on holdmywp-theme, where the install stopped on
+        # infection/extension-installer with a lock file already on disk.
+        self.assertIn("HARNESS_ALLOW_PLUGINS=(", self.text)
+        self.assertIn("dealerdirect/phpcodesniffer-composer-installer:true", self.text)
+        self.assertIn("infection/extension-installer:false", self.text)
+        # Built from the table, not written out: a second literal would drift
+        # from the first the moment one of them changed.
+        self.assertIn('"allow-plugins.${plugin}"', self.text)
+
+    def test_declared_is_not_installed(self) -> None:
+        # A `composer require` that fails after writing the lock leaves
+        # composer.json listing packages the vendor tree does not have. The next
+        # run then finds nothing missing, installs nothing, and the setup dies
+        # further down on "vendor/bin/phpunit is missing" — which points at the
+        # wrong thing entirely. Verified on holdmywp-theme.
+        body = self.text[self.text.index("_ensure_dev_toolchain()") :]
+        body = body[: body.index("\n}\n")]
+        self.assertIn("vendor/bin/", body)
+        self.assertIn("composer install", body)
+        self.assertLess(
+            body.index("vendor/bin/"),
+            body.rindex("composer install"),
+            "the install has to follow the check that found it wanting",
+        )
+
+    def test_the_bespoke_formatter_is_reported_not_removed(self) -> None:
+        # D8 drops php-cs-fixer, but the project's own `lint:php` script calls
+        # it. Removing the package without removing the script leaves a broken
+        # script behind — a worse state than the one being fixed.
+        self.assertIn("HARNESS_BESPOKE_TOOLS=(", self.text)
+        self.assertIn("friendsofphp/php-cs-fixer", self.text)
+        body = self.text[self.text.index("_ensure_dev_toolchain()") :]
+        body = body[: body.index("\n}\n")]
+        self.assertIn("composer remove --dev", body)
+        self.assertNotIn("run composer remove", body)
+
     def test_hooks_run_the_suite_the_project_has(self) -> None:
         # `test` means the unit suite and `integration` means the other. A
         # project whose tests are all integration fails `test` on the

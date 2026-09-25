@@ -85,12 +85,68 @@ reformat rather than a reason to argue about tabs.
 The shape is the same as zenpress's 204: comments and conventions first, a
 residue of real semantics behind them. That run is the template for this one.
 
-## Open
+## holdmywp-theme — the standalone, class-bearing case
 
-- `holdmywp-theme` is synced but not yet linted beyond the sync itself.
-- Neither theme has `wp-coding-standards/wpcs`, `phpunit/phpunit`,
-  `yoast/phpunit-polyfills` or `infection/infection` in `composer.json`, and both
-  still carry `friendsofphp/php-cs-fixer` for D8 to remove. Installing these by
-  hand per project is the copy-paste the harness exists to remove — `setup`
-  should ensure the dev toolchain rather than print a `composer require` line.
+**15724 problems in 59 files** on the first run. That number is misleading, and
+finding out why was worth the round: **13694 of it — 87% — was
+`inc/plugin-update-checker/`**, the vendored Plugin Update Checker Library 5.7,
+which carries its own `composer.json`, `composer.lock` and `license.txt`.
+
+The generated ruleset already excludes `*/vendor/*`, which is where a
+Composer-managed dependency usually lands. This one is vendored inside `inc/`,
+which is precisely the case a generated standard cannot anticipate — so it went
+into `.config/phpcs-project.xml`, the `seed`-class escape hatch built two rounds
+ago for exactly this. **The exclusion survived a later `sync`**, which is the
+first time that class has been exercised by a real project rather than by its
+own tests.
+
+| | before | after the exclusion | after `phpcbf` |
+|---|---|---|---|
+| problems | 15724 | **2030** | **358** |
+| files | 59 | 18 | 18 |
+
+The theme's own 2030 is the same shape as peashup's: `DisallowSpaceIndent` and
+the PEAR bracket-spacing rules, because both were formatted by `php-cs-fixer`.
+`phpcbf` took 82% of it, and what survives includes **35
+`WordPress.WP.I18n.TextDomainMismatch`** — the theme calls `__()` with a text
+domain that is not its own. Like peashup's escaping and nonce findings, that is
+something the bespoke toolchain never looked for.
+
+## What the pilot cost, and what it removed
+
+`setup` could not onboard a theme at all. Four failures, each found by running
+it rather than by reading it:
+
+1. **`wp-coding-standards/wpcs` was not installed**, and neither was PHPUnit,
+   Infection or the polyfills. `setup` now declares the toolchain the gates need
+   and installs what is missing — the copy-paste this exists to remove.
+2. **Composer needed an answer for two plugins.** It refuses to finish an
+   install while one is undecided, and it fails *after* writing the lock file,
+   so it reads as a broken dependency rather than a missing answer.
+   `dealerdirect/phpcodesniffer-composer-installer` is `true`, because that is
+   how WPCS registers its standard. `infection/extension-installer` is `false`:
+   this fleet uses no Infection extensions, and running install-time code for a
+   capability nothing needs is a poor trade.
+3. **`composer require` failed on a lock conflict** that is not a conflict.
+   php-cs-fixer accepts `sebastian/diff` `^4` through `^6`, but the lock held
+   6.0.2 and PHPUnit 9.6 needs `^4.0.6`. A partial update refuses to move it;
+   `--with-all-dependencies` is not optional.
+4. **`bash: bin/install-wp-tests.sh: No such file or directory`.** That script
+   is a project file the plugin carries and a theme does not. The step now runs
+   only when the project declares an integration suite, which is the condition
+   under which the script means anything.
+
+The last one is worth stating plainly, because it is the shape of everything
+this round found: **the harness was built for plugins, and every theme-shaped
+assumption in it was invisible until a theme ran it.** Three `plugin`-scoped
+templates, a path list that could not see `functions.php`, a Composer plugin
+answer, a lock conflict, and a missing installer. None of them were reachable by
+reading.
+
+## Still open
+
+- `holdmywp-theme`'s 358 remaining violations, including the 35 text-domain
+  mismatches, which are a real defect rather than a style one.
+- `setup` should carry the WP test installer rather than depend on a project
+  file, so a theme with integration tests can be onboarded without one.
 - The build migration, esbuild to `@wordpress/scripts`, has not started.

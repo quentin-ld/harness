@@ -566,12 +566,119 @@ cmd_integration() {
 		exec vendor/bin/phpunit --configuration=${config@Q} --no-coverage ${extra}"
 }
 
-cmd_setup() {
-	step "Development environment (${PROJECT_SLUG})"
+# The development toolchain every project's gates need.
+#
+# Declared here rather than left to each project because the gates belong to the
+# harness, not to the project. `lint:wpcs` cannot run without WPCS, `test`
+# without PHPUnit, `mutation` without Infection — and discovering that from
+# "vendor/bin/phpcs is missing", then running `composer require` by hand, is the
+# copy-paste this exists to remove. It was done by hand once, for the stage 4
+# pilot, and that was one theme too many.
+#
+# Versions track the reference plugin and are deliberately conservative: PHPUnit
+# stays on 9.6 because PHP 8.1 is still in the matrix, and PHPUnit 11 would drop
+# that leg.
+HARNESS_DEV_REQUIREMENTS=(
+	"squizlabs/php_codesniffer:^3.11"
+	"wp-coding-standards/wpcs:^3.1"
+	"phpstan/phpstan:^2.1"
+	"szepeviktor/phpstan-wordpress:^2.0"
+	"phpunit/phpunit:^9.6"
+	"yoast/phpunit-polyfills:^2.0"
+	"infection/infection:^0.35"
+)
 
-	[[ -d "$PROJECT_ROOT/vendor" ]] || { step "Composer dependencies"; run composer install; }
-	[[ -d "$PROJECT_ROOT/node_modules" ]] || { step "npm dependencies"; run npm install; }
+# Tools D8 replaces, and why each one is a warning rather than a removal.
+HARNESS_BESPOKE_TOOLS=(
+	"friendsofphp/php-cs-fixer"
+)
 
+# Composer plugins this fleet answers for, rather than leaving to a prompt.
+#
+# Composer refuses to finish an install while a package's plugin is undecided,
+# and the failure lands *after* the lock file is written — so it reads as a
+# broken dependency rather than as a missing answer. Verified on
+# holdmywp-theme, where the install stopped on `infection/extension-installer`
+# with a lock file already on disk.
+#
+# `dealerdirect` is true because WPCS registers its `WordPress` standard with
+# PHP_CodeSniffer through it, and without it `phpcs -i` never lists WordPress.
+# `infection/extension-installer` is false: it auto-discovers Infection
+# extensions, this fleet uses none, and running install-time code for a
+# capability nothing here needs is a poor trade.
+HARNESS_ALLOW_PLUGINS=(
+	"dealerdirect/phpcodesniffer-composer-installer:true"
+	"infection/extension-installer:false"
+)
+
+_ensure_dev_toolchain() {
+	local composer_json="$PROJECT_ROOT/composer.json"
+	if [[ ! -f "$composer_json" ]]; then
+		warn "no composer.json — every gate that needs Composer will fail here."
+		return 0
+	fi
+
+	local entry plugin answer
+	for entry in "${HARNESS_ALLOW_PLUGINS[@]}"; do
+		plugin="${entry%%:*}"
+		answer="${entry##*:}"
+		grep -q "\"$plugin\"" "$composer_json" && continue
+		step "Answering for the Composer plugin ${plugin}"
+		run composer config --no-plugins "allow-plugins.${plugin}" "$answer"
+	done
+
+	local missing=() entry name
+	for entry in "${HARNESS_DEV_REQUIREMENTS[@]}"; do		name="${entry%%:*}"
+		grep -q "\"$name\"" "$composer_json" || missing+=("$entry")
+	done
+
+	if [[ ${#missing[@]} -gt 0 ]]; then
+		step "Adding the development toolchain (${#missing[@]} package(s))"
+		printf '  %s\n' "${missing[@]}"
+		# `-W` is not optional here. A partial update refuses to move a
+		# transitive dependency the lock file has already pinned, and the
+		# failure reads as a conflict between the two tools when it is only a
+		# conflict with the lock: php-cs-fixer accepts sebastian/diff ^4 through
+		# ^6, but the lock holds 6.0.2 and PHPUnit 9.6 needs ^4.0.6. Verified on
+		# holdmywp-theme, where the plain form failed and this one succeeded.
+		run composer require --dev --no-interaction --with-all-dependencies "${missing[@]}"
+	fi
+
+	# Declared is not installed, and the difference is invisible from
+	# composer.json. A `composer require` that fails *after* writing the lock —
+	# which the blocked-plugin check above does — leaves the manifest listing
+	# packages the vendor tree does not have. The next run then finds nothing
+	# missing, installs nothing, and the setup dies further down on
+	# "vendor/bin/phpunit is missing", which points at the wrong thing entirely.
+	# Verified on holdmywp-theme.
+	local binary
+	for binary in phpcs phpunit phpstan; do
+		[[ -x "$PROJECT_ROOT/vendor/bin/$binary" ]] && continue
+		step "Installing the locked dependencies (vendor/bin/$binary is absent)"
+		run composer install --no-interaction
+		break
+	done
+
+	# Reported, not removed. D8 drops the bespoke formatter, but the project's
+	# own `lint:php` script calls it — removing the package without removing the
+	# script leaves a broken script behind, which is a worse state than the one
+	# being fixed. The two go together, deliberately.
+	local tool
+	for tool in "${HARNESS_BESPOKE_TOOLS[@]}"; do
+		grep -q "\"$tool\"" "$composer_json" || continue
+		warn "${tool} is still required, and D8 replaces it with WPCS."
+		warn "  The two disagree — it enforces PSR-12, WPCS enforces tabs and"
+		warn "  'foo( \$x )' — so each rewrites the other's output. Remove the package"
+		warn "  and the scripts that call it, together:"
+		warn "    bin/harness composer remove --dev ${tool}"
+	done
+}
+
+# Installs WordPress core and the test library, and creates the test database.
+#
+# Split out of cmd_setup so it can be skipped: it is the step that needs a
+# suite to exist, and the step whose installer is a per-project file.
+_setup_wp_test_stack() {
 	step "WordPress integration test stack"
 	require_tool wp
 	_require_binary phpunit phpunit/phpunit
@@ -645,6 +752,34 @@ cmd_setup() {
 		&& test -f \"\$PWD/\$WP_TESTS_DIR/wp-tests-config.php\""; then
 		fail "the WordPress test stack is incomplete after setup.
   Look above for the first error the installer reported."
+	fi
+
+}
+
+cmd_setup() {
+	step "Development environment (${PROJECT_SLUG})"
+
+	[[ -d "$PROJECT_ROOT/vendor" ]] || { step "Composer dependencies"; run composer install; }
+	[[ -d "$PROJECT_ROOT/node_modules" ]] || { step "npm dependencies"; run npm install; }
+
+	# Before the test stack, not after: that step requires PHPUnit and fails
+	# outright without it, which is how the pilot theme's first WPCS run ended
+	# in "vendor/bin/phpcs is missing" instead of in a lint report.
+	_ensure_dev_toolchain
+
+	# Only when there is an integration suite to run.
+	#
+	# A project with no tests/ has nothing to point at a test database, and the
+	# installer is a project file that a theme does not carry: building one
+	# anyway costs a WordPress download and then fails on
+	# `bash: bin/install-wp-tests.sh: No such file or directory`, which reads as
+	# a broken setup rather than an absent suite. Verified on holdmywp-theme.
+	if [[ -n "$(_config_with_tests .config/phpunit.integration.xml.dist .config/phpunit.integration.xml || true)" ]]; then
+		_setup_wp_test_stack "${1:-}"
+	else
+		step "WordPress integration test stack"
+		info "no integration suite declared — nothing to point at a test database"
+		info "add tests/Integration and .config/phpunit.integration.xml.dist to enable it"
 	fi
 
 	step "Ready"
