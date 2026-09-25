@@ -146,6 +146,13 @@ class Project:
             "PROJECT_SLUG": self.slug,
             "PROJECT_NAME": self.name,
             "PROJECT_TEXT_DOMAIN": self.text_domain,
+            # The hook and function prefix: the text domain with hyphens turned
+            # into underscores and one trailing underscore, so `updatronix` is
+            # `updatronix_` and `updatronix-pro` is `updatronix_pro_`. A skill
+            # that tells an agent to prefix its hooks has to name the prefix,
+            # and hard-coding one project's into a shared skill is how the fleet
+            # ends up writing `updatronix_` hooks inside a licence plugin.
+            "PROJECT_PREFIX": self.text_domain.replace("-", "_") + "_",
             "PROJECT_MAIN_FILE": self.main_file,
             "PROJECT_PHP_MIN": self.php_min or "8.1",
             "PROJECT_WP_MIN": self.wp_min or "6.2",

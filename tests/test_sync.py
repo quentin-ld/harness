@@ -467,7 +467,7 @@ class SkillMirrorTest(SyncFixture):
 
     CANONICAL = (
         "---\n"
-        "name: architect\n"
+        "name: project-skill\n"
         "description: >-\n"
         "  Full dev cycle. Planning tier for clarify and plan; worker tier after\n"
         "  approval. Start every change here.\n"
@@ -490,16 +490,16 @@ class SkillMirrorTest(SyncFixture):
         ).read_text(encoding="utf-8")
 
     def test_writes_the_mirror(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
         self.assertTrue(
-            (self.project_root / ".reasonix/skills/architect/SKILL.md").is_file()
+            (self.project_root / ".reasonix/skills/project-skill/SKILL.md").is_file()
         )
 
     def test_folds_the_description_onto_one_line(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        text = self.mirrored("architect")
+        text = self.mirrored("project-skill")
         self.assertIn(
             "description: Full dev cycle. Planning tier for clarify and plan; "
             "worker tier after approval. Start every change here.\n",
@@ -508,30 +508,37 @@ class SkillMirrorTest(SyncFixture):
         self.assertNotIn(">-", text)
 
     def test_preserves_the_body_verbatim(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        self.assertIn("Body text that must survive verbatim.", self.mirrored("architect"))
+        self.assertIn("Body text that must survive verbatim.", self.mirrored("project-skill"))
 
     def test_result_starts_like_a_real_skill(self) -> None:
         # Shape check against the working skills in the owner's other project:
         # ---, name, description, ---, blank, then the body.
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        lines = self.mirrored("architect").splitlines()
+        lines = self.mirrored("project-skill").splitlines()
         self.assertEqual(lines[0], "---")
-        self.assertEqual(lines[1], "name: architect")
+        self.assertEqual(lines[1], "name: project-skill")
         self.assertTrue(lines[2].startswith("description: "))
         self.assertEqual(lines[3], "---")
         self.assertEqual(lines[4], "")
         self.assertEqual(lines[5], "# Architect")
 
     def test_folder_name_wins_over_a_disagreeing_frontmatter(self) -> None:
-        self.add_skill("architect", self.CANONICAL.replace("name: architect", "name: resume"))
+        self.add_skill("project-skill", self.CANONICAL.replace("name: project-skill", "name: not-the-folder"))
         result = sync_project(self.project)
         self.assertFalse(
-            (self.project_root / ".reasonix/skills/architect/SKILL.md").is_file()
+            (self.project_root / ".reasonix/skills/project-skill/SKILL.md").is_file()
         )
-        action = next(a for a in result.actions if a.klass == "mirror")
+        # By destination, not by "the first mirror action". Fleet skills are
+        # mirrored into the same project now, so the first one is `architect`
+        # and the assertion would be about a file this test never wrote.
+        action = next(
+            a
+            for a in result.actions
+            if a.dest.endswith("project-skill/SKILL.md")
+        )
         self.assertEqual(action.status, "error")
         self.assertIn("does not match folder", action.detail)
 
@@ -542,44 +549,44 @@ class SkillMirrorTest(SyncFixture):
         self.assertEqual(action.status, "error")
 
     def test_manifest_records_the_canonical_source(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
         manifest = json.loads((self.project_root / MANIFEST_REL).read_text("utf-8"))
-        entry = manifest["files"][".reasonix/skills/architect/SKILL.md"]
+        entry = manifest["files"][".reasonix/skills/project-skill/SKILL.md"]
         self.assertEqual(entry["class"], "mirror")
-        self.assertEqual(entry["from"], ".agents/skills/architect/SKILL.md")
+        self.assertEqual(entry["from"], ".agents/skills/project-skill/SKILL.md")
 
     def test_is_idempotent(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        first = self.mirrored("architect")
+        first = self.mirrored("project-skill")
         result = sync_project(self.project)
-        self.assertEqual(self.mirrored("architect"), first)
+        self.assertEqual(self.mirrored("project-skill"), first)
         self.assertEqual(result.changed, [])
 
     def test_a_hand_edited_mirror_is_regenerated(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        target = self.project_root / ".reasonix/skills/architect/SKILL.md"
+        target = self.project_root / ".reasonix/skills/project-skill/SKILL.md"
         target.write_text("sabotage\n", encoding="utf-8")
         sync_project(self.project)
-        self.assertIn("Body text that must survive verbatim.", self.mirrored("architect"))
+        self.assertIn("Body text that must survive verbatim.", self.mirrored("project-skill"))
 
     def test_editing_the_canonical_file_propagates(self) -> None:
-        self.add_skill("architect", self.CANONICAL)
+        self.add_skill("project-skill", self.CANONICAL)
         sync_project(self.project)
-        self.add_skill("architect", self.CANONICAL + "\nAppended line.\n")
+        self.add_skill("project-skill", self.CANONICAL + "\nAppended line.\n")
         sync_project(self.project)
-        self.assertIn("Appended line.", self.mirrored("architect"))
+        self.assertIn("Appended line.", self.mirrored("project-skill"))
 
     def test_a_skill_referencing_a_project_fact_gets_it_rendered(self) -> None:
         self.add_skill(
-            "architect",
-            "---\nname: architect\ndescription: Text domain is {{PROJECT_TEXT_DOMAIN}}.\n"
+            "project-skill",
+            "---\nname: project-skill\ndescription: Text domain is {{PROJECT_TEXT_DOMAIN}}.\n"
             "---\n\nBody.\n",
         )
         sync_project(self.project)
-        self.assertIn("description: Text domain is updatronix.", self.mirrored("architect"))
+        self.assertIn("description: Text domain is updatronix.", self.mirrored("project-skill"))
 
     def test_a_project_with_nothing_still_gets_the_fleet_skills(self) -> None:
         # The old behaviour was "no .agents/skills on disk, no .reasonix/".
@@ -613,11 +620,11 @@ class AuditSkillsTest(SyncFixture):
         self.project = Project.load(self.project_root)
 
     def test_clean_skills_produce_no_findings(self) -> None:
-        self.add_skill("architect", "Full dev cycle. Start every change here.")
+        self.add_skill("project-skill", "Full dev cycle. Start every change here.")
         self.assertEqual(audit_skills(self.project), [])
 
     def test_duplicate_descriptions_are_reported(self) -> None:
-        self.add_skill("architect", "Same sentence for both.")
+        self.add_skill("project-skill", "Same sentence for both.")
         self.add_skill("resume", "Same sentence for both.")
         findings = audit_skills(self.project)
         self.assertEqual(len(findings), 2)
