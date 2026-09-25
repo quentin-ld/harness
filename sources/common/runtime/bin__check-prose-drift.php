@@ -34,8 +34,21 @@
 
 declare( strict_types=1 );
 
-$base    = 'origin/HEAD';
-$quiet   = false;
+/*
+ * This is a command-line tool. It writes to stdout and stderr and never to a
+ * response body, so there is no HTML context for an escaping function to
+ * protect, and it runs outside a request, so the WordPress filesystem wrappers
+ * it would otherwise be asked to use have no lifecycle to join. WordPress
+ * Coding Standards has no way to know either of those from the source, so the
+ * sniffs are silenced here, at the top of the file they apply to, rather than
+ * line by line.
+ */
+// phpcs:disable WordPress.Security.EscapeOutput.OutputNotEscaped
+// phpcs:disable WordPress.WP.AlternativeFunctions
+// phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec
+
+$base      = 'origin/HEAD';
+$quiet     = false;
 $arguments = array_slice( $argv, 1 );
 foreach ( $arguments as $argument ) {
 	if ( 0 === strpos( $argument, '--base=' ) ) {
@@ -106,7 +119,7 @@ foreach ( explode( "\n", $diff ) as $line ) {
 
 		// Classify with the tokenizer. A fragment has no surrounding context, so
 		// wrap it in the smallest thing that tokenizes the same way.
-		$tokens = token_get_all( "<?php\n" . $content );
+		$tokens   = token_get_all( "<?php\n" . $content );
 		$is_prose = true;
 		foreach ( $tokens as $token ) {
 			if ( ! is_array( $token ) ) {

@@ -975,8 +975,38 @@ _setup_wp_test_stack() {
 
 }
 
+# Point git at `.githooks/`.
+#
+# The three hooks are shipped, staged and reviewed, and until this existed none
+# of them ran. `core.hooksPath` is per-clone configuration: it lives in
+# `.git/config`, which is not committed and not cloned, so a project could carry
+# a pre-commit hook for its whole life and never execute it once. Two projects
+# had it set by hand and five did not, which is exactly the failure mode -- it
+# looks wired, and the only way to tell was to commit and watch nothing happen.
+#
+# `setup` is where it belongs rather than `sync`: it is a per-clone action, and
+# `sync` is run by the generator against projects that may not be the ones
+# working in them. It is idempotent, and `doctor` reports the state.
+_wire_git_hooks() {
+	[[ -d "$PROJECT_ROOT/.githooks" ]] || return 0
+	[[ -d "$PROJECT_ROOT/.git" ]] || return 0
+
+	local current
+	current="$(cd "$PROJECT_ROOT" && git config --local --get core.hooksPath 2>/dev/null || true)"
+	if [[ "$current" == ".githooks" ]]; then
+		return 0
+	fi
+
+	# `--local` writes to this clone only. A global hooks path would apply the
+	# fleet's gates to every repository on the machine.
+	(cd "$PROJECT_ROOT" && git config --local core.hooksPath .githooks)
+	info "git hooks wired: core.hooksPath = .githooks"
+}
+
 cmd_setup() {
 	step "Development environment (${PROJECT_SLUG})"
+
+	_wire_git_hooks
 
 	[[ -d "$PROJECT_ROOT/vendor" ]] || { step "Composer dependencies"; run composer install; }
 	[[ -d "$PROJECT_ROOT/node_modules" ]] || { step "npm dependencies"; run npm install; }
@@ -2017,6 +2047,17 @@ cmd_doctor() {
 			"$(sed -n 's/.*"harness_version": *"\([^"]*\)".*/\1/p' "$PROJECT_ROOT/.harness/manifest.json" | head -1)"
 	else
 		printf '  no manifest — run `harness sync` from the generator checkout\n'
+	fi
+	# Reported because it is invisible otherwise: the hooks are committed, so the
+	# directory looks wired whether or not git is pointed at it.
+	if [[ -d "$PROJECT_ROOT/.githooks" ]]; then
+		local hooks_path
+		hooks_path="$(cd "$PROJECT_ROOT" && git config --local --get core.hooksPath 2>/dev/null || true)"
+		if [[ "$hooks_path" == ".githooks" ]]; then
+			printf '  git hooks wired (core.hooksPath = .githooks)\n'
+		else
+			printf '  git hooks NOT wired — run: bin/harness setup\n'
+		fi
 	fi
 }
 
