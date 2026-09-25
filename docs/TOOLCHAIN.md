@@ -94,17 +94,42 @@ The four themes were on PHPStan level 5 and the three plugins on 6. Nothing
 compared them. The floor is 8 and the level is one of the checks in
 `harness/inspect.py`, so it cannot drift again without `doctor` saying so.
 
-**Every project is now below the floor, and the raise is measured.** This is the
-work queue, not a problem: the owner's instruction is that the agent solves what
-the linters find.
+**Measured at 8 across the whole fleet.** Three are already there; four are the
+work queue. This is a queue, not a problem: the owner's instruction is that the
+agent solves what the linters find.
 
-| project | at 6 | at 8 |
+| project | at 8 | state |
 |---|---|---|
-| updatronix | 0 | **28** — 14 `property.notFound`, 8 `return.type`, 3 `argument.type`, 1 `cast.string`, 1 `method.notFound` |
-| updatronix-pro, zenpress | 0 | not yet measured |
-| basecoat, basecoat-gp | 0 | not yet measured |
-| holdmywp-theme | 34 | not yet measured |
-| peashup-theme | 26 | not yet measured |
+| zenpress | **0** | at the floor, `[OK] No errors` |
+| basecoat | **0** | at the floor |
+| basecoat-gp | **0** | at the floor |
+| updatronix-pro | 25 | queued |
+| updatronix | 28 | queued — 14 `property.notFound`, 8 `return.type`, 3 `argument.type`, 1 `cast.string`, 1 `method.notFound` |
+| peashup-theme | 32 | queued |
+| holdmywp-theme | 52 | queued — the expensive one, as predicted |
+
+137 findings, and three of seven projects are already clean at a level none of
+them was at a week ago. zenpress went from 1 to 0 by correcting two docblocks:
+`array<string>` where the code passes `ZenPress_Autoptimize::class` and hands it
+to `ReflectionClass`, which wants a `class-string`. Two words, and PHPStan had
+been unable to see through the class it was being given.
+
+The pattern in updatronix's 28 is worth naming before anyone starts on the other
+three, because it is likely to repeat. Three of the categories are not defects:
+
+- **14 `property.notFound`** on `object::$something`. These come from `(object)`
+  casts, where PHPStan honestly reports that a bare `object` has no properties.
+  The fix is to type the variable rather than to cast it, which is a real
+  improvement but not a bug being caught.
+- **8 `return.type`** are docblocks that disagree with the code —
+  `'updatronix'|'WordPress'` against `'updatronix'|'wordpress'`, `array<string,
+  string>` against `array<string, array<string>|string>`. The docblock is wrong,
+  and one of the two has been lying for a while.
+- **3 `argument.type`** and **1 `cast.string`** are genuine null-handling gaps:
+  `basename()` and `explode()` being handed a `string|null`.
+
+So of the 28, roughly a third are real, a third are the type system asking to be
+told something it cannot infer, and a third are documentation that drifted.
 
 An earlier attempt at this raise was made on a bad measurement — a grep that
 matched nothing, read as "0 findings" — and two configs were changed before
