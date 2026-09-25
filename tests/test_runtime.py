@@ -23,7 +23,10 @@ RUNTIME = SOURCES_DIR / "common/runtime/bin__harness"
 USAGE_RE = re.compile(r"^  bin/harness ([a-z0-9:|_-]+)", re.MULTILINE)
 CASE_RE = re.compile(r"^\t([A-Za-z0-9:| _-]+)\)\s", re.MULTILINE)
 DEFINITION_RE = re.compile(r"^([a-z_][a-z0-9_]*)\(\)\s*\{", re.MULTILINE)
-CALL_RE = re.compile(r"\b(cmd_[a-z_]+)\b")
+# Digits are allowed after the prefix, not just letters and underscores: the
+# first command whose name contained one -- `cmd_e2e` -- was reported as
+# "defined but never called" by a regex that could not see it.
+CALL_RE = re.compile(r"\b(cmd_[a-z0-9_]+)\b")
 
 # Case labels that are not user-facing commands.
 NON_COMMANDS = {"-h", "--help", "help", "", "*"}

@@ -14,6 +14,7 @@
 		"setup": "bash bin/harness setup",
 		"start": "{{PROJECT_START_CMD}}",
 		"test:all": "composer run verify:all && composer run lint:pcp && npm run lint && npm run lint:css && npm run test:js",
+		"test:e2e": "bash bin/harness e2e",
 		"test:js": "bash bin/harness test:js",
 		"zip": "bash bin/harness zip"
 	}
