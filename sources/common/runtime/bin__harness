@@ -443,7 +443,15 @@ cmd_test_js() {
 		return 0
 	fi
 
-	run npx wp-scripts test-unit-js --config "$PROJECT_ROOT/tests/js/jest.config.js"
+	# `test-unit-jest`, not `test-unit-js`. `@wordpress/scripts` v31+ replaced
+	# Jest with Vitest and `test-unit-js` now refuses to run without it, telling
+	# you to switch to this command; v30 has this command too, running the Jest
+	# it still bundles. One command, both generations of the tooling.
+	#
+	# The older projects need nothing. A project on v31+ needs `jest@^30` of its
+	# own, which is the documented "keep an existing Jest suite" path; the
+	# message says so when it is missing.
+	run npx wp-scripts test-unit-jest --config "$PROJECT_ROOT/tests/js/jest.config.js"
 }
 
 cmd_antipatterns() {
