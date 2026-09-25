@@ -1592,12 +1592,17 @@ cmd_zip() {
 
 	# `wp-scripts plugin-zip` does NOT read .distignore. Learned the hard way:
 	# it shipped build/infection.log, build/infection.json and
-	# build/coverage/unit.xml inside a release archive. Where the project
-	# declares its own packaging script, that script is the one that knows the
-	# exclusions, so it wins.
-	if run_sh "test -f package.json && grep -qE '\"zip\"[[:space:]]*:' package.json"; then
-		run npm run zip
-		info "wrote the archive via the project's own zip script (honours .distignore)"
+	# build/coverage/unit.xml inside a release archive. The harness's own
+	# `.config/zip.js` does read it, so it wins wherever it is present.
+	#
+	# Invoked directly, never as `npm run zip`. `zip` in package.json is this
+	# command, so calling the script calls this function again — an unbounded
+	# recursion through two process launches per level, which presents as a
+	# hang with almost no CPU rather than as a stack trace. A wrapper must call
+	# the tool, not the name of the wrapper.
+	if run_sh "test -f .config/zip.js && test -d node_modules/archiver"; then
+		run node .config/zip.js
+		info "wrote ${PROJECT_SLUG}.zip via .config/zip.js (honours .distignore)"
 		return 0
 	fi
 
@@ -1610,11 +1615,12 @@ cmd_zip() {
 	fi
 
 	fail "no packaging path available for ${PROJECT_SLUG}.
-  The project has a .distignore, and neither tool that honours it is usable:
+  Neither tool that honours .distignore is usable:
     - wp dist-archive needs wp-cli/dist-archive-command, which needs WP-CLI 3.0
       (this environment has 2.12.0), so it cannot be installed here
-    - the project's own zip script is not declared in package.json
-  Add a 'zip' script to package.json, or run: bin/harness npm install"
+    - .config/zip.js or its archiver dependency is missing
+  Restore them with: bin/harness npm install
+  and, if .config/zip.js itself is gone: harness sync --force"
 }
 
 cmd_pcp() {
