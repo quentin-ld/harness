@@ -12,6 +12,7 @@ import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 HEADER_BYTES = 8192
 
@@ -91,6 +92,17 @@ class Project:
     # root and this fleet keeps it under `.config/`.
     phpunit_dir: str = ""
 
+    # Front-end sources, for the lint, format and build scripts the harness
+    # owns. Derived rather than declared, so a project that adds a bundle is
+    # covered without editing the generator -- which is the whole point of
+    # taking these scripts away from the project.
+    asset_dirs: tuple[str, ...] = ()
+
+    # One entry per `wp-scripts build` invocation. A tuple of a NamedTuple
+    # rather than a dict so the dataclass stays hashable and comparable, which
+    # the sync layer relies on.
+    build_targets: tuple[BuildTarget, ...] = ()
+
     @property
     def rel_web_root(self) -> str:
         """Path of the project relative to the WordPress install, or ``""``."""
@@ -149,6 +161,8 @@ class Project:
             source_dirs=detect_source_dirs(root),
             phpunit_dir=detect_phpunit_dir(root),
             shape=detect_shape(root, kind),
+            asset_dirs=detect_asset_dirs(root),
+            build_targets=detect_build_targets(root),
         )
 
     def facts(self, harness_version: str) -> dict[str, str]:
@@ -180,6 +194,28 @@ class Project:
             "PROJECT_SOURCE_DIRS_JSON": ", ".join(
                 f'"{name}"' for name in self.source_dirs
             ),
+            # Front-end tooling. These exist so the lint, style, format and
+            # build scripts can be generated into `package.json` instead of
+            # hand-written per project: a hand-written one is free to point at a
+            # private ESLint config, and five of them did.
+            "PROJECT_ASSET_DIRS": " ".join(self.asset_dirs),
+            # JavaScript only. Prettier and Stylelint hold opposite opinions on
+            # SCSS: `@wordpress/prettier-config` removes the blank line before a
+            # nested rule and `@wordpress/stylelint-config` requires it, so
+            # running both over a stylesheet makes each undo the other and
+            # `npm run format` reintroduced 32 errors that `lint:css:fix` had
+            # just cleared. Verified by running them in both orders.
+            #
+            # Prettier owns the scripts and Stylelint owns the stylesheets,
+            # which is the split the two tools were built for.
+            "PROJECT_ASSET_GLOBS": _glob_list(
+                self.asset_dirs, "**/*.{js,jsx,ts,tsx}"
+            ),
+            "PROJECT_STYLE_GLOBS": _glob_list(
+                self.asset_dirs, "**/*.{scss,css}"
+            ),
+            "PROJECT_BUILD_CMD": build_command(self.build_targets),
+            "PROJECT_START_CMD": start_command(self.build_targets),
         }
 
 
@@ -287,6 +323,229 @@ def detect_source_dirs(root: Path) -> tuple[str, ...]:
         if next(child.rglob("*.php"), None) is not None:
             found.append(child.name)
     return tuple(found)
+
+
+# Front-end source directories, and why each one is a candidate.
+#
+# `wp-scripts` ships one convention -- `src/index.js` into `build/` -- and every
+# project in this fleet puts both somewhere else, so the entry and the output
+# directory have to be stated. Stating them once, here, is what lets the lint,
+# format and build scripts in `sources/common/merge/package.scripts.json` be
+# generated rather than hand-written per project.
+#
+# Derived from directories that are already there, the way `detect_source_dirs`
+# works, so a project that adds a second bundle next year is picked up without a
+# harness change.
+ASSET_EXTENSIONS = (".js", ".jsx", ".ts", ".tsx", ".scss", ".css")
+
+# Never a front-end source root. `tests` holds test code and its own Jest
+# config, and `build` holds the compiler's output.
+ASSET_SKIP_DIRS = frozenset(
+    {
+        "tests",
+        "test",
+        "node_modules",
+        "vendor",
+        "build",
+        "dist",
+        "languages",
+        "graft",
+        "release",
+    }
+)
+
+
+def _asset_candidates(root: Path) -> list[Path]:
+    """Directories that could hold front-end sources, in a stable order.
+
+    `assets/src` first because it is the fleet's convention, then the
+    alternatives seen in the wild, then block source trees one level down.
+    """
+    candidates: list[Path] = []
+    for name in ("assets/src", "assets/js", "src"):
+        candidates.append(root / name)
+    for pattern in ("inc/*/src", "blocks/*/src", "src/*"):
+        candidates.extend(sorted(p for p in root.glob(pattern) if p.is_dir()))
+    return candidates
+
+
+def _holds_assets(directory: Path) -> bool:
+    """True when the directory holds front-end sources directly."""
+    try:
+        return any(
+            child.is_file() and child.suffix in ASSET_EXTENSIONS
+            for child in directory.iterdir()
+        )
+    except OSError:
+        return False
+
+
+def detect_asset_dirs(root: Path) -> tuple[str, ...]:
+    """Front-end source directories, relative to the project root.
+
+    These are the paths handed to `wp-scripts lint-js` and `wp-scripts format`.
+    A directory with no source of its own is skipped rather than listed: an
+    empty path makes ESLint fail with a pattern error, which reads as a broken
+    project rather than an empty one.
+    """
+    found: list[str] = []
+    seen: set[str] = set()
+    for candidate in _asset_candidates(root):
+        if not candidate.is_dir() or candidate.is_symlink():
+            continue
+        relative = candidate.relative_to(root).as_posix()
+        if any(part in ASSET_SKIP_DIRS for part in relative.split("/")):
+            continue
+        if relative in seen or not _holds_assets(candidate):
+            continue
+        seen.add(relative)
+        found.append(relative)
+    return tuple(found)
+
+
+class BuildTarget(NamedTuple):
+    """One `wp-scripts build` invocation.
+
+    `entries` are the bundle entry points and are positional arguments. They
+    share one invocation, and therefore one webpack run, when they share an
+    output directory -- which is how a multi-entry plugin is built without
+    keeping a webpack config of its own.
+    """
+
+    entries: tuple[str, ...]
+    output_dir: str
+    copy_php: bool = False
+
+
+def _imported_modules(directory: Path) -> set[str]:
+    """Basenames of modules that something else in `directory` imports.
+
+    An extra webpack entry is a module nothing imports: `index.js` is loaded by
+    a PHP enqueue, so nothing in the tree points at it. Everything else under
+    `assets/src/js/` -- `constants.js`, a `hooks/` module -- is reachable from
+    an entry, and building it as its own bundle would produce a file no page
+    ever loads.
+
+    Reading the import specifiers rather than guessing from the filename is what
+    keeps this honest: `safe-mode-augment.js` is an entry, `constants.js` sits
+    beside it and is not, and nothing about the two names says so.
+    """
+    specifier = re.compile(
+        r"""(?:from|require\s*\(|import\s*\()\s*['"]([^'"]+)['"]"""
+    )
+    names: set[str] = set()
+    try:
+        sources = sorted(directory.rglob("*.js")) + sorted(directory.rglob("*.jsx"))
+    except OSError:
+        return names
+    for source in sources:
+        if source.name.endswith(".min.js"):
+            continue
+        try:
+            text = source.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for match in specifier.finditer(text):
+            target = match.group(1).rstrip("/")
+            names.add(Path(target).name)
+    return names
+
+
+def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
+    """The builds the project needs, in the order they should run.
+
+    Two shapes are derived, and both are conventions rather than guesses:
+
+      `assets/src/index.js`   the fleet's own bundle, into `assets/build`
+      `inc/*/src/index.js`    a block source tree, into `inc/*/build`
+
+    A block build copies PHP: `block.json` and `render.php` live beside the
+    sources and `wp-scripts build` moves neither unless asked with
+    `--webpack-copy-php`, which is what makes the built block loadable.
+
+    Extra entries are the top-level modules under `assets/src/js/`, which is
+    what used to justify a hand-written `webpack.config.js`. They are built as
+    additional positional arguments, so the config is not needed.
+    """
+    targets: list[BuildTarget] = []
+
+    primary = root / "assets/src/index.js"
+    if primary.is_file():
+        entries = ["assets/src/index.js"]
+        extras = root / "assets/src/js"
+        if extras.is_dir():
+            imported = _imported_modules(root / "assets/src")
+            entries.extend(
+                f"assets/src/js/{module.name}"
+                for module in sorted(extras.glob("*.js"))
+                if module.is_file() and module.stem not in imported
+            )
+        targets.append(
+            BuildTarget(entries=tuple(entries), output_dir="assets/build")
+        )
+
+    for source in sorted(root.glob("inc/*/src/index.js")):
+        if not source.is_file():
+            continue
+        relative = source.relative_to(root)
+        output = relative.parent.parent / "build"
+        targets.append(
+            BuildTarget(
+                entries=(relative.as_posix(),),
+                output_dir=output.as_posix(),
+                copy_php=True,
+            )
+        )
+
+    return tuple(targets)
+
+
+def build_command(targets: tuple[BuildTarget, ...]) -> str:
+    """The `npm run build` body for these targets.
+
+    One `wp-scripts build` per target, joined with `&&` so a failing bundle stops
+    the run. This is what replaces the hand-written `webpack.config.js`: more
+    than one entry point is expressed as more than one positional argument, and
+    more than one output directory as more than one invocation, neither of which
+    needs a config file.
+    """
+    if not targets:
+        return "wp-scripts build"
+    commands: list[str] = []
+    for target in targets:
+        parts = ["wp-scripts", "build", *target.entries]
+        if target.copy_php:
+            parts.append("--webpack-copy-php")
+        parts.append(f"--output-path={target.output_dir}")
+        commands.append(" ".join(parts))
+    return " && ".join(commands)
+
+
+def start_command(targets: tuple[BuildTarget, ...]) -> str:
+    """The `npm start` body, which watches the first target only.
+
+    Watching every target at once interleaves two webpack reporters into one
+    terminal and makes a single rebuild unreadable, so start watches the bundle a
+    developer is actually working on.
+    """
+    if not targets:
+        return "wp-scripts start"
+    target = targets[0]
+    parts = ["wp-scripts", "start", *target.entries]
+    if target.copy_php:
+        parts.append("--webpack-copy-php")
+    parts.append(f"--output-path={target.output_dir}")
+    return " ".join(parts)
+
+
+def _glob_list(dirs: tuple[str, ...], pattern: str) -> str:
+    """Shell-quoted globs, one per directory.
+
+    Quoted because `{js,scss}` is brace expansion to bash and a literal pattern
+    to the tool only while the quotes hold. Unquoted, a shell with `nullglob`
+    expands it and the tool is handed an empty argument list.
+    """
+    return " ".join(f"'{directory}/{pattern}'" for directory in dirs)
 
 
 def _identify(root: Path) -> tuple[str, str, str, str]:

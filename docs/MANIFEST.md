@@ -61,13 +61,11 @@ classes themselves.
 | owned | `bin/harness` | all | |
 | owned | `bin/install-wp-tests.sh` | all | |
 | owned | `bin/check-test-antipatterns.php` | all | |
-| owned | `.config/zip.js` | all | |
 | owned | `.config/phpcs.xml` | all | |
 | owned | `.githooks/pre-commit`, `pre-push`, `pre-release` | all | |
 | owned | `.agents/docs/audit-checklists.md` | all | |
 | owned | `.agents/skills/<name>/SKILL.md` | all | one per folder in `sources/skills/` |
 | owned | `infection.json5` | all | project has a PHPUnit dir |
-| owned | `.config/webpack.config.js` | plugin | `assets/src/js/safe-mode-augment.js` exists |
 | owned | `tests/bootstrap.php` | theme | |
 | owned | `.config/phpunit.integration.xml.dist` | theme | |
 | block | `AGENTS.md` | all | |
@@ -81,6 +79,20 @@ classes themselves.
 `seed` then `block` on one destination is the only pair allowed to share a file,
 and the order is the contract: the skeleton leaves empty markers and the block
 fills them.
+
+### What the harness no longer generates, and why
+
+Two sources were removed. Neither was replaced by anything that has to be kept
+in agreement with something else.
+
+| removed | replaced by | why it went |
+|---|---|---|
+| `.config/zip.js` | `wp dist-archive` | It was a second exclusion mechanism beside `.distignore`, kept in agreement by hand. `dist-archive` reads `.distignore` itself. It was believed uninstallable — true of v3, which needs WP-CLI ^3.0, and false of v2.0.1, which runs on the 2.12.0 DDEV ships. The constraint was checked against the wrong version and never revisited. |
+| `.config/webpack.config.js` | entries in `npm run build` | `wp-scripts build` takes several positional entries, so more than one bundle never needed a config. The entry list is derived in `project.detect_build_targets`. |
+
+The `package.json` merge gained the front-end scripts for the same reason: a
+generated `lint`, `lint:css`, `format` and `build` cannot point at a private
+ruleset, and a hand-written one could — and in two projects did.
 
 ---
 

@@ -432,14 +432,14 @@ class LineAppendTest(SyncFixture):
         self.assertTrue((self.project_root / ".distignore").is_file())
         self.assertIn(".harness/", self.read())
 
-    def test_the_zip_script_no_longer_waits_for_distignore(self) -> None:
-        # The two were gated on each other's subject: `.config/zip.js` was
-        # written only when `.distignore` existed, and `.distignore` only when
-        # it already did. Both are unconditional now.
-        source = next(
-            s for s in for_project(self.project) if s.dest == ".config/zip.js"
+    def test_packaging_ships_no_script_of_its_own(self) -> None:
+        # `.config/zip.js` stood here: a second exclusion mechanism beside
+        # `.distignore`, kept in agreement by hand. `wp dist-archive` reads
+        # `.distignore` itself, so there is one mechanism and nothing to keep
+        # in agreement.
+        self.assertFalse(
+            any(s.dest == ".config/zip.js" for s in for_project(self.project))
         )
-        self.assertIsNone(source.condition)
 
     def test_appending_keeps_what_the_project_added(self) -> None:
         # Append-only is the contract, and creating must not become an

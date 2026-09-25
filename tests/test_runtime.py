@@ -535,45 +535,63 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertNotIn("grep -qix pcov'", self.text)
 
 
-class PackagingTemplateTest(unittest.TestCase):
-    """The packaging script must not grow a second exclusion list.
+class PackagingTest(unittest.TestCase):
+    """Packaging uses `wp dist-archive`, and checks what it produced.
 
-    It had one — a hardcoded array duplicating `.distignore` by hand — and the
-    two had already diverged: `.githooks/`, `.harness/manifest.json` and
-    `infection.json5` were shipping inside release archives.
+    It used a hand-written packager because `wp dist-archive` was believed
+    uninstallable. That is true of v3, which requires WP-CLI ^3.0, and false of
+    v2.0.1, which installs and runs on the 2.12.0 this environment ships — the
+    constraint was checked against the wrong version and the conclusion was
+    never revisited.
+
+    The packager read `.distignore` so that the two would agree, which is a
+    second mechanism that has to be kept in agreement, and it had no way to
+    check the archive it had just written. The command does not check either,
+    which is why the harness does.
     """
 
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = (
-            SOURCES_DIR / "common/runtime/config__zip.js"
+            SOURCES_DIR / "common/runtime/bin__harness"
         ).read_text(encoding="utf-8")
         # The project's Prettier preset spaces inside parentheses, so a source
         # form written as `f( x )` breaks any assertion quoting `f(x)`. The
         # assertions that quote code compare against this instead.
         cls.flat = re.sub(r"\s+", "", cls.text)
 
-    def test_reads_distignore(self) -> None:
-        self.assertIn(".distignore", self.text)
-        self.assertIn("loadPatterns", self.text)
+    def test_uses_the_official_command(self) -> None:
+        self.assertIn("wp dist-archive", self.text)
 
-    def test_carries_no_hardcoded_ignore_list(self) -> None:
-        self.assertNotIn("const ignore = [", self.text)
-        self.assertNotIn("'.agents/**'", self.text)
+    def test_installs_it_on_demand_rather_than_documenting_it(self) -> None:
+        # The package lands in the container user's home, which `ddev restart`
+        # does not preserve. A documented prerequisite is one that gets skipped
+        # once and then fails confusingly.
+        self.assertIn("wp package install", self.text)
+        self.assertIn("DIST_ARCHIVE_PACKAGE", self.text)
 
-    def test_refuses_to_package_without_the_list(self) -> None:
-        # Packaging a development checkout because a file went missing is worse
-        # than failing.
-        self.assertIn("Refusing to package", self.text)
+    def test_the_hand_written_packager_is_gone(self) -> None:
+        self.assertFalse((SOURCES_DIR / "common/runtime/config__zip.js").exists())
 
-    def test_refuses_a_pattern_it_cannot_honour(self) -> None:
-        # Silent under-exclusion ships files; a loud failure does not.
-        self.assertIn("Unsupported .distignore pattern", self.text)
+    def test_the_runtime_writes_no_packager_of_its_own(self) -> None:
+        self.assertNotIn(".config/zip.js", self.text)
 
-    def test_anchors_a_separator_in_the_middle(self) -> None:
-        # gitignore semantics: a separator anywhere anchors the pattern. Missing
-        # this shipped 37 `assets/src/**` files (verified against the archive).
-        self.assertIn("pattern.includes('/')", self.flat)
+    def test_verifies_the_archive_after_building_it(self) -> None:
+        # The command reports success over a leaking archive: a `.distignore`
+        # line with a leading slash compiles to `*//build/*` and matches
+        # nothing, and three Infection artefacts shipped that way.
+        body = self.text.split("cmd_zip()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("_verify_archive", body)
+
+    def test_verification_is_anchored_to_the_archive_root(self) -> None:
+        # The archive root is the project directory name. Without anchoring,
+        # `<slug>/build/` and `<slug>/assets/build/` cannot be told apart --
+        # the same defect that made the ignore list unreliable, so repeating it
+        # in the check would prove nothing.
+        self.assertIn('prefix="${PROJECT_SLUG}/"', self.text)
+
+    def test_refuses_an_empty_archive(self) -> None:
+        self.assertIn("is empty or unreadable", self.text)
 
 
 if __name__ == "__main__":

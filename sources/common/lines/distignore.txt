@@ -15,6 +15,32 @@
 # a `.distignore` with the rest, and the source was gated on the file existing
 # at all. The themes had none and could never be given one, so the first theme
 # that ran `bin/harness zip` produced a 153 MB archive of node_modules.
+#
+# ---------------------------------------------------------------------------
+# Two rules, both learned by shipping a broken archive.
+#
+# 1. NO LEADING SLASH.
+#
+#   `wp dist-archive` turns every line into the shell argument
+#   `--exclude '*/<line>'` for zip. A leading slash survives into the pattern,
+#   so `/build` becomes `*//build/*`, which matches nothing at all. The three
+#   lines that had one were dead and the files they named shipped inside a
+#   release, with the command reporting success.
+#
+# 2. NO BARE `build`.
+#
+#   In a zip pattern `*` crosses `/`, so an unanchored `build` compiles to
+#   `*/build/*` and matches `assets/build/index.js` just as happily as
+#   `build/infection.json`. Adding it to stop the Infection reports from
+#   shipping silently stopped the compiled CSS and JS from shipping too. It was
+#   caught only because `bin/harness zip` inspects the archive it just built.
+#
+#   The reports were moved to `.cache/` instead, and `bin/harness zip` verifies
+#   the result either way.
+#
+# Everything below is therefore unanchored on purpose, and every name in it is
+# one that is never shipped at any depth, so matching it everywhere is correct.
+# ---------------------------------------------------------------------------
 
 # --- tooling and version control ---
 .agents/
@@ -49,14 +75,14 @@ assets/src/
 assets/src
 bin/
 bin
-/build/
-/build
 docs/
 docs
 graft/
 graft
 node_modules/
 node_modules
+src/
+src
 tests/
 tests
 vendor/

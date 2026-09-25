@@ -110,20 +110,11 @@ SOURCES: tuple[SourceFile, ...] = (
         mode=0o644,
         note="tokenizer scan for assertions that cannot fail",
     ),
-    # Packaging reads .distignore rather than duplicating it. The two WordPress
-    # paths were tried first and neither is usable here; see the file's header.
-    #
-    # Neither this nor `.distignore` is conditional any more. Both were gated on
-    # `.distignore` already existing, which made them unreachable for every
-    # project that had never had one — that is, every theme. `_apply_lines`
-    # creates the file now, so the gate is gone.
-    SourceFile(
-        klass=OWNED,
-        src="common/runtime/config__zip.js",
-        dest=".config/zip.js",
-        scope=_scopes(ALL),
-        note="one exclusion list, the one the WordPress tooling also reads",
-    ),
+    # `.config/zip.js` stood here: a hand-written packager that existed only
+    # because `wp dist-archive` was believed uninstallable. It was not — v3
+    # needs WP-CLI 3.0 and v2.0.1 does not — so packaging went back to the
+    # official command and the second exclusion mechanism went with it. See
+    # `cmd_zip` in the runtime, which installs the command on demand.
     # --- the WordPress test stack, for themes --------------------------------
     #
     # Themes only, and deliberately. A plugin's bootstrap requires its main file
@@ -267,24 +258,11 @@ SOURCES: tuple[SourceFile, ...] = (
         condition=lambda project: bool(project.phpunit_dir),
         note="owns the paths; the thresholds live in bin/harness mutation",
     ),
-    # A custom webpack config is needed only where one bundle is not enough.
-    # `wp-scripts build` takes a single entry, so a plugin with a second script
-    # that must be its own file declares it here.
-    #
-    # The condition is the shape, not the presence of one named file. It used to
-    # be `assets/src/js/safe-mode-augment.js` existing, which was true of
-    # updatronix-pro and of no other plugin -- by accident rather than by rule,
-    # and it would have stopped being true the day a second plugin added a
-    # second entry. `plugin-multi-entry` is derived from the same fact and
-    # applies to any plugin that has it.
-    SourceFile(
-        klass=OWNED,
-        src="plugin/config__webpack.config.js",
-        dest=".config/webpack.config.js",
-        scope=_scopes("plugin"),
-        condition=lambda project: project.shape == "plugin-multi-entry",
-        note="extra webpack entries; only where a plugin has more than one bundle",
-    ),
+    # `.config/webpack.config.js` stood here, for the plugin that has more than
+    # one bundle. It is gone: `wp-scripts build` takes more than one entry as
+    # more than one positional argument, so the config was never needed for
+    # that. The bundle list is derived in `project.detect_build_targets` and
+    # rendered into `npm run build`, which is why the file can go.
     # --- PHP standards: one ruleset for every project (DESIGN section 6) -----
     # WordPress Coding Standards are not optional, and a project that never had
     # a phpcs.xml had no gate at all. Generated so the standard cannot drift

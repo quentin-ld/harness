@@ -78,6 +78,7 @@ def inspect(project: Project) -> list[Finding]:
         _lock_newer_than_manifest,
         _tests_directory_without_a_config,
         _phpstan_level_at_or_above_the_floor,
+        _legacy_toolchain_beside_the_wordpress_one,
     ):
         found.extend(check(project))
     return found
@@ -334,3 +335,60 @@ def _phpstan_level_at_or_above_the_floor(project: Project) -> list[Finding]:
             )
         ]
     return []
+
+
+# --- 8 · a second toolchain beside the WordPress one -------------------------
+#
+# The fleet has one front-end toolchain: `@wordpress/scripts` for lint, format
+# and build, and WordPress Coding Standards for PHP. Six projects predate that
+# and carry their own — an esbuild graph, a gulp file, a private ESLint or
+# Stylelint config, PHP-CS-Fixer in a theme — and they are exactly the six the
+# rollout defers, so nothing has flagged them yet.
+#
+# This reports rather than fails, like every check here. The point is that
+# adopting one of them should surface the work it still needs instead of
+# silently syncing a harness on top of a toolchain that ignores it.
+#
+# What the harness replaced, and why each one is worth naming:
+#
+#   php-cs-fixer        a second PHP formatter beside WPCS. Two formatters
+#                       disagree, and the one that runs second wins.
+#   esbuild/gulp        a build graph the harness's `npm run build` does not
+#                       drive, so the two produce different bundles.
+#   eslint/stylelint    a private ruleset. One project's was looser than the
+#                       WordPress preset and hid 650 problems behind 649.
+#   prettier            same, and it also edited files during a gate.
+#   webpack.config.js   unnecessary: `wp-scripts build` takes several entries.
+_LEGACY_TOOLCHAIN = (
+    (".config/php-cs-fixer.php", "php-cs-fixer", "PHPCS via WPCS"),
+    (".php-cs-fixer.php", "php-cs-fixer", "PHPCS via WPCS"),
+    (".php-cs-fixer.dist.php", "php-cs-fixer", "PHPCS via WPCS"),
+    ("gulpfile.js", "gulp", "@wordpress/scripts"),
+    (".config/esbuild.config.js", "esbuild", "@wordpress/scripts"),
+    (".config/esbuild-js.js", "esbuild", "@wordpress/scripts"),
+    (".config/esbuild-css.js", "esbuild", "@wordpress/scripts"),
+    (".config/eslint.config.mjs", "a private ESLint config", "the WordPress preset"),
+    (".config/.eslintrc.js", "a private ESLint config", "the WordPress preset"),
+    (".eslintrc.js", "a private ESLint config", "the WordPress preset"),
+    (".eslintrc", "a private ESLint config", "the WordPress preset"),
+    (".config/stylelintrc.json", "a private Stylelint config", "the WordPress preset"),
+    (".config/.prettierrc.js", "a private Prettier config", "the WordPress preset"),
+    (".prettierrc.js", "a private Prettier config", "the WordPress preset"),
+    (".config/webpack.config.js", "a webpack config", "`wp-scripts build` entries"),
+)
+
+
+def _legacy_toolchain_beside_the_wordpress_one(project: Project) -> list[Finding]:
+    found: list[Finding] = []
+    for relative, custom, replacement in _LEGACY_TOOLCHAIN:
+        if not (project.root / relative).is_file():
+            continue
+        found.append(
+            Finding(
+                "legacy-toolchain",
+                f"{custom} beside the fleet's toolchain; use {replacement} instead "
+                "(docs/TOOLCHAIN.md)",
+                relative,
+            )
+        )
+    return found

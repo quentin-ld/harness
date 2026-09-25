@@ -158,18 +158,87 @@ happened while writing step 3. Nothing is changed on an unmeasured project now.
 ## What the checks do with this
 
 `harness/inspect.py` compares declarations against reality and `doctor` reports.
-Three of its six checks are floor-related or become so:
+Four of its eight checks are floor-related or become so:
 
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
-  which stop `@wordpress/scripts` and `.config/zip.js` working.
+  which stop `@wordpress/scripts` working.
 - **`stale-lock`** — a lock older than the manifest it locks, while that manifest
   is settled.
+- **`legacy-toolchain`** — a private ESLint, Stylelint or Prettier config, a
+  gulp or esbuild file, PHP-CS-Fixer, or a `webpack.config.js`, sitting beside
+  the WordPress tooling. Added when the front-end scripts moved under the merge
+  (section 8). It matters most for the six deferred projects: they are deferred
+  *because* they carry this, and adoption should say so rather than sync a
+  harness on top of a toolchain that ignores it.
 
 The rest check declarations that have nothing to do with the toolchain but the
 same failure mode: a PHPUnit suite naming a directory with no test in it, a
 `composer.json` named after a different project, a theme loading its parent's
 text domain, tests on disk with no config pointing at them.
+
+---
+
+## 8. Front-end tooling: one tool per language
+
+`@wordpress/scripts` owns lint, format and build for every project, and the
+scripts that drive it are **generated** into `package.json` by the merge. A
+generated script cannot point at a private config, and a hand-written one could:
+zenpress's `lint` ran `eslint --config .config/.eslintrc.js`, its `format` ran
+`prettier --config .config/.prettierrc.js`, and its ruleset reported **649**
+problems where the WordPress preset reports **650**. The looser config was the
+one enforcing the standard, which is the whole failure mode this section exists
+to close.
+
+Three rules, each one learned the hard way.
+
+**No `--config`.** The paths differ per project and are derived, not configured:
+`project.detect_asset_dirs` walks for front-end sources and
+`project.detect_build_targets` derives the entries. Adding a bundle is a change
+to the tree, not to the generator.
+
+**`--max-warnings=0` on both linters.** A warning is a failure. A linter that
+reports and exits 0 is a linter nobody reads.
+
+**One tool per language.** Prettier owns the scripts; Stylelint owns the
+stylesheets. They cannot both own SCSS — `@wordpress/prettier-config` removes
+the blank line before a nested rule and `@wordpress/stylelint-config` requires
+it, so running both makes each undo the other. Measured on zenpress: `format`
+reintroduced all 32 errors `lint:css:fix` had just cleared, in both orders.
+
+### `wp-scripts` has no format check, and does not need one
+
+`@wordpress/scripts/scripts/format.js` passes `--write` to Prettier
+unconditionally and accepts no `--check`. So `npm run format` is a **fixer**, and
+it is deliberately **not** in the pre-push gate — a gate must not edit the tree
+it is judging.
+
+It does not need to be. `@wordpress/eslint-plugin` runs `prettier/prettier` as
+an **error**, so `npm run lint` already fails on unformatted code. That is not
+inference: 649 of the 650 problems the native config found in zenpress were that
+one rule.
+
+### Packaging
+
+`bin/harness zip` runs `wp dist-archive`, the official command, which reads
+`.distignore`. It installs the command on demand — `wp-cli/dist-archive-command`
+v3 needs WP-CLI ^3.0 and v2.0.1 does not, so the pin is `v2.0.1` and
+`HARNESS_DIST_ARCHIVE` overrides it — because the package lands in the container
+user's home, which `ddev restart` does not preserve.
+
+Two `.distignore` rules, both learned by shipping a broken archive:
+
+- **No leading slash.** `dist-archive` compiles each line to
+  `zip --exclude '*/<line>'`. `/build` becomes `*//build/*` and matches nothing;
+  three Infection artefacts shipped that way with the command reporting success.
+- **No bare `build`.** In a zip pattern `*` crosses `/`, so an unanchored
+  `build` matches `assets/build/index.js` as readily as `build/infection.json`.
+  Adding it to stop the reports shipping also stopped the compiled CSS and JS.
+  The reports moved to `.cache/` instead.
+
+`cmd_zip` therefore **verifies the archive it just built**, anchored to the
+archive root, and fails on a leak. It is the only reason the second rule was
+caught — nothing about the command's exit status said so.
 
 ---
 

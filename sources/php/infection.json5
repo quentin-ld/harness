@@ -23,12 +23,24 @@
 		"excludes": ["vendor", "node_modules", "tests", "assets/build"]
 	},
 
-	// Reports land in build/, which is already ignored by git in every project
-	// that has one.
+	// Reports land in .cache/, which is gitignored everywhere and, more
+	// importantly, is never a name a project also ships.
+	//
+	// They used to land in build/, and that name is the reason packaging had
+	// to carry a hand-written packager: `.distignore` wants to exclude the
+	// tooling's build/ without excluding the bundle's `assets/build/`, and
+	// `wp dist-archive` cannot express that. It turns every entry into
+	// `zip --exclude '*/<entry>'`, and in a zip pattern `*` crosses `/`, so
+	// `build` matched `assets/build/*` as well and the compiled CSS and JS
+	// stopped shipping. Prefixing the project name did not help either: it
+	// makes the pattern `*/<slug>/build/*`, which matched nothing at all.
+	//
+	// Both directions were tested. The name collision is the defect; moving
+	// the reports is the fix.
 	"logs": {
-		"text": "build/infection.log",
-		"summary": "build/infection-summary.log",
-		"json": "build/infection.json"
+		"text": ".cache/infection/infection.log",
+		"summary": ".cache/infection/infection-summary.log",
+		"json": ".cache/infection/infection.json"
 	},
 
 	"mutators": {

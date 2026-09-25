@@ -21,6 +21,7 @@ PROJECT_TEXT_DOMAIN="{{PROJECT_TEXT_DOMAIN}}"
 PROJECT_MAIN_FILE="{{PROJECT_MAIN_FILE}}"
 PROJECT_PHP_MIN="{{PROJECT_PHP_MIN}}"
 PROJECT_SOURCE_DIRS="{{PROJECT_SOURCE_DIRS}}"
+PROJECT_ASSET_DIRS="{{PROJECT_ASSET_DIRS}}"
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT_REL=""
@@ -458,18 +459,52 @@ cmd_prose() {
 	run php bin/check-prose-drift.php "$@"
 }
 
+# The three front-end gates, which run `wp-scripts` through the scripts the
+# harness generates into `package.json`.
+#
+# They go through the scripts rather than calling `npx wp-scripts` here because
+# a developer on this project types `npm run lint`, and a gate that runs
+# something else verifies something else. The generated scripts carry no
+# `--config`; before this, five projects pointed theirs at a private ESLint or
+# Stylelint config, and the weakest of those reported 649 problems where the
+# WordPress preset reports 650. A project was free to lint itself with a looser
+# ruleset than the fleet's, and two did.
+#
+# `--max-warnings=0` is in the scripts, so a warning is a failure rather than a
+# line of output nobody reads.
+_require_frontend() {
+	if [[ -z "$PROJECT_ASSET_DIRS" ]]; then
+		info "${PROJECT_SLUG} has no front-end sources; skipping."
+		return 1
+	fi
+	if [[ ! -d "$PROJECT_ROOT/node_modules" ]]; then
+		fail "no node_modules. Install the toolchain first: (cd ${PROJECT_REL} && npm install)"
+	fi
+	return 0
+}
+
 cmd_lint_js() {
-	step "ESLint (WordPress preset)"
+	_require_frontend || return 0
+	step "ESLint (WordPress preset, warnings fail)"
 	run npm run lint
 }
 
 cmd_lint_css() {
-	step "Stylelint (WordPress preset)"
+	_require_frontend || return 0
+	step "Stylelint (WordPress preset, warnings fail)"
 	run npm run lint:css
 }
 
 cmd_format() {
+	_require_frontend || return 0
 	step "Prettier (WordPress preset)"
+	# This one writes. `@wordpress/scripts/scripts/format.js` passes `--write` to
+	# Prettier unconditionally and takes no `--check`, so there is no way to ask
+	# it whether the tree is formatted -- which is why it is not in the pre-push
+	# gate and does not need to be. `@wordpress/eslint-plugin` runs
+	# `prettier/prettier` as an error, so `npm run lint` already fails on
+	# unformatted code: 649 of the 650 problems the native config found in
+	# zenpress were exactly that rule. This command is the fixer, not the check.
 	run npm run format
 }
 
@@ -655,12 +690,14 @@ HARNESS_BESPOKE_TOOLS=(
 
 # The npm half of the same contract. `name:range`, and the range is enforced.
 #
-# Presence is not enough, and this is not hypothetical: the harness's own
-# `.config/zip.js` calls the archiver v7 API, holdmywp-theme already had
-# `archiver: ^8.0.0` from the bespoke toolchain it was migrating off, and
-# `npm install` only ever checked that the package was there. `bin/harness zip`
-# then died on `archiver is not a function`, because v8 exports named classes
-# and no longer exports the callable.
+# Presence is not enough, and this is not hypothetical: holdmywp-theme already
+# had `archiver: ^8.0.0` from the bespoke toolchain it was migrating off, and
+# `npm install` only ever checked that the package was there. The hand-written
+# packager this harness used then called the archiver v7 API and died on
+# `archiver is not a function`, because v8 exports named classes and no longer
+# exports the callable. The packager is gone — packaging is `wp dist-archive`
+# now — and the version contract stays, because the same trap is available to
+# every dependency the build actually uses.
 #
 # The build belongs to `@wordpress/scripts` on both sides of the fleet, and the
 # plugins already prove the shape: `wp-scripts build assets/src/index.js
@@ -669,7 +706,6 @@ HARNESS_BESPOKE_TOOLS=(
 # assets keeps pointing where it always did.
 HARNESS_NPM_REQUIREMENTS=(
 	"@wordpress/scripts:*"
-	"archiver:^7"
 )
 
 # Composer plugins this fleet answers for, rather than leaving to a prompt.
@@ -1273,7 +1309,7 @@ cmd_mutation() {
 # `if`, `(bool)`, `in_array( …, true )`, `preg_match` — yields 0 mutants, while
 # six class files yield 820.
 _explain_no_mutants() {
-	local summary="build/infection-summary.log"
+	local summary=".cache/infection/infection-summary.log"
 	[[ -f "$PROJECT_ROOT/$summary" ]] || return 1
 	grep -qE '^Total: 0$' "$PROJECT_ROOT/$summary" || return 1
 
@@ -1614,6 +1650,10 @@ cmd_counterfactual() {
 }
 
 cmd_build() {
+	_require_frontend || {
+		info "nothing to build."
+		return 0
+	}
 	step "Assets (@wordpress/scripts)"
 	run npm run build
 }
@@ -1638,16 +1678,138 @@ cmd_pot() {
 	info "wrote $langs/$PROJECT_TEXT_DOMAIN.pot (+ mo/json/php)"
 }
 
-# `.config/zip.js` is the harness's own packager and the only one that reads
-# `.distignore`. `wp-scripts plugin-zip` ignores it and has shipped
-# `build/infection.log` inside a release archive. `wp dist-archive` would be
-# the official answer but needs WP-CLI 3.0, and DDEV ships 2.12.0.
+# ---------------------------------------------------------------------------
+# packaging
+# ---------------------------------------------------------------------------
+
+# The archive is built by `wp dist-archive`, the official command, which reads
+# `.distignore` -- the one exclusion list WordPress packaging tools agree on.
 #
-# Invoked directly, not through `npm run zip`: that script is this command.
+# This replaces a hand-written packager that existed because `dist-archive` was
+# believed uninstallable. The check had been made against `dev-main`, which
+# requires WP-CLI ^3.0, and DDEV ships 2.12.0 -- and that is true of v3 and
+# false of v2.0.1, which installs and runs correctly here. The conclusion was
+# right about the constraint and wrong about the package, and the cost was a
+# second exclusion mechanism that had to be kept in agreement with
+# `.distignore` by hand.
+#
+# The install is part of packaging rather than a prerequisite in a README: the
+# package lands in the container user's home, which `ddev restart` does not
+# preserve, so a documented step is a step that gets skipped once and then
+# produces a confusing failure. `HARNESS_DIST_ARCHIVE` overrides the version.
+DIST_ARCHIVE_PACKAGE="${HARNESS_DIST_ARCHIVE:-wp-cli/dist-archive-command:v2.0.1}"
+
+_ensure_dist_archive() {
+	if run_sh 'wp help dist-archive' >/dev/null 2>&1; then
+		return 0
+	fi
+	info "wp dist-archive is absent; installing ${DIST_ARCHIVE_PACKAGE}."
+	run wp package install "$DIST_ARCHIVE_PACKAGE"
+}
+
+# Paths that must never appear in a release archive, checked after it is built.
+#
+# This is a post-condition on the *archive*, not a second exclusion list: it
+# does not decide what goes in, it refuses to hand over an archive that leaked.
+# It exists because the packager was trusted and should not have been --
+# `dist-archive` turns each `.distignore` line into `zip --exclude '*/<line>'`,
+# a leading slash survives into the pattern as `*//build/*`, and three Infection
+# artefacts shipped inside a release with the command reporting success.
+#
+# Entries are anchored to the archive's root directory, which `dist-archive`
+# derives from the project directory name. `<slug>/build/` is the tooling's
+# directory; `<slug>/assets/build/` is the bundle that has to ship. A check on
+# the name alone cannot tell those apart -- which is the same defect that made
+# the ignore list unreliable, so repeating it here would prove nothing.
+_ARCHIVE_NEVER_AT_ROOT=(
+	'.agents/'
+	'.cache/'
+	'.config/'
+	'.githooks/'
+	'.git/'
+	'.harness'
+	'assets/src/'
+	'bin/'
+	'build/'
+	'docs/'
+	'graft/'
+	'node_modules/'
+	'tests/'
+	'vendor/'
+	'.distignore'
+	'AGENTS.md'
+	'composer.json'
+	'composer.lock'
+	'infection.json5'
+	'package-lock.json'
+	'package.json'
+	'phpcs-project.xml'
+	'phpcs.xml'
+	'phpstan-bootstrap.php'
+	'phpstan.neon'
+	'workflow.md'
+)
+
+# Trees that are never part of a distributable at any depth. The two lists are
+# separate because the failure modes are: a tooling directory at the root is a
+# missed exclusion, whereas a nested `node_modules` or `vendor` means a
+# dependency was vendored into a source tree and will ship inside the bundle.
+_ARCHIVE_NEVER_ANYWHERE=(
+	'.cache/'
+	'graft/'
+	'node_modules/'
+	'vendor/'
+	'.git/'
+)
+
+_verify_archive() {
+	local archive="$1" entry listing prefix="${PROJECT_SLUG}/" leaked=()
+	[[ -f "$archive" ]] || fail "no archive was written at ${archive}."
+
+	if ! has_tool unzip; then
+		warn "unzip is unavailable; the archive was not verified."
+		return 0
+	fi
+
+	listing="$(unzip -Z1 "$archive" 2>/dev/null || true)"
+	if [[ -z "$listing" ]]; then
+		fail "the archive at ${archive} is empty or unreadable."
+	fi
+
+	for entry in "${_ARCHIVE_NEVER_AT_ROOT[@]}"; do
+		if grep -qF -- "${prefix}${entry}" <<< "$listing"; then
+			leaked+=("${prefix}${entry}")
+		fi
+	done
+	for entry in "${_ARCHIVE_NEVER_ANYWHERE[@]}"; do
+		if grep -qF -- "/${entry}" <<< "$listing"; then
+			leaked+=("/${entry}")
+		fi
+	done
+
+	if [[ ${#leaked[@]} -gt 0 ]]; then
+		warn "the archive contains files that belong to the development tree:"
+		for entry in "${leaked[@]}"; do
+			printf '      %s\n' "$entry"
+		done
+		fail "packaging is not clean; fix .distignore before releasing."
+	fi
+	info "verified: $(grep -c . <<< "$listing") entries, no development files."
+}
+
 cmd_zip() {
-	step "Packaging"
-	run node .config/zip.js
-	info "wrote ${PROJECT_SLUG}.zip"
+	step "Packaging (wp dist-archive)"
+	require_tool wp
+	_ensure_dist_archive
+	local archive="${PROJECT_SLUG}.zip"
+	rm -f "$PROJECT_ROOT/$archive"
+	# Relative paths, and the project as the working directory: `dist-archive`
+	# derives the archive's root directory from the path it is given, so
+	# absolute paths put the plugin inside a tree named after every parent
+	# directory.
+	run wp dist-archive . "$archive"
+	_verify_archive "$PROJECT_ROOT/$archive"
+	info "wrote $archive"
 }
 
 cmd_pcp() {
@@ -1689,6 +1851,16 @@ cmd_package() {
 cmd_verify() {
 	step "pre-push gate: ${PROJECT_SLUG}"
 	cmd_lint
+	# The front-end gates were absent from this hook, which is why 674 ESLint
+	# problems sat in two projects while every recorded gate run was green: the
+	# gate ran PHP and the tests, and `npm run lint` was never called by
+	# anything but `npm run test:all`, which nothing called either.
+	cmd_lint_js
+	cmd_lint_css
+	# `cmd_format` is deliberately absent: `wp-scripts format` always writes, and
+	# a gate must not edit the tree it is judging. It does not need to be here --
+	# `npm run lint` runs `prettier/prettier` as an error through ESLint.
+	cmd_build
 	# The suite the project has, not the one it "should" have — see cmd_suite.
 	if [[ "$(cmd_suite)" == "integration" ]]; then
 		cmd_integration
