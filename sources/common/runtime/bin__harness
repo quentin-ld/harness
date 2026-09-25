@@ -798,6 +798,16 @@ _setup_wp_test_stack() {
 		info "keeping existing ${env_file} (pass --force to regenerate)"
 	fi
 
+	# The database is created here rather than by the installer, which asks
+	# before touching one that already exists. It is one per site and every
+	# project in that site shares it, so "already exists" is the normal case and
+	# the question is always the same. `IF NOT EXISTS` makes this idempotent.
+	run_sh "set -a; . ./${env_file}; set +a; \
+		client=\"\$(command -v mariadb 2>/dev/null || command -v mysql 2>/dev/null)\"; \
+		\$client --user=\"\$WP_TEST_DB_USER\" --password=\"\$WP_TEST_DB_PASSWORD\" \
+			--host=\"\$WP_TEST_DB_HOST\" --protocol=tcp \
+			--execute=\"CREATE DATABASE IF NOT EXISTS \\\`\$WP_TEST_DB_NAME\\\`;\" >/dev/null"
+
 	# `install-wp-tests.sh` downloads WordPress core and the test library, and
 	# creates the test database. Both land under .cache/, which is gitignored
 	# and inside the project, so the container can see them as well as the host.
@@ -812,8 +822,16 @@ _setup_wp_test_stack() {
 			echo 'WordPress test library already installed.'; \
 		else \
 			echo 'Installing WordPress core and the test library (one-time, may take a minute)...'; \
-			bash bin/install-wp-tests.sh \"\$WP_TEST_DB_NAME\" \"\$WP_TEST_DB_USER\" \"\$WP_TEST_DB_PASSWORD\" \"\$WP_TEST_DB_HOST\" latest; \
+			bash bin/install-wp-tests.sh \"\$WP_TEST_DB_NAME\" \"\$WP_TEST_DB_USER\" \"\$WP_TEST_DB_PASSWORD\" \"\$WP_TEST_DB_HOST\" latest true; \
 		fi"
+
+	# `true` as the sixth argument is `SKIP_DB_CREATE`, and it is not an
+	# optimisation. Without it the installer finds the test database already
+	# present — it is one per site, and every project in that site shares it —
+	# and stops to ask `Are you sure you want to proceed? [y/N]`. A setup with
+	# no terminal answers that with EOF, which reads as "no", and the run ends
+	# in an exit status with nothing to explain it. The database is created
+	# above instead, where the credentials are already known.
 
 	# All three files, not just the library. `install-wp-tests.sh` leaves
 	# `wp-tests-config.php` alone when it already exists, so a first run with the
@@ -825,6 +843,38 @@ _setup_wp_test_stack() {
 		&& test -f \"\$PWD/\$WP_TESTS_DIR/wp-tests-config.php\""; then
 		fail "the WordPress test stack is incomplete after setup.
   Look above for the first error the installer reported."
+	fi
+
+	# A theme has to be reachable from the test core's `wp-content/themes`.
+	#
+	# A plugin's suite requires its main file on `muplugins_loaded` and needs
+	# nothing from wp-content. A theme has to be switched to, and
+	# `switch_theme()` only finds themes in the installed tree — which is a
+	# freshly downloaded core with the default themes and nothing else.
+	#
+	# Symlinked rather than copied, so the tests run the working tree and no
+	# rebuild sits between a change and its result. A child theme needs its
+	# parent there too, and `Template:` in `style.css` is what names it. Both
+	# are needed before a theme's first test can run, and neither is a line the
+	# installer script could have covered: it does not know what a theme is.
+	if [[ "$PROJECT_KIND" == "theme" ]]; then
+		local project_dir parent
+		project_dir="$(basename "$PROJECT_ROOT")"
+		parent="$(sed -n 's/^[[:space:]]*Template:[[:space:]]*//p' "$PROJECT_ROOT/style.css" 2>/dev/null | head -1 | tr -d '\r' | tr -d '[:space:]')"
+
+		run_sh "set -a; . ./${env_file}; set +a; \
+			themes=\"\$PWD/\$WP_CORE_DIR/wp-content/themes\"; \
+			mkdir -p \"\$themes\"; \
+			ln -sfn \"\$PWD\" \"\$themes/${project_dir}\"; \
+			if [ -n '${parent}' ]; then \
+				ln -sfn \"\$PWD/../../themes/${parent}\" \"\$themes/${parent}\"; \
+			fi"
+
+		if [[ -n "$parent" ]]; then
+			info "test core: ${project_dir} linked, and its parent ${parent} with it"
+		else
+			info "test core: ${project_dir} linked"
+		fi
 	fi
 
 }
