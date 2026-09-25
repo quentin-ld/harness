@@ -94,12 +94,16 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     # Packaging reads .distignore rather than duplicating it. The two WordPress
     # paths were tried first and neither is usable here; see the file's header.
+    #
+    # Neither this nor `.distignore` is conditional any more. Both were gated on
+    # `.distignore` already existing, which made them unreachable for every
+    # project that had never had one — that is, every theme. `_apply_lines`
+    # creates the file now, so the gate is gone.
     SourceFile(
         klass=OWNED,
         src="common/runtime/config__zip.js",
         dest=".config/zip.js",
         scope=_scopes(ALL),
-        condition=lambda project: (project.root / ".distignore").is_file(),
         note="one exclusion list, the one the WordPress tooling also reads",
     ),
     # --- git hooks: three stages, see DESIGN.md section 4 ---------------------
@@ -162,7 +166,6 @@ SOURCES: tuple[SourceFile, ...] = (
         src="common/lines/distignore.txt",
         dest=".distignore",
         scope=_scopes(ALL),
-        condition=lambda project: (project.root / ".distignore").is_file(),
         note="the harness's own files must not reach a release archive",
     ),
     # --- mutation testing: the anti-tautology gate (DESIGN section 5) --------

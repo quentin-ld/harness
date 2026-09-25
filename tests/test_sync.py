@@ -14,7 +14,7 @@ from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
-from harness.sources import audit_skills, SEED
+from harness.sources import audit_skills, for_project, SEED
 from harness.sync import (
     CREATED,
     MANIFEST_REL,
@@ -416,11 +416,39 @@ class LineAppendTest(SyncFixture):
         self.assertEqual(action.status, UNCHANGED)
         self.assertEqual(self.read(), before)
 
-    def test_a_project_without_distignore_is_skipped(self) -> None:
+    def test_a_project_without_distignore_gets_one(self) -> None:
+        # This used to assert the opposite, and the assertion was the bug: the
+        # source was gated on the file already existing, so a project that had
+        # never had a `.distignore` could never be given one. Every theme was
+        # in that state, because the plugins are where the file first appeared,
+        # and `.config/zip.js` was gated on the same condition — so themes had
+        # neither, and the bespoke zip script they carried instead went stale.
         (self.project_root / ".distignore").unlink()
         project = Project.load(self.project_root)
         result = sync_project(project)
-        self.assertFalse(any(a.dest == ".distignore" for a in result.actions))
+
+        action = next(a for a in result.actions if a.dest == ".distignore")
+        self.assertEqual(action.status, CREATED)
+        self.assertTrue((self.project_root / ".distignore").is_file())
+        self.assertIn(".harness/", self.read())
+
+    def test_the_zip_script_no_longer_waits_for_distignore(self) -> None:
+        # The two were gated on each other's subject: `.config/zip.js` was
+        # written only when `.distignore` existed, and `.distignore` only when
+        # it already did. Both are unconditional now.
+        source = next(
+            s for s in for_project(self.project) if s.dest == ".config/zip.js"
+        )
+        self.assertIsNone(source.condition)
+
+    def test_appending_keeps_what_the_project_added(self) -> None:
+        # Append-only is the contract, and creating must not become an
+        # exception to it.
+        sync_project(self.project)
+        with (self.project_root / ".distignore").open("a", encoding="utf-8") as handle:
+            handle.write("something-the-project-added/\n")
+        sync_project(self.project)
+        self.assertIn("something-the-project-added/", self.read())
 
     def test_template_comments_never_reach_the_project(self) -> None:
         # The template explains why these lines exist. That explanation belongs

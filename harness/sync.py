@@ -485,13 +485,17 @@ def _apply_lines(
     is removed and nothing is reordered: the file belongs to the project, and
     the generator is a guest in it.
 
+    An absent file is an empty one, and appending to an empty file is creating
+    it. Refusing to create made this source, and everything gated on it,
+    unreachable for a project that had never had a `.distignore` — which is
+    every theme, because the plugins are where the file first appeared. The
+    conditions that worked around it were a deadlock rather than a policy: they
+    required the file to exist before writing it.
+
     Comment lines in the template are skipped. They explain the rule to whoever
     reads `sources/`, and shipping seven lines of prose into every project's
     exclusion file is noise, not documentation.
     """
-    if not existing.strip():
-        return Action(source.dest, LINES, ERROR, "target file does not exist")
-
     wanted = [
         line.strip()
         for line in rendered.splitlines()
@@ -504,10 +508,13 @@ def _apply_lines(
     if not missing:
         return Action(source.dest, LINES, UNCHANGED)
 
-    updated = existing.rstrip("\n") + "\n" + "\n".join(missing) + "\n"
+    created = not existing.strip()
+    updated = (existing.rstrip("\n") + "\n" if existing.strip() else "")
+    updated += "\n".join(missing) + "\n"
     if apply:
         _write(target, updated, None)
-    return Action(source.dest, LINES, UPDATED, f"{len(missing)} line(s) appended")
+    detail = f"{len(missing)} line(s) appended"
+    return Action(source.dest, LINES, CREATED if created else UPDATED, detail)
 
 
 def check_drift(project: Project) -> SyncResult:

@@ -1,20 +1,119 @@
-# The harness's own files live in the repository but must never ship.
+# What must not reach a release archive.
 #
-# `.distignore` is the only exclusion list the WordPress packaging tools read,
-# and the harness added several paths after this file was written: `.harness/`
-# (the manifest), `.githooks/` (three shell scripts), `.reasonix/` (generated
-# skills) and `infection.json5` (mutation-testing config). Without these lines a
-# release archive carries the whole harness.
+# `.distignore` is the one exclusion list the WordPress packaging tools read,
+# and `bin/harness zip` reads it too rather than keeping a second list that
+# would drift. Every line here is a path or a pattern that exists in the
+# repository and must not exist in the archive.
 #
-# `harness sync` only ever APPENDS missing lines here. Order and existing
-# entries are preserved, and nothing is ever removed: this file is the
-# project's, and the generator is a guest in it.
-.agents
+# The harness only ever APPENDS missing lines. Order and existing entries are
+# preserved and nothing is removed: this file is the project's, and the
+# generator is a guest in it.
+#
+# The list is complete on purpose, and it was not. It carried only the
+# harness's own files — `.harness/`, `.githooks/`, `.reasonix/`,
+# `infection.json5` — because the plugins it was first written for already had
+# a `.distignore` with the rest, and the source was gated on the file existing
+# at all. The themes had none and could never be given one, so the first theme
+# that ran `bin/harness zip` produced a 153 MB archive of node_modules.
+
+# --- tooling and version control ---
 .agents/
-.githooks
+.agents
+.cache/
+.cache
+.claude/
+.claude
+.cursor/
+.cursor
+.git/
+.git
+.github/
+.github
 .githooks/
-.harness
+.githooks
 .harness/
-.reasonix
+.harness
+.phpunit.cache/
+.phpunit.cache
 .reasonix/
+.reasonix
+.sublime/
+.sublime
+.vscode/
+.vscode
+.wordpress-org/
+.wordpress-org
+
+# --- dependencies and sources ---
+assets/src/
+assets/src
+bin/
+bin
+/build/
+/build
+docs/
+docs
+graft/
+graft
+node_modules/
+node_modules
+tests/
+tests
+vendor/
+vendor
+
+# --- the harness's own files ---
+.harness
 infection.json5
+workflow.md
+AGENTS.md
+.ignore
+.mcp.json
+.phpactor.json
+reasonix.toml
+
+# --- configuration and metadata ---
+.distignore
+.DS_Store
+.editorconfig
+.eslintrc
+.eslintrc.js
+.gitattributes
+.gitignore
+.gitlab-ci.yml
+.gitmodules
+.phpunit.result.cache
+.prettierrc
+.prettierrc.js
+.travis.yml
+behat.yml
+circle.yml
+composer.json
+composer.lock
+eslintrc
+eslintrc.js
+FEATURE_REQUEST.md
+Gruntfile.js
+multisite.xml
+multisite.xml.dist
+package.json
+package-lock.json
+phpcs.ruleset.xml
+phpcs.xml
+phpcs.xml.dist
+phpstan-bootstrap.php
+phpstan.neon
+phpunit.xml
+phpunit.xml.dist
+postcss.config.sort.js
+prettierrc
+prettierrc.js
+README.md
+Thumbs.db
+wp-cli.local.yml
+yarn.lock
+
+# --- archives ---
+*.sql
+*.tar.gz
+*.zip

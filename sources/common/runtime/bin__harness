@@ -593,21 +593,23 @@ HARNESS_BESPOKE_TOOLS=(
 	"friendsofphp/php-cs-fixer"
 )
 
-# The npm half of the same contract.
+# The npm half of the same contract. `name:range`, and the range is enforced.
+#
+# Presence is not enough, and this is not hypothetical: the harness's own
+# `.config/zip.js` calls the archiver v7 API, holdmywp-theme already had
+# `archiver: ^8.0.0` from the bespoke toolchain it was migrating off, and
+# `npm install` only ever checked that the package was there. `bin/harness zip`
+# then died on `archiver is not a function`, because v8 exports named classes
+# and no longer exports the callable.
 #
 # The build belongs to `@wordpress/scripts` on both sides of the fleet, and the
 # plugins already prove the shape: `wp-scripts build assets/src/index.js
 # --output-path=assets/build` keeps the `assets/` layout rather than adopting
 # the tool's own `src/` to `build/` convention, so the PHP that enqueues the
 # assets keeps pointing where it always did.
-#
-# The themes still run esbuild, sass and six postcss plugins behind a script
-# whose JavaScript step is `async () => ({ errors: [], warnings: [] })` — a
-# no-op that prints "JavaScript build completed". Replacing that with the tool
-# the plugins already use is D8, and finding out that it was missing meant
-# reading npm's output rather than the project's.
 HARNESS_NPM_REQUIREMENTS=(
-	"@wordpress/scripts"
+	"@wordpress/scripts:*"
+	"archiver:^7"
 )
 
 # Composer plugins this fleet answers for, rather than leaving to a prompt.
@@ -699,15 +701,42 @@ _ensure_dev_toolchain() {
 # project that ran `npm install` before the requirement was declared has a full
 # tree and no `@wordpress/scripts`, and `bin/harness build` then fails on
 # `wp-scripts: not found` rather than on anything to do with the build.
+#
+# The installed major is checked, not just the entry's presence. A project that
+# already pinned a package from its bespoke toolchain keeps that pin, and `npm
+# install --save-dev <name>` leaves it alone — which is how holdmywp-theme
+# kept `archiver ^8` and failed on `archiver is not a function`.
 _ensure_npm_toolchain() {
 	local manifest="$PROJECT_ROOT/package.json"
 	if [[ ! -f "$manifest" ]]; then
 		return 0
 	fi
 
-	local missing=() package
-	for package in "${HARNESS_NPM_REQUIREMENTS[@]}"; do
-		grep -q "\"$package\"" "$manifest" || missing+=("$package")
+	local missing=() entry package range wanted installed
+	for entry in "${HARNESS_NPM_REQUIREMENTS[@]}"; do
+		package="${entry%%:*}"
+		range="${entry##*:}"
+
+		if ! grep -q "\"$package\"" "$manifest"; then
+			missing+=("${package}@${range}")
+			continue
+		fi
+		# `*` means any version will do. Otherwise the major has to match: it is
+		# coarse on purpose, because a major bump is where an API moves, and
+		# comparing ranges in bash would cost more than it is worth here.
+		if [[ "$range" == "*" ]]; then
+			continue
+		fi
+		wanted="$(printf '%s' "$range" | tr -dc '0-9' | head -c 1)"
+		installed="$(
+			sed -n 's/.*"version": *"\([0-9][0-9]*\)\..*/\1/p' \
+				"$PROJECT_ROOT/node_modules/${package}/package.json" 2>/dev/null | head -1
+		)"
+		if [[ -n "$installed" && -n "$wanted" && "$installed" != "$wanted" ]]; then
+			warn "${package} ${installed}.x is installed, and this project's tooling"
+			warn "  needs ${range}. Pinning it."
+			missing+=("${package}@${range}")
+		fi
 	done
 	if [[ ${#missing[@]} -eq 0 ]]; then
 		return 0
