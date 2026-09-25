@@ -220,6 +220,18 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         note="the harness's own files must not reach a release archive",
     ),
+    # The audit checklists the `qa`, `reviewer` and `security` skills grep by
+    # category. It was hand-written in updatronix and referenced by all three
+    # skills in every project -- so in Pro, zenpress and both themes those
+    # references pointed at a file that did not exist. Generic WordPress, owned
+    # here, identical everywhere.
+    SourceFile(
+        klass=OWNED,
+        src="common/docs/audit-checklists.md",
+        dest=".agents/docs/audit-checklists.md",
+        scope=_scopes(ALL),
+        note="the checklists the audit skills grep by category",
+    ),
     SourceFile(
         klass=LINES,
         src="common/lines/gitignore.txt",
