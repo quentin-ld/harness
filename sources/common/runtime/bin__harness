@@ -1797,17 +1797,77 @@ _verify_archive() {
 	info "verified: $(grep -c . <<< "$listing") entries, no development files."
 }
 
+# Directories moved aside for the duration of the archive, and the trap that
+# puts them back.
+#
+# `wp dist-archive` shells out to `zip -r`, which walks everything it is given
+# and honours `--exclude` only while deciding what to *store*. A `.distignore`
+# line therefore does not save the walk, and on a project with `node_modules`
+# installed that walk is about 70,000 files. Measured on basecoat: 6m15s and
+# then the kernel killed it for memory, twice.
+#
+# `dist-archive` offers no way to prune, and the directory cannot simply be
+# deleted -- it is the toolchain. So it is moved out of the tree for the run and
+# restored by a trap, which fires on the failure path and on an interrupt as well
+# as on success. The archive never contained it; this only stops the walk from
+# visiting it.
+#
+# `HARNESS_ZIP_KEEP=1` skips the move, for a checkout that has already been
+# pruned (CI does this) where the walk is cheap.
+_ZIP_PRUNED=()
+_ZIP_STASH=""
+
+_restore_after_packaging() {
+	local name
+	for name in "${_ZIP_PRUNED[@]-}"; do
+		[[ -n "$name" && -e "$_ZIP_STASH/$name" && ! -e "$PROJECT_ROOT/$name" ]] || continue
+		mv "$_ZIP_STASH/$name" "$PROJECT_ROOT/$name"
+	done
+	_ZIP_PRUNED=()
+	[[ -n "$_ZIP_STASH" ]] && rmdir "$_ZIP_STASH" 2>/dev/null || true
+	_ZIP_STASH=""
+}
+
+_prune_before_packaging() {
+	if [[ "${HARNESS_ZIP_KEEP:-0}" != "0" ]]; then
+		return 0
+	fi
+	local name candidates=(node_modules vendor)
+	trap '_restore_after_packaging' EXIT INT TERM
+	for name in "${candidates[@]}"; do
+		[[ -d "$PROJECT_ROOT/$name" ]] || continue
+		if [[ -z "$_ZIP_STASH" ]]; then
+			# A sibling of the project, not a temp directory: `mv` is atomic
+			# within a filesystem and a copy across one, and `node_modules` is
+			# tens of thousands of files. It is outside the tree `zip` is given,
+			# so the walk cannot see it.
+			_ZIP_STASH="$PROJECT_ROOT/../.harness-zip-stash.$$"
+			mkdir -p "$_ZIP_STASH"
+		fi
+		mv "$PROJECT_ROOT/$name" "$_ZIP_STASH/$name"
+		_ZIP_PRUNED+=("$name")
+	done
+	if [[ ${#_ZIP_PRUNED[@]} -gt 0 ]]; then
+		info "moved ${_ZIP_PRUNED[*]} aside for the walk; restored afterwards."
+	fi
+}
+
 cmd_zip() {
 	step "Packaging (wp dist-archive)"
 	require_tool wp
 	_ensure_dist_archive
 	local archive="${PROJECT_SLUG}.zip"
 	rm -f "$PROJECT_ROOT/$archive"
+	_prune_before_packaging
 	# Relative paths, and the project as the working directory: `dist-archive`
 	# derives the archive's root directory from the path it is given, so
 	# absolute paths put the plugin inside a tree named after every parent
 	# directory.
-	run wp dist-archive . "$archive"
+	run wp dist-archive . "$archive" || {
+		_restore_after_packaging
+		fail "packaging failed."
+	}
+	_restore_after_packaging
 	_verify_archive "$PROJECT_ROOT/$archive"
 	info "wrote $archive"
 }

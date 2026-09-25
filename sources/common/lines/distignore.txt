@@ -49,6 +49,8 @@
 .cache
 .claude/
 .claude
+.config/
+.config
 .cursor/
 .cursor
 .git/

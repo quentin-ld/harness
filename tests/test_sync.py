@@ -27,6 +27,10 @@ from harness.sync import (
     sync_project,
 )
 
+# The generator's own checkout, for assertions about the templates themselves
+# rather than about what a project receives.
+SOURCES_DIR = Path(__file__).resolve().parent.parent / "sources"
+
 COMPOSER = """{
 \t"name": "quentin-ld/updatronix",
 \t"require": {
@@ -415,6 +419,63 @@ class LineAppendTest(SyncFixture):
         action = next(a for a in result.actions if a.dest == ".distignore")
         self.assertEqual(action.status, UNCHANGED)
         self.assertEqual(self.read(), before)
+
+    def test_the_template_never_anchors_a_line(self) -> None:
+        # `wp dist-archive` compiles each line to `zip --exclude '*/<line>'`, so
+        # a leading slash survives as `*//build/*` and matches nothing. The two
+        # template lines that had one were dead, and the Infection reports they
+        # named shipped inside a release with the command reporting success.
+        #
+        # The template, not the merged file: a project is free to write an
+        # anchored line of its own, and the append-only contract means the
+        # generator may not rewrite it.
+        template = (
+            SOURCES_DIR / "common/lines/distignore.txt"
+        ).read_text(encoding="utf-8")
+        for line in template.splitlines():
+            if line and not line.startswith("#"):
+                self.assertFalse(
+                    line.startswith("/"), f"anchored template line is dead: {line}"
+                )
+
+    def test_no_template_entry_names_a_shipped_build_directory(self) -> None:
+        # In a zip pattern `*` crosses `/`, so an unanchored `build` compiles to
+        # `*/build/*` and matches `assets/build/index.js` as readily as
+        # `build/infection.json`. Adding it to stop the mutation reports leaking
+        # also stopped the compiled CSS and JS from shipping.
+        #
+        # `assets/build/` must never appear either: it is the thing that ships.
+        template = (
+            SOURCES_DIR / "common/lines/distignore.txt"
+        ).read_text(encoding="utf-8")
+        entries = {
+            line.strip()
+            for line in template.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        self.assertNotIn("build", entries)
+        self.assertNotIn("build/", entries)
+        self.assertNotIn("assets/build", entries)
+
+    def test_the_archive_excludes_the_edge_config_directory(self) -> None:
+        # `.config/` was missing from the template for as long as the template
+        # has existed, and only updatronix had it, added by hand. Every other
+        # project packaged `.config/wp-tests.env` — the integration suite's
+        # database credentials — inside its release archive.
+        #
+        # Found by `bin/harness zip`, which verifies the archive it just built.
+        # Nothing else looked: the file was listed in the template's own comment
+        # as one of "the harness's own files", and the comment was wrong.
+        sync_project(self.project)
+        self.assertIn(".config/", self.read())
+        self.assertIn(".config\n", self.read())
+
+    def test_the_archive_excludes_every_source_tree(self) -> None:
+        # `src/` covers a block built from `inc/<block>/src/`, whose sources
+        # would otherwise ship beside the compiled output.
+        sync_project(self.project)
+        self.assertIn("src/\n", self.read())
+        self.assertIn("assets/src/", self.read())
 
     def test_a_project_without_distignore_gets_one(self) -> None:
         # This used to assert the opposite, and the assertion was the bug: the
