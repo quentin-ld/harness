@@ -5,12 +5,19 @@ description: Change the generator that produces this fleet's harness — add or 
 
 # Changing the harness
 
-The generator lives in `~/_DDEV/harness` and is versioned. Everything it writes
-into projects is derived from it. The site root you are in is a *product* of
-that generator, not a source.
+The generator lives in `~/_DDEV/_harness/harness` and is versioned. Everything
+it writes into projects is derived from it. The site root you are in is a
+*product* of that generator, not a source.
+
+It sits inside that site's own web root, one level above `wp-content/`, so
+one workspace holds the generator, the site and every project it generates,
+and nothing outside that directory is needed to work on the fleet. The
+generator is a *sibling* of `wp-content/`, never below it: project discovery
+reads `wp-content/plugins` and `wp-content/themes`, so it is not a project
+and `rollout.toml` never lists it.
 
 ```bash
-cd ~/_DDEV/harness
+cd ~/_DDEV/_harness/harness
 ./bin/harness projects                 # what the generator can see
 ./bin/harness sync --check             # the blast radius, writes nothing
 ./bin/harness sync                     # projects + this site control plane

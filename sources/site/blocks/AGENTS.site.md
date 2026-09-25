@@ -49,4 +49,4 @@ Fix the source, not the output.
 
 **This install is not a git repository.** Nothing written at the site root has
 version control behind it. The site root is rebuildable with
-`./bin/harness sync --site` from `~/_DDEV/harness`.
+`./bin/harness sync --site` from `~/_DDEV/_harness/harness`.

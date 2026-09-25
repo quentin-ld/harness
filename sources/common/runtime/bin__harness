@@ -1075,7 +1075,8 @@ cmd_mutation() {
 		fi
 	done
 	if [[ -z "$config" ]]; then
-		fail "no infection config. The harness owns this file: run \`harness sync\` from ~/_DDEV/harness.
+		fail "no infection config. The harness owns this file: run \`harness sync\`
+  from the generator repository.
   See DESIGN.md section 5."
 	fi
 

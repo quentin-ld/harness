@@ -85,7 +85,7 @@ each project before starting the next:
 1. Do the primary project fully — code, tests, gates green.
 2. Then the dependent project, re-reading its own `AGENTS.md`; it may not share
    the primary's conventions.
-3. Re-run `./bin/harness doctor` from `~/_DDEV/harness` at the end to confirm
+3. Re-run `./bin/harness doctor` from `~/_DDEV/_harness/harness` at the end to confirm
    nothing drifted.
 
 Never copy a file from one project to another to "keep them aligned". Alignment

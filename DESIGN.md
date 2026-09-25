@@ -16,8 +16,10 @@ package it **without ever seeing this repo**.
 
 Consequences, and they are non-negotiable:
 
-- Projects never reference `~/_DDEV/harness`. No symlinks, no `../harness`
-  paths, no cross-project inheritance.
+- Projects never reference the generator. No symlinks, no `../harness`
+  paths, no cross-project inheritance. Not even in a message: the one
+  place an absolute path survived was a `fail` string in the generated
+  `bin/harness`, which is how a rule gets quietly relaxed.
 - Everything a project needs is **materialised** into it and committed.
 - This repo is a **generator + registry + distillery** for the owner. It is
   never a runtime dependency of a project.
@@ -31,7 +33,7 @@ a **bug to fix**, not a pattern to replicate: a developer who clones
 ## 1. Layers
 
 ```
-~/_DDEV/harness/                    the generator (owner only, private repo)
+~/_DDEV/_harness/harness/           the generator (owner only, private repo)
         │  render + write
         ▼
 project repo  (e.g. updatronix)     self-contained, committed, standalone
