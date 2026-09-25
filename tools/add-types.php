@@ -43,10 +43,40 @@
  * error rather than as a silently wrong annotation.
  */
 
+/**
+ * Directories that are not this project's code, whatever the caller passes.
+ *
+ * This list is the reason the tool exists in the harness rather than in a
+ * project: on its first real run it recursed into `inc/plugin-update-checker/`,
+ * a vendored library the project's own phpcs and phpstan configs both exclude,
+ * and rewrote eight of its files. They parsed, so `php -l` did not catch them;
+ * they were reverted by hand from git.
+ *
+ * A tool that takes a directory has to know what is not code. The project's
+ * configs already say so -- `exclude-pattern` in the ruleset, `excludePaths` in
+ * the neon -- and this is the same list in the one form a script can read.
+ */
+$never = array(
+	'vendor',
+	'node_modules',
+	'plugin-update-checker',
+	'build',
+	'dist',
+	'.cache',
+	'graft',
+);
+
 $files = array();
 foreach ( array_slice( $argv, 1 ) as $arg ) {
 	if ( is_dir( $arg ) ) {
-		$iterator = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $arg ) );
+		$iterator = new RecursiveIteratorIterator(
+			new RecursiveCallbackFilterIterator(
+				new RecursiveDirectoryIterator( $arg, FilesystemIterator::SKIP_DOTS ),
+				function ( $current ) use ( $never ) {
+					return ! in_array( $current->getFilename(), $never, true );
+				}
+			)
+		);
 		foreach ( $iterator as $found ) {
 			if ( $found->isFile() && 'php' === $found->getExtension() ) {
 				$files[] = $found->getPathname();
@@ -54,6 +84,15 @@ foreach ( array_slice( $argv, 1 ) as $arg ) {
 		}
 	} else {
 		$files[] = $arg;
+	}
+}
+
+foreach ( $files as $f ) {
+	foreach ( $never as $skip ) {
+		if ( false !== strpos( $f, DIRECTORY_SEPARATOR . $skip . DIRECTORY_SEPARATOR ) ) {
+			echo "  refusing {$f}: inside {$skip}/, which is not this project's code\n";
+			exit( 1 );
+		}
 	}
 }
 
