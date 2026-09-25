@@ -167,16 +167,16 @@ def detect_phpunit_dir(root: Path) -> str:
 
     Ordered most-specific first so a project that keeps its config under
     `.config/` is not shadowed by a stray root-level file.
+
+    Matched by pattern rather than by name. A project with more than one suite
+    -- `phpunit.xml.dist` for unit tests and `phpunit.integration.xml.dist` for
+    integration ones, which is what a theme receives -- was reported as having
+    no config at all, and every gate conditioned on this was silently skipped.
     """
-    for candidate in (
-        ".config/phpunit.xml.dist",
-        ".config/phpunit.xml",
-        "phpunit.xml.dist",
-        "phpunit.xml",
-    ):
-        if (root / candidate).is_file():
-            parent = str(Path(candidate).parent)
-            return parent
+    for directory in (".config", ""):
+        base = root / directory if directory else root
+        if any(base.glob("phpunit*.xml*")):
+            return directory
     return ""
 
 

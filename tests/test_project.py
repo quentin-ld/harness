@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from harness.project import Project, ProjectError
+from harness.project import Project, ProjectError, detect_phpunit_dir
 
 PLUGIN_MAIN = """<?php
 /**
@@ -60,6 +60,47 @@ class ProjectFixture(unittest.TestCase):
         (path / "style.css").write_text(THEME_STYLE, encoding="utf-8")
         (self.root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
         return path
+
+
+class PhpunitDirTest(ProjectFixture):
+    """Which directory holds the PHPUnit configuration.
+
+    A theme receives `phpunit.integration.xml.dist` and a plugin
+    `phpunit.xml.dist`. Matching on names rather than on the pattern reported a
+    theme as having no config, which silently skipped every gate conditioned on
+    it -- including the one that generates `infection.json5`, so a theme could
+    never satisfy its own pre-push.
+    """
+
+    def touch(self, relative: str) -> None:
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("<phpunit/>\n", encoding="utf-8")
+
+    def test_finds_a_config_under_config(self) -> None:
+        self.touch(".config/phpunit.xml.dist")
+        self.assertEqual(".config", detect_phpunit_dir(self.root))
+
+    def test_finds_an_integration_config_under_config(self) -> None:
+        self.touch(".config/phpunit.integration.xml.dist")
+        self.assertEqual(".config", detect_phpunit_dir(self.root))
+
+    def test_finds_a_root_config(self) -> None:
+        self.touch("phpunit.xml.dist")
+        self.assertEqual("", detect_phpunit_dir(self.root))
+
+    def test_config_wins_over_a_stray_root_file(self) -> None:
+        self.touch(".config/phpunit.xml.dist")
+        self.touch("phpunit.xml.dist")
+        self.assertEqual(".config", detect_phpunit_dir(self.root))
+
+    def test_none_is_empty(self) -> None:
+        self.assertEqual("", detect_phpunit_dir(self.root))
+
+    def test_a_theme_project_reports_its_config(self) -> None:
+        path = self.make_theme()
+        self.touch("wp-content/themes/basecoat/.config/phpunit.integration.xml.dist")
+        self.assertEqual(".config", Project.load(path).phpunit_dir)
 
 
 class DetectionTest(ProjectFixture):
