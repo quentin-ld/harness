@@ -225,6 +225,16 @@ SOURCES: tuple[SourceFile, ...] = (
     # skills in every project -- so in Pro, zenpress and both themes those
     # references pointed at a file that did not exist. Generic WordPress, owned
     # here, identical everywhere.
+    # The rules a third-party skill has to pass, and the record of what has been
+    # distilled and rejected. They lived in skilldoc.py, where the person
+    # deciding whether to promote a skill could not read them.
+    SourceFile(
+        klass=OWNED,
+        src="common/docs/DISTILLATION.md",
+        dest=".agents/docs/DISTILLATION.md",
+        scope=_scopes(ALL),
+        note="what came from skills.sh, and the rules for what may",
+    ),
     SourceFile(
         klass=OWNED,
         src="common/docs/audit-checklists.md",
