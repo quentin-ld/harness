@@ -32,6 +32,16 @@
             <directory suffix=".php">../tests</directory>
             <directory suffix=".php">../build</directory>
             <directory suffix=".php">../assets</directory>
+            <!--
+                `.cache/` holds the WordPress core and the test library that
+                `bin/install-wp-tests.sh` downloads: 208 MB and 1668 PHP files
+                in the theme this was measured on. It sits inside the include
+                above, so coverage was collecting all of it. The run then spent
+                its whole life in the kernel (user 5s against sys 101s) and never
+                reached a test. Naming the directories worth covering instead
+                would be guessing; excluding this one is not.
+            -->
+            <directory suffix=".php">../.cache</directory>
         </exclude>
         <report>
             <clover outputFile="../build/coverage/integration.xml"/>
