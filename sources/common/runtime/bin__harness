@@ -1752,14 +1752,26 @@ _ARCHIVE_NEVER_AT_ROOT=(
 
 # Trees that are never part of a distributable at any depth. The two lists are
 # separate because the failure modes are: a tooling directory at the root is a
-# missed exclusion, whereas a nested `node_modules` or `vendor` means a
-# dependency was vendored into a source tree and will ship inside the bundle.
+# missed exclusion, whereas a nested `node_modules` means a dependency was
+# vendored into a source tree and will ship inside the bundle.
+#
+# The match requires a file *inside* the directory, not the directory entry,
+# and `vendor` is deliberately absent.
+#
+# `wp dist-archive` appends `/*` to a `.distignore` line only when that line
+# names a directory *at the project root*. A nested `vendor` therefore compiles
+# to the bare pattern, which matches the directory entry and not its contents.
+# Measured on holdmywp-theme: `inc/plugin-update-checker/vendor/` ships 17
+# entries, and it should -- it is a library the theme vendors on purpose.
+#
+# Checking `vendor` at any depth would fail that archive for being correct,
+# which is how a check gets switched off. The project's own Composer install is
+# caught by the root-anchored list above, where the name is unambiguous.
 _ARCHIVE_NEVER_ANYWHERE=(
-	'.cache/'
-	'graft/'
-	'node_modules/'
-	'vendor/'
-	'.git/'
+	'.cache'
+	'graft'
+	'node_modules'
+	'.git'
 )
 
 _verify_archive() {
@@ -1782,8 +1794,10 @@ _verify_archive() {
 		fi
 	done
 	for entry in "${_ARCHIVE_NEVER_ANYWHERE[@]}"; do
-		if grep -qF -- "/${entry}" <<< "$listing"; then
-			leaked+=("/${entry}")
+		# A path separator *after* the name, so a directory entry alone does
+		# not match and a file inside it does.
+		if grep -qE -- "/${entry//./\\.}/[^/]" <<< "$listing"; then
+			leaked+=("/${entry}/…")
 		fi
 	done
 
