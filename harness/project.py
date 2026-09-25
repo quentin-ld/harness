@@ -210,7 +210,8 @@ class Project:
             # which is the split the two tools were built for.
             "PROJECT_ASSET_GLOBS": _glob_list(
                 self.asset_dirs, "**/*.{js,jsx,ts,tsx}"
-            ),
+            )
+            + (" theme.json" if (self.root / "theme.json").is_file() else ""),
             "PROJECT_STYLE_GLOBS": _glob_list(
                 self.asset_dirs, "**/*.{scss,css}"
             ),
@@ -406,15 +407,136 @@ def detect_asset_dirs(root: Path) -> tuple[str, ...]:
 class BuildTarget(NamedTuple):
     """One `wp-scripts build` invocation.
 
-    `entries` are the bundle entry points and are positional arguments. They
-    share one invocation, and therefore one webpack run, when they share an
-    output directory -- which is how a multi-entry plugin is built without
-    keeping a webpack config of its own.
+    `entries` are `name=path` pairs. The name decides the file that lands under
+    `--output-path`, and stating it mirrors the source tree -- which is what
+    lets a block built from `assets/src/mega-menu-block/` write
+    `assets/build/mega-menu-block/index.js`. Passed bare, every entry would be
+    named after its basename, and a tree with two `index.js` files would lose
+    one of them.
+
+    `flags` are the extra CLI options the invocation needs, derived from what
+    the source tree contains.
     """
 
     entries: tuple[str, ...]
     output_dir: str
-    copy_php: bool = False
+    source_dir: str = ""
+    flags: tuple[str, ...] = ()
+
+
+# The `file:` fields a `block.json` may declare, and whether the entry is an ES
+# module. `viewScriptModule` is; the rest are classic bundles. The split is not
+# cosmetic: `@wordpress/scripts` builds the two in separate webpack passes and
+# only runs the module pass when `--experimental-modules` is passed, which is
+# why one invocation prints two "compiled successfully" lines.
+BLOCK_SCRIPT_FIELDS = (
+    ("editorScript", False),
+    ("script", False),
+    ("viewScript", False),
+    ("viewScriptModule", True),
+    ("viewModule", True),
+)
+
+
+def _block_entries(source_root: Path) -> tuple[list[tuple[str, str]], bool]:
+    """Entry pairs declared by every `block.json` under the source directory.
+
+    `@wordpress/scripts` reads these itself, but only when it is left to scan --
+    and a scan returns *only* the block entries, so a theme whose own bundle
+    lives in the same tree would silently lose it. Verified: the theme's
+    `assets/build/index.js` and `index.css` were absent from the output.
+
+    Returns the pairs, relative to the source directory, and whether any block
+    declares a script module.
+    """
+    pairs: list[tuple[str, str]] = []
+    needs_modules = False
+    for metadata in sorted(source_root.rglob("block.json")):
+        try:
+            data = json.loads(metadata.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+
+        block_dir = metadata.parent.relative_to(source_root)
+        for field, is_module in BLOCK_SCRIPT_FIELDS:
+            value = data.get(field)
+            if not isinstance(value, str) or not value.startswith("file:"):
+                continue
+            target = Path(value[len("file:") :].lstrip("./"))
+            if not (metadata.parent / target).is_file():
+                continue
+            relative = (block_dir / target).as_posix()
+            name = relative[: -len(target.suffix)]
+            pair = (name, relative)
+            if pair not in pairs:
+                pairs.append(pair)
+            needs_modules = needs_modules or is_module
+    return pairs, needs_modules
+
+
+def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
+    """The builds the project needs, in the order they should run.
+
+    One target, and therefore one builder, even when the project ships more than
+    one bundle.
+
+    holdmywp-theme used to run two commands -- its own bundle into
+    `assets/build`, then its mega menu block into `inc/mega-menu-block/build` --
+    which meant two invocations to keep in step, two output trees for PHP to
+    point at, and a block build that was the only reason the fleet needed a
+    `plugin-multi-entry` shape at all. Moving the block source under the theme's
+    own tree lets one invocation cover both.
+
+    A `block.json` in the source tree is what decides the shape. It adds
+    `--webpack-copy-php` and `--webpack-src-dir`, so the metadata and the PHP
+    are copied beside the compiled bundles -- which is what makes the block
+    loadable -- and a module field adds `--experimental-modules`.
+
+    Why the paths differ between the two cases: `@wordpress/scripts` resolves
+    an entry against the source directory when it has one and against the
+    project root when it does not.
+    """
+    source_dir = "assets/src"
+    source_root = root / source_dir
+    if not (source_root / "index.js").is_file():
+        return ()
+
+    block_entries, needs_modules = _block_entries(source_root)
+    # Only a block forces the source directory on the build, and it changes what
+    # an entry path is relative to.
+    prefix = "" if block_entries else f"{source_dir}/"
+
+    entries = [f"index={prefix}index.js"]
+    entries.extend(f"{name}={prefix}{relative}" for name, relative in block_entries)
+
+    # Extra bundles: the top-level modules under `assets/src/js/` that nothing
+    # else imports. This is what used to justify a hand-written
+    # `webpack.config.js` in updatronix-pro.
+    extras = source_root / "js"
+    if extras.is_dir():
+        imported = _imported_modules(source_root)
+        entries.extend(
+            f"{module.stem}={prefix}js/{module.name}"
+            for module in sorted(extras.glob("*.js"))
+            if module.is_file() and module.stem not in imported
+        )
+
+    flags: list[str] = []
+    if block_entries:
+        flags.extend(["--webpack-copy-php", f"--webpack-src-dir={source_dir}"])
+    if needs_modules:
+        flags.append("--experimental-modules")
+
+    return (
+        BuildTarget(
+            entries=tuple(entries),
+            output_dir="assets/build",
+            source_dir=source_dir if block_entries else "",
+            flags=tuple(flags),
+        ),
+    )
 
 
 def _imported_modules(directory: Path) -> set[str]:
@@ -451,89 +573,48 @@ def _imported_modules(directory: Path) -> set[str]:
     return names
 
 
-def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
-    """The builds the project needs, in the order they should run.
 
-    Two shapes are derived, and both are conventions rather than guesses:
-
-      `assets/src/index.js`   the fleet's own bundle, into `assets/build`
-      `inc/*/src/index.js`    a block source tree, into `inc/*/build`
-
-    A block build copies PHP: `block.json` and `render.php` live beside the
-    sources and `wp-scripts build` moves neither unless asked with
-    `--webpack-copy-php`, which is what makes the built block loadable.
-
-    Extra entries are the top-level modules under `assets/src/js/`, which is
-    what used to justify a hand-written `webpack.config.js`. They are built as
-    additional positional arguments, so the config is not needed.
-    """
-    targets: list[BuildTarget] = []
-
-    primary = root / "assets/src/index.js"
-    if primary.is_file():
-        entries = ["assets/src/index.js"]
-        extras = root / "assets/src/js"
-        if extras.is_dir():
-            imported = _imported_modules(root / "assets/src")
-            entries.extend(
-                f"assets/src/js/{module.name}"
-                for module in sorted(extras.glob("*.js"))
-                if module.is_file() and module.stem not in imported
-            )
-        targets.append(
-            BuildTarget(entries=tuple(entries), output_dir="assets/build")
-        )
-
-    for source in sorted(root.glob("inc/*/src/index.js")):
-        if not source.is_file():
-            continue
-        relative = source.relative_to(root)
-        output = relative.parent.parent / "build"
-        targets.append(
-            BuildTarget(
-                entries=(relative.as_posix(),),
-                output_dir=output.as_posix(),
-                copy_php=True,
-            )
-        )
-
-    return tuple(targets)
+# The old two-target derivation stood here, and holdmywp-theme is why it went.
+# It sent a block's sources to `inc/<block>/build` and the theme's own bundle to
+# `assets/build`, so the project needed two `wp-scripts build` invocations, two
+# output trees for PHP to reference, and a special case here to know about the
+# second one. The block moved under `assets/src/` and one invocation now covers
+# both; see the `detect_build_targets` above.
 
 
 def build_command(targets: tuple[BuildTarget, ...]) -> str:
     """The `npm run build` body for these targets.
 
-    One `wp-scripts build` per target, joined with `&&` so a failing bundle stops
-    the run. This is what replaces the hand-written `webpack.config.js`: more
-    than one entry point is expressed as more than one positional argument, and
-    more than one output directory as more than one invocation, neither of which
-    needs a config file.
+    One `wp-scripts build` per target. There is one target for every project in
+    the fleet now, and the `&&` is kept because the shape allows more than one
+    rather than because anything uses it.
+
+    The entry list is what replaces the hand-written `webpack.config.js`:
+    `@wordpress/scripts` takes named `name=path` pairs, so more than one bundle
+    needs no config file, and naming them mirrors the source tree into the
+    output instead of flattening it.
     """
     if not targets:
         return "wp-scripts build"
     commands: list[str] = []
     for target in targets:
-        parts = ["wp-scripts", "build", *target.entries]
-        if target.copy_php:
-            parts.append("--webpack-copy-php")
+        parts = ["wp-scripts", "build", *target.entries, *target.flags]
         parts.append(f"--output-path={target.output_dir}")
         commands.append(" ".join(parts))
     return " && ".join(commands)
 
 
 def start_command(targets: tuple[BuildTarget, ...]) -> str:
-    """The `npm start` body, which watches the first target only.
+    """The `npm start` body, which watches the first target.
 
-    Watching every target at once interleaves two webpack reporters into one
-    terminal and makes a single rebuild unreadable, so start watches the bundle a
-    developer is actually working on.
+    Same invocation as the build, with `start` in place of `build`: a watch that
+    does not carry the flags builds different output from the build it is
+    supposed to be previewing.
     """
     if not targets:
         return "wp-scripts start"
     target = targets[0]
-    parts = ["wp-scripts", "start", *target.entries]
-    if target.copy_php:
-        parts.append("--webpack-copy-php")
+    parts = ["wp-scripts", "start", *target.entries, *target.flags]
     parts.append(f"--output-path={target.output_dir}")
     return " ".join(parts)
 
