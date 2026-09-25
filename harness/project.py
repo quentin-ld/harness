@@ -74,6 +74,18 @@ class Project:
     # second test suite into a fourteen second one.
     source_dirs: tuple[str, ...] = ()
 
+    # One of the five shapes in docs/MANIFEST.md section 1: plugin,
+    # plugin-multi-entry, theme, theme-block, theme-child. Derived from files
+    # already present, so a new project is classified without being told about,
+    # and overridable through `.harness/shape`, so a detector that guesses wrong
+    # is not a dead end.
+    #
+    # It exists because shape-specific behaviour was expressed as a condition on
+    # one file existing -- `webpack.config.js` is generated when
+    # `assets/src/js/safe-mode-augment.js` is present, which was true of Pro and
+    # of no other plugin by coincidence rather than by rule.
+    shape: str = ''
+
     # Directory holding the PHPUnit configuration, or "" when there is none.
     # Infection needs it explicitly: it looks for `phpunit.xml` at the project
     # root and this fleet keeps it under `.config/`.
@@ -136,6 +148,7 @@ class Project:
             uses_custom_frontend=(root / ".config/esbuild.config.js").is_file(),
             source_dirs=detect_source_dirs(root),
             phpunit_dir=detect_phpunit_dir(root),
+            shape=detect_shape(root, kind),
         )
 
     def facts(self, harness_version: str) -> dict[str, str]:
@@ -160,6 +173,7 @@ class Project:
             "PROJECT_REMOTE": self.remote,
             "PROJECT_WEB_ROOT_REL": self.rel_web_root,
             "PROJECT_KIND_LABEL": "plugin" if self.kind == "plugin" else "theme",
+            "PROJECT_SHAPE": self.shape,
             "PROJECT_GRAFT_SCOPE": self.rel_web_root or self.slug,
             "PROJECT_PHPUNIT_DIR": self.phpunit_dir,
             "PROJECT_SOURCE_DIRS": " ".join(self.source_dirs),
@@ -167,6 +181,63 @@ class Project:
                 f'"{name}"' for name in self.source_dirs
             ),
         }
+
+
+def detect_shape(root: Path, kind: str) -> str:
+    """Which of the fleet's five shapes this project is.
+
+    Derived from files that are already there, the way `detect_source_dirs` and
+    `detect_phpunit_dir` work, so a project added tomorrow is classified without
+    anyone remembering to classify it.
+
+    The five are not taxonomy for its own sake. Each one changes what the
+    harness should do, and before this existed each difference was expressed as
+    a condition on one file existing somewhere else in the codebase:
+
+      plugin               one bundle, readme.txt, Plugin Check applies
+      plugin-multi-entry   more than one bundle, so a webpack config is needed
+      theme                a classic theme
+      theme-block          a block theme: theme.json, templates/
+      theme-child          declares a Template: parent
+
+    `plugin-multi-entry` is the one that was a coincidence. `webpack.config.js`
+    was generated when `assets/src/js/safe-mode-augment.js` existed, which is
+    true of updatronix-pro and of no other plugin -- true by accident, and it
+    would have stopped being true the day a second plugin added a second entry.
+
+    `.harness/shape` overrides the derivation. A detector that guesses wrong
+    should not be a dead end, and the file is deliberately in `.harness/`, which
+    is the directory the harness already owns.
+    """
+    override = root / ".harness/shape"
+    if override.is_file():
+        declared = override.read_text(encoding="utf-8").strip()
+        if declared:
+            return declared
+
+    if kind == "theme":
+        style = root / "style.css"
+        if style.is_file():
+            try:
+                header = style.read_text(encoding="utf-8", errors="replace")[:2000]
+            except OSError:
+                header = ""
+            if re.search(r"^[\s/*#@]*Template\s*:", header, re.MULTILINE | re.IGNORECASE):
+                return "theme-child"
+
+        if (root / "theme.json").is_file() or (root / "templates").is_dir():
+            return "theme-block"
+        return "theme"
+
+    # A plugin needs a webpack config only when `wp-scripts build`'s single
+    # entry is not enough. More than one top-level module under assets/src/js
+    # means a second bundle that has to be its own file.
+    entries = root / "assets/js"
+    modules = root / "assets/src/js"
+    for candidate in (modules, entries):
+        if candidate.is_dir() and any(p.is_file() for p in candidate.glob("*.js")):
+            return "plugin-multi-entry"
+    return "plugin"
 
 
 def detect_phpunit_dir(root: Path) -> str:

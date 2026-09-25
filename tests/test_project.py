@@ -27,10 +27,12 @@ PLUGIN_MAIN = """<?php
 define( 'UPDATRONIX_VERSION', '1.0.3' );
 """
 
+# No `Template:` line: this is a plain theme. The child cases append the header,
+# which is what makes them read as child cases rather than as an accident of the
+# shared fixture.
 THEME_STYLE = """/*
 Theme Name: Basecoat
 Theme URI: https://example.test
-Template: generatepress
 Version: 2
 Requires PHP: 8.2
 Text Domain: basecoat
@@ -54,12 +56,90 @@ class ProjectFixture(unittest.TestCase):
         (self.root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
         return path
 
+    def make_child(self, directory: str = "basecoat-gp") -> Path:
+        path = self.make_theme(directory)
+        style = path / "style.css"
+        style.write_text(
+            style.read_text(encoding="utf-8").replace(
+                "Theme URI:", "Template:     generatepress\nTheme URI:"
+            ),
+            encoding="utf-8",
+        )
+        return path
+
     def make_theme(self, directory: str = "basecoat") -> Path:
         path = self.root / "wp-content/themes" / directory
         path.mkdir(parents=True)
         (path / "style.css").write_text(THEME_STYLE, encoding="utf-8")
         (self.root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
         return path
+
+
+class ShapeTest(ProjectFixture):
+    """Which of the fleet's five shapes a project is.
+
+    Derived rather than declared, so a project added tomorrow is classified
+    without anyone remembering to classify it. It replaced a condition on one
+    named file existing -- `assets/src/js/safe-mode-augment.js` -- which was true
+    of updatronix-pro and of no other plugin by accident, and would have stopped
+    being true the day a second plugin added a second entry.
+    """
+
+    def test_a_plugin_with_one_entry(self) -> None:
+        self.assertEqual("plugin", Project.load(self.make_plugin()).shape)
+
+    def test_a_plugin_with_a_second_entry(self) -> None:
+        path = self.make_plugin()
+        (path / "assets/src/js").mkdir(parents=True)
+        (path / "assets/src/js/safe-mode-augment.js").write_text("", encoding="utf-8")
+        self.assertEqual("plugin-multi-entry", Project.load(path).shape)
+
+    def test_a_plugin_with_only_subdirectories_is_single_entry(self) -> None:
+        # updatronix and zenpress both have assets/src/js/, but only
+        # subdirectories -- components, hooks, pages. Those are modules, not
+        # entries, and a top-level glob is what separates them.
+        path = self.make_plugin()
+        (path / "assets/src/js/hooks").mkdir(parents=True)
+        (path / "assets/src/js/hooks/thing.js").write_text("", encoding="utf-8")
+        self.assertEqual("plugin", Project.load(path).shape)
+
+    def test_a_plain_theme(self) -> None:
+        self.assertEqual("theme", Project.load(self.make_theme()).shape)
+
+    def test_a_block_theme_by_theme_json(self) -> None:
+        path = self.make_theme()
+        (path / "theme.json").write_text("{}", encoding="utf-8")
+        self.assertEqual("theme-block", Project.load(path).shape)
+
+    def test_a_block_theme_by_templates(self) -> None:
+        path = self.make_theme()
+        (path / "templates").mkdir()
+        self.assertEqual("theme-block", Project.load(path).shape)
+
+    def test_a_child_theme(self) -> None:
+        self.assertEqual("theme-child", Project.load(self.make_child()).shape)
+
+    def test_a_child_wins_over_block(self) -> None:
+        # peashup-theme is a child AND has no theme.json; basecoat-gp is a child
+        # of GeneratePress. A child that also shipped a theme.json would still
+        # be a child, because the parent relationship changes more.
+        path = self.make_child()
+        (path / "theme.json").write_text("{}", encoding="utf-8")
+        self.assertEqual("theme-child", Project.load(path).shape)
+
+    def test_an_override_settles_it(self) -> None:
+        path = self.make_plugin()
+        (path / ".harness").mkdir()
+        (path / ".harness/shape").write_text("plugin-multi-entry\n", encoding="utf-8")
+        self.assertEqual("plugin-multi-entry", Project.load(path).shape)
+
+    def test_the_shape_reaches_the_templates(self) -> None:
+        path = self.make_plugin()
+        (path / "assets/src/js").mkdir(parents=True)
+        (path / "assets/src/js/second.js").write_text("", encoding="utf-8")
+        self.assertEqual(
+            "plugin-multi-entry", Project.load(path).facts("0.0.0")["PROJECT_SHAPE"]
+        )
 
 
 class PhpunitDirTest(ProjectFixture):

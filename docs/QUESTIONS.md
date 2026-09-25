@@ -279,8 +279,13 @@ migrations and seven projects, and revisable.
 | Q2 · tool floor | **declare the current set first**, raise it in a separate round — the floor must exist before it can be raised, and raising it generates findings in seven projects at once | harness |
 | Q3 · the six checks | **`doctor` reports them and never fails** — a check that fires wrongly in a push gate is worse than no check; it earns the gate by being trusted first | harness |
 
-Because rounds 2 onwards are mostly technical, the remaining questions are being
-worked the same way: decided, implemented, and recorded here with the reasoning.
-What will still be put to the owner is anything that is genuinely his — the
-French writing agents (Q10), who commits (Q16), and the scope of the prose gate
-(Q12) — because those are workflow and taste, not engineering.
+Round 2 was put to the owner. Two answers, one delegation.
+
+| q | answer | decided by |
+|---|---|---|
+| Q10 · French | **both, as two skills** — translation has a source text and an equivalence to judge, writing does not; they are different jobs with different quality criteria | harness, on "do your best" |
+| Q16 · commits | **keep as-is.** The generator never commits; every project stays fully staged so a commit is always a coherent snapshot. The owner reviews and commits | owner |
+| next | **the floor: shape classification first, then the WP-native tool set** | owner |
+
+Everything remaining is engineering and is being worked the same way as round 1:
+decided, implemented, recorded here with the reasoning.

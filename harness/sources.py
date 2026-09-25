@@ -252,17 +252,20 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     # A custom webpack config is needed only where one bundle is not enough.
     # `wp-scripts build` takes a single entry, so a plugin with a second script
-    # that must be its own file declares it here. The condition is the presence
-    # of that script, not a project name: the file appearing is what makes the
-    # entry necessary, and the config disappears again if it goes.
+    # that must be its own file declares it here.
+    #
+    # The condition is the shape, not the presence of one named file. It used to
+    # be `assets/src/js/safe-mode-augment.js` existing, which was true of
+    # updatronix-pro and of no other plugin -- by accident rather than by rule,
+    # and it would have stopped being true the day a second plugin added a
+    # second entry. `plugin-multi-entry` is derived from the same fact and
+    # applies to any plugin that has it.
     SourceFile(
         klass=OWNED,
         src="plugin/config__webpack.config.js",
         dest=".config/webpack.config.js",
         scope=_scopes("plugin"),
-        condition=lambda project: (
-            project.root / "assets/src/js/safe-mode-augment.js"
-        ).is_file(),
+        condition=lambda project: project.shape == "plugin-multi-entry",
         note="extra webpack entries; only where a plugin has more than one bundle",
     ),
     # --- PHP standards: one ruleset for every project (DESIGN section 6) -----
