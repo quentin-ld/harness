@@ -339,9 +339,18 @@ class FleetSkillTest(FixtureMixin):
     def test_every_fleet_skill_is_a_valid_document(self) -> None:
         # A fleet skill ships to every project: a broken frontmatter here is
         # broken everywhere, and the mirror refuses to write an invalid one.
+        #
+        # Rendered before parsing, because a fleet skill IS a template — the
+        # writer renders it, and `SkillDoc` treats a surviving `{{token}}` as an
+        # error on purpose. Parsing the raw template instead failed every skill
+        # that legitimately names a project fact, such as `release`, which has
+        # to say which file carries the version.
+        facts = self.make_project("plugin").facts("0.0.0")
         for source in fleet_skills():
             folder = Path(source.src).parent.name
-            text = (SOURCES_DIR / source.src).read_text(encoding="utf-8")
+            text = R.render_tokens(
+                (SOURCES_DIR / source.src).read_text(encoding="utf-8"), facts
+            )
             document = SkillDoc.parse(text, fallback_name=folder)
             with self.subTest(skill=folder):
                 self.assertEqual(document.errors(folder=folder), [])
