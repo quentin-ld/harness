@@ -50,6 +50,11 @@ _PHPUNIT_CONFIGS = (
 )
 
 
+# docs/TOOLCHAIN.md, in the one form a machine can check. The document is the
+# contract; this is the part of it that is a number.
+PHPSTAN_LEVEL_FLOOR = 6
+
+
 @dataclass(frozen=True)
 class Finding:
     """One disagreement, with the file that would be edited to settle it."""
@@ -72,6 +77,7 @@ def inspect(project: Project) -> list[Finding]:
         _text_domain_matches_its_use,
         _lock_newer_than_manifest,
         _tests_directory_without_a_config,
+        _phpstan_level_at_or_above_the_floor,
     ):
         found.extend(check(project))
     return found
@@ -286,3 +292,45 @@ def _tests_directory_without_a_config(project: Project) -> list[Finding]:
             "tests/",
         )
     ]
+
+
+# --- 7 · a PHPStan level below the floor ------------------------------------
+# Not a defect anyone would have caught by looking: the three plugins were on
+# level 6 and the four themes on 5, and nothing compared them, because a level
+# is a number in a file that no gate had an opinion about. Raising the themes
+# cost nothing -- zero findings in all four -- so the drift was purely
+# accidental, which is the sort that never gets noticed and never gets fixed.
+def _phpstan_level_at_or_above_the_floor(project: Project) -> list[Finding]:
+    config = project.root / ".config/phpstan.neon"
+    if not config.is_file():
+        return []
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+
+    match = re.search(r"^[ \t]*level:[ \t]*(\d+)", text, re.MULTILINE)
+    if not match:
+        # `level` is optional in PHPStan; its absence means 0, which is below
+        # any floor. A config that sets rules instead of a level is a different
+        # shape and does not trip this.
+        if "rules:" in text or "includes:" in text:
+            return []
+        return [
+            Finding(
+                "phpstan-level",
+                f"no level declared; PHPStan defaults to 0, floor is {PHPSTAN_LEVEL_FLOOR}",
+                ".config/phpstan.neon",
+            )
+        ]
+
+    level = int(match.group(1))
+    if level < PHPSTAN_LEVEL_FLOOR:
+        return [
+            Finding(
+                "phpstan-level",
+                f"level {level}, floor is {PHPSTAN_LEVEL_FLOOR} (docs/TOOLCHAIN.md)",
+                ".config/phpstan.neon",
+            )
+        ]
+    return []

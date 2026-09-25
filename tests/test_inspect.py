@@ -278,5 +278,43 @@ class StaleLockTest(InspectFixture):
         self.assertEqual(self.checks(project, "stale-lock"), [])
 
 
+class PhpstanLevelTest(InspectFixture):
+    """The floor is a number in docs/TOOLCHAIN.md and in one constant here."""
+
+    def test_a_level_below_the_floor_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 5\n")
+        found = self.checks(project, "phpstan-level")
+        self.assertEqual(len(found), 1)
+        self.assertIn("floor is 6", found[0].detail)
+
+    def test_the_floor_itself_is_accepted(self) -> None:
+        project = self.plugin()
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 6\n")
+        self.assertEqual(self.checks(project, "phpstan-level"), [])
+
+    def test_above_the_floor_is_accepted(self) -> None:
+        project = self.plugin()
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tlevel: 8\n")
+        self.assertEqual(self.checks(project, "phpstan-level"), [])
+
+    def test_no_level_and_no_rules_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, ".config/phpstan.neon", "parameters:\n\tmemoryLimit: 2G\n")
+        self.assertEqual(len(self.checks(project, "phpstan-level")), 1)
+
+    def test_a_config_setting_rules_instead_of_a_level_is_left_alone(self) -> None:
+        project = self.plugin()
+        self.write(
+            project,
+            ".config/phpstan.neon",
+            "includes:\n\t- vendor/phpstan/phpstan-strict-rules/rules.neon\n",
+        )
+        self.assertEqual(self.checks(project, "phpstan-level"), [])
+
+    def test_no_config_is_not_this_checks_business(self) -> None:
+        self.assertEqual(self.checks(self.plugin(), "phpstan-level"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
