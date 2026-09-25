@@ -84,6 +84,17 @@ SOURCES: tuple[SourceFile, ...] = (
         mode=0o755,
         note="backend resolution + gate dispatch, bash, no dependencies",
     ),
+    # Three plugins each carried a copy of this, differing by one comment, and
+    # the themes had none — so `bin/harness setup` could not provision a theme's
+    # test stack at all, and a theme could not have tests.
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/install-wp-tests.sh",
+        dest="bin/install-wp-tests.sh",
+        scope=_scopes(ALL),
+        mode=0o755,
+        note="the WordPress test library and a matching core",
+    ),
     SourceFile(
         klass=OWNED,
         src="common/runtime/bin__check-test-antipatterns.php",
