@@ -593,6 +593,23 @@ HARNESS_BESPOKE_TOOLS=(
 	"friendsofphp/php-cs-fixer"
 )
 
+# The npm half of the same contract.
+#
+# The build belongs to `@wordpress/scripts` on both sides of the fleet, and the
+# plugins already prove the shape: `wp-scripts build assets/src/index.js
+# --output-path=assets/build` keeps the `assets/` layout rather than adopting
+# the tool's own `src/` to `build/` convention, so the PHP that enqueues the
+# assets keeps pointing where it always did.
+#
+# The themes still run esbuild, sass and six postcss plugins behind a script
+# whose JavaScript step is `async () => ({ errors: [], warnings: [] })` — a
+# no-op that prints "JavaScript build completed". Replacing that with the tool
+# the plugins already use is D8, and finding out that it was missing meant
+# reading npm's output rather than the project's.
+HARNESS_NPM_REQUIREMENTS=(
+	"@wordpress/scripts"
+)
+
 # Composer plugins this fleet answers for, rather than leaving to a prompt.
 #
 # Composer refuses to finish an install while a package's plugin is undecided,
@@ -672,6 +689,33 @@ _ensure_dev_toolchain() {
 		warn "  and the scripts that call it, together:"
 		warn "    bin/harness composer remove --dev ${tool}"
 	done
+
+	_ensure_npm_toolchain
+}
+
+# The npm half, checked the same way and for the same reason.
+#
+# `node_modules` existing is not the same as the toolchain being installed: a
+# project that ran `npm install` before the requirement was declared has a full
+# tree and no `@wordpress/scripts`, and `bin/harness build` then fails on
+# `wp-scripts: not found` rather than on anything to do with the build.
+_ensure_npm_toolchain() {
+	local manifest="$PROJECT_ROOT/package.json"
+	if [[ ! -f "$manifest" ]]; then
+		return 0
+	fi
+
+	local missing=() package
+	for package in "${HARNESS_NPM_REQUIREMENTS[@]}"; do
+		grep -q "\"$package\"" "$manifest" || missing+=("$package")
+	done
+	if [[ ${#missing[@]} -eq 0 ]]; then
+		return 0
+	fi
+
+	step "Adding the npm toolchain (${#missing[@]} package(s))"
+	printf '  %s\n' "${missing[@]}"
+	run npm install --save-dev "${missing[@]}"
 }
 
 # Installs WordPress core and the test library, and creates the test database.
