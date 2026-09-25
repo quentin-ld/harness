@@ -65,13 +65,26 @@ managed file is assigned exactly one class:
 | class | behaviour | example |
 |---|---|---|
 | `owned` | fully generated; hand edits are overwritten | `bin/harness`, `.githooks/*`, `.reasonix/skills/**` |
-| `block` | only the region between `<!-- harness:start -->` / `<!-- harness:end -->` is rewritten | `AGENTS.md`, `workflow.md`, `tests/README.md` |
+| `block` | only the region between `<!-- harness:start -->` / `<!-- harness:end -->` is rewritten | `AGENTS.md`, `workflow.md`, `README.md` |
 | `merge` | a declared set of keys is merged into a structured file, everything else is untouched | `composer.json` `scripts`, `package.json` `scripts` |
 | `adopt` | never written; only checked against a policy and reported as drift | `.config/phpstan.neon`, `.distignore` |
-| `seed` | written once if absent, then the project's; never rewritten, never drift | `.config/phpcs-project.xml` |
+| `seed` | written once if absent, then the project's; never rewritten, never drift | `.config/phpcs-project.xml`, `README.md` |
 
 The `block` class already exists in these repos as `<!-- graft:start -->`; it is
 generalised, not invented.
+
+One destination carries **two** sources when they are ordered rather than
+competing. `README.md` is `seed`ed once with a skeleton — a project with no
+README has no onboarding at all — and the marked region inside it is then
+`block`-managed. The skeleton is written first on purpose, because the block
+fills the empty markers it leaves behind, and a test asserts that order. Any
+other pair on one destination is two sources disagreeing about one file.
+
+A `block` written into a document that has no region yet lands where a reader
+would look for it: before the earliest of `## Support`, `## Contributing`,
+`## License` or `## Changelog` if the document has one, appended only when it
+does not. Appending put the development section of a README after its colophon,
+where it read as an afterthought.
 
 ---
 

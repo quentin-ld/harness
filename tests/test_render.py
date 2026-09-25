@@ -41,6 +41,31 @@ class ReplaceBlockTest(unittest.TestCase):
         self.assertIn("payload", result)
         self.assertLess(result.index("Body"), result.index(R.BLOCK_START))
 
+    def test_inserts_before_a_footer_heading(self) -> None:
+        # A document that ends in a colophon gets the managed region with the
+        # other reference material, not after "Support & Contribution".
+        document = "# Title\n\nBody.\n\n## Support & Contribution\n\nAsk away.\n"
+        result = R.replace_block(document, "payload")
+        self.assertLess(result.index(R.BLOCK_START), result.index("## Support"))
+        self.assertIn("## Support & Contribution", result)
+
+    def test_inserts_before_the_earliest_footer_heading(self) -> None:
+        document = "# T\n\n## License\n\nMIT.\n\n## Support\n\nAsk.\n"
+        result = R.replace_block(document, "payload")
+        self.assertLess(result.index(R.BLOCK_START), result.index("## License"))
+
+    def test_a_heading_named_in_prose_is_not_an_anchor(self) -> None:
+        # These words appear in prose far more often than they appear as
+        # headings, so the match is anchored to the start of a line.
+        document = "# T\n\nSee the ## Support section below.\n\nMore prose.\n"
+        result = R.replace_block(document, "payload")
+        self.assertLess(result.index("More prose."), result.index(R.BLOCK_START))
+
+    def test_a_document_without_a_footer_is_still_appended(self) -> None:
+        result = R.replace_block("# T\n\nProse all the way down.\n", "payload")
+        self.assertTrue(result.startswith("# T"))
+        self.assertLess(result.index("Prose all the way"), result.index(R.BLOCK_START))
+
     def test_replaces_in_place(self) -> None:
         document = f"# Title\n\n{R.BLOCK_START}\nold\n{R.BLOCK_END}\n\nfooter\n"
         result = R.replace_block(document, "new")

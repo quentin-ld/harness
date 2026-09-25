@@ -13,6 +13,18 @@ from typing import Any
 TOKEN_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 BLOCK_START = "<!-- harness:start -->"
 BLOCK_END = "<!-- harness:end -->"
+
+# Headings that end a document's body. A README without a managed region gets
+# one inserted before the earliest of these it has, so the section lands with
+# the other reference material instead of after the colophon. Nothing depends
+# on a project using any of them: with no match the block is appended, which is
+# the only correct answer for a file that is prose all the way down.
+BLOCK_ANCHORS = (
+    "## Support",
+    "## Contributing",
+    "## License",
+    "## Changelog",
+)
 _BLOCK_RE = re.compile(
     re.escape(BLOCK_START) + r".*?" + re.escape(BLOCK_END), re.DOTALL
 )
@@ -76,6 +88,25 @@ def replace_block(document: str, block: str) -> str:
     if not existing:
         if document == "":
             return body + "\n"
+
+        # Before the footer, when the file has one. Appending is right for a
+        # document that is prose all the way down and wrong for one that ends
+        # in a colophon: the managed section would land after "Support &
+        # Contribution" and read as an afterthought. Matched at the start of a
+        # line, because these words appear in prose far more often than they
+        # appear as headings, and the earliest real heading is the one that
+        # ends the body.
+        positions = []
+        for anchor in BLOCK_ANCHORS:
+            match = re.search(rf"^{re.escape(anchor)}", document, re.MULTILINE)
+            if match:
+                positions.append(match.start())
+
+        if positions:
+            at = min(positions)
+            head = document[:at].rstrip("\n") + "\n\n"
+            return head + body + "\n\n" + document[at:]
+
         if document.endswith("\n\n"):
             separator = ""
         elif document.endswith("\n"):

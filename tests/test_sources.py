@@ -23,6 +23,7 @@ from harness.sources import (
     MERGE,
     MIRROR,
     OWNED,
+    SEED,
     SOURCES,
     SOURCES_DIR,
     SourceFile,
@@ -53,6 +54,26 @@ EXECUTABLE = (
     ".githooks/pre-push",
     ".githooks/pre-release",
 )
+
+
+def destination_collisions(sources) -> set[str]:
+    """Destinations two sources disagree about.
+
+    One pair is allowed, and it is ordered rather than ambiguous: a README with
+    no managed region at all has no onboarding, so it is seeded once with a
+    skeleton and the marked region inside it is kept current from then on. The
+    order is the contract, because the block fills the empty markers the
+    skeleton leaves behind, so callers check that separately. Any other pair on
+    one destination is two sources disagreeing about one file.
+    """
+    by_dest: dict[str, list[str]] = {}
+    for source in sources:
+        by_dest.setdefault(source.dest, []).append(source.klass)
+    return {
+        dest
+        for dest, classes in by_dest.items()
+        if len(classes) > 1 and set(classes) != {SEED, BLOCK}
+    }
 
 
 class FixtureMixin(unittest.TestCase):
@@ -119,10 +140,19 @@ class SourceIntegrityTest(FixtureMixin):
 
     def test_no_two_sources_target_the_same_destination_for_one_kind(self) -> None:
         for kind in ("plugin", "theme"):
-            destinations = [s.dest for s in for_project(self.make_project(kind))]
-            duplicates = {d for d in destinations if destinations.count(d) > 1}
+            sources = for_project(self.make_project(kind))
             with self.subTest(kind=kind):
-                self.assertEqual(duplicates, set())
+                self.assertEqual(destination_collisions(sources), set())
+
+            # Order is the contract, not just membership: the skeleton is
+            # written before the block that fills the markers it leaves empty.
+            seeded = [s.klass for s in sources if s.dest == "README.md"]
+            if seeded:
+                self.assertLess(
+                    seeded.index(SEED),
+                    seeded.index(BLOCK),
+                    "the skeleton must be written before the block that fills it",
+                )
 
     def test_executable_sources_declare_an_executable_mode(self) -> None:
         declared = {source.dest: source for source in SOURCES}
@@ -317,9 +347,8 @@ class FleetSkillTest(FixtureMixin):
                 self.assertEqual(document.errors(folder=folder), [])
 
     def test_no_destination_collides_across_classes(self) -> None:
-        destinations = [source.dest for source in for_project(self.make_project("plugin"))]
-        duplicates = {d for d in destinations if destinations.count(d) > 1}
-        self.assertEqual(duplicates, set())
+        collisions = destination_collisions(for_project(self.make_project("plugin")))
+        self.assertEqual(collisions, set())
 
 
 if __name__ == "__main__":

@@ -177,6 +177,24 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         condition=lambda project: (project.root / "workflow.md").is_file(),
     ),
+    # The README is the onboarding, and most of it is prose only the project can
+    # write. Two sources on one file, in this order: a skeleton seeded once
+    # where there is none, then the marked region the harness keeps current. A
+    # seeded skeleton comes out complete because the block is applied second.
+    SourceFile(
+        klass=SEED,
+        src="common/blocks/README.skeleton.md",
+        dest="README.md",
+        scope=_scopes(ALL),
+        note="seeded once, then owned by the project",
+    ),
+    SourceFile(
+        klass=BLOCK,
+        src="common/blocks/README.harness.md",
+        dest="README.md",
+        scope=_scopes(ALL),
+        note="development onboarding; the rest of the README stays hand-written",
+    ),
     # --- package scripts: merged, never replaced ------------------------------
     SourceFile(
         klass=MERGE,
