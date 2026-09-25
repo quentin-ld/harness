@@ -16,6 +16,20 @@ generator is a *sibling* of `wp-content/`, never below it: project discovery
 reads `wp-content/plugins` and `wp-content/themes`, so it is not a project
 and `rollout.toml` never lists it.
 
+## Onboarding a project
+
+`docs/MANIFEST.md` is the contract: the five project shapes, the twenty-two
+sources `sync` writes and what each ownership class means, the migration in
+order, what the migration removes, and — the part worth reading twice — the
+defects the four migrations so far surfaced in projects whose gates were all
+green.
+
+Read it before onboarding anything. Every project added to this fleet goes
+through it, and section 6 lists the checks the harness should be running and
+is not yet.
+
+## Commands
+
 ```bash
 cd ~/_DDEV/_harness/harness
 ./bin/harness projects                 # what the generator can see

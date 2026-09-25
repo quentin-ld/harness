@@ -39,7 +39,18 @@ current = 4
 # the pattern for a shape most of the fleet does not have. holidayinarles-theme
 # was the first choice and is not: it is a child of Homey, last touched in
 # January, and its toolchain predates the rest.
-4 = ["holdmywp-theme", "peashup-theme"]
+# basecoat and basecoat-gp joined the pilot at the owner's request, before the
+# two original pilots were green, and the reason is sound: they are the themes
+# the fleet's own conventions came from. basecoat is the reference for the whole
+# of `workflow.md` and for the command names the merge files carried, and
+# basecoat-gp is the child-theme shape seven of the ten themes have. Onboarding
+# them exercises the migration path against the projects it was designed from
+# rather than against its output.
+#
+# This is the owner overriding the rule above, knowingly. The rule exists so a
+# pattern is not repeated before it is proved; basecoat is where the pattern
+# came from, so it is the one place the order does not have to hold.
+4 = ["holdmywp-theme", "peashup-theme", "basecoat", "basecoat-gp"]
 
 # The other nine, plus the plugin that has not been created yet. They move up
 # only after the pilot is green, which is the same rule as above, one level
@@ -47,8 +58,6 @@ current = 4
 5 = [
     "anrh-theme",
     "atelierdudome-theme",
-    "basecoat",
-    "basecoat-gp",
     "holidayinarles-theme",
     "le-bal-des-temps-daeli-theme",
     "tdf-theme",

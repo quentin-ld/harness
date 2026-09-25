@@ -1,0 +1,175 @@
+# Migration manifest
+
+How to bring a plugin or a theme into the harness without leaving anything
+behind. Read this before touching a project; read DESIGN.md for why the harness
+is shaped the way it is.
+
+Every rule here came from a real migration. The defect table in section 5 is the
+part worth reading twice: each entry was invisible to every gate the project had
+until something finally ran.
+
+---
+
+## 1. The five shapes
+
+Nothing about the migration differs by kind of project except where the table
+says so. What differs is the *shape*, and there are five in this fleet:
+
+| shape | example | what makes it different |
+|---|---|---|
+| plugin | updatronix, zenpress | one entry bundle, `readme.txt`, Plugin Check applies |
+| plugin, extra entries | updatronix-pro | more than one bundle, so a webpack config is generated |
+| standalone block theme | basecoat | `theme.json`, `templates/`, no parent |
+| child theme, parent theme | basecoat-gp | `Template:`, parent handles to depend on |
+| child theme, plain parent | peashup-theme | `Template:`, a hand-written JS file loaded as if it were a build output |
+
+Identify the shape first. Everything below is the same for all five except the
+enqueues and the test bootstrap's parent symlink.
+
+---
+
+## 2. What `harness sync` writes
+
+Twenty-two sources, plus every skill under `sources/skills/` (nine today). The
+class determines what a hand edit means — see DESIGN.md section 2 for the
+classes themselves.
+
+| class | destination | scope | condition |
+|---|---|---|---|
+| owned | `bin/harness` | all | |
+| owned | `bin/install-wp-tests.sh` | all | |
+| owned | `bin/check-test-antipatterns.php` | all | |
+| owned | `.config/zip.js` | all | |
+| owned | `.config/phpcs.xml` | all | |
+| owned | `.githooks/pre-commit`, `pre-push`, `pre-release` | all | |
+| owned | `.agents/docs/audit-checklists.md` | all | |
+| owned | `.agents/skills/<name>/SKILL.md` | all | one per folder in `sources/skills/` |
+| owned | `infection.json5` | all | project has a PHPUnit dir |
+| owned | `.config/webpack.config.js` | plugin | `assets/src/js/safe-mode-augment.js` exists |
+| owned | `tests/bootstrap.php` | theme | |
+| owned | `.config/phpunit.integration.xml.dist` | theme | |
+| block | `AGENTS.md` | all | |
+| block | `workflow.md` | all | file already exists |
+| seed | `README.md` | all | written once, then yours |
+| block | `README.md` | all | runs after the seed, fills the markers |
+| merge | `composer.json`, `package.json` | all | file already exists |
+| lines | `.distignore`, `.gitignore` | all | appends what is missing |
+| seed | `.config/phpcs-project.xml` | all | written once, then yours |
+
+`seed` then `block` on one destination is the only pair allowed to share a file,
+and the order is the contract: the skeleton leaves empty markers and the block
+fills them.
+
+---
+
+## 3. The migration, in order
+
+Do these in sequence. Each one has a check next to it.
+
+1. **Run `harness sync`.** The project is now a harness project. `harness doctor`
+   should list it as adopted.
+2. **Move the build to `@wordpress/scripts`.** Entry points under `assets/src/`,
+   output to `assets/build/`, which is committed. Delete the bespoke toolchain
+   (section 4).
+3. **Point every enqueue at `assets/build/`**, and read the version and
+   dependencies from `index.asset.php` rather than a constant.
+4. **Write the scripts.** The merge files force the orchestration names; the
+   project keeps its own entry points and globs. `npm run build`,
+   `composer run lint:php`, and `npm run test:all` must all run.
+5. **Clear WPCS.** `harness lint:fix` first, then the rest by hand. Zero, not
+   "mostly zero": the pre-commit hook runs it.
+6. **Clear PHPStan.** `harness lint`. Add `scanFiles` stubs or a targeted ignore
+   in `.config/phpstan.neon` for a third-party dependency's types, never a blanket
+   exclusion.
+7. **Write the tests.** An integration suite at minimum, asserting something that
+   could actually fail. A config pointing at a directory with no test in it is
+   worse than no config — see section 5.
+8. **Run `harness suite`, `build`, `zip`.** Then the pre-push hook end to end.
+9. **Stage everything.** The index must equal the working tree, so a commit is a
+   coherent snapshot rather than a half-state.
+
+---
+
+## 4. What the migration removes
+
+The pre-harness toolchain, all of it. A project that keeps half of it keeps the
+half that breaks:
+
+- `.config/esbuild*.js`, `build.js`, `i18n.js`, `terminal.js` — the build
+- `.config/php-cs-fixer.php` and `friendsofphp/php-cs-fixer` from `require-dev`
+- `.config/eslint.js`, `prettier.config.js` — `@wordpress/scripts` owns these
+- the npm dependencies only those used: `esbuild`, `esbuild-sass-plugin`,
+  `chokidar`, `chalk`, `autoprefixer`, `postcss`, `postcss-combine-media-query`,
+  `postcss-merge-rules`, `postcss-sort-media-queries`, `css-declaration-sorter`,
+  `sass`
+- `"type": "module"` from `package.json`, left over from the ESM build scripts
+- the old output directory (`assets/css/`, `assets/js/` when it only held output)
+
+Four bespoke PostCSS plugins have no `@wordpress/scripts` equivalent —
+media-query combining, rule merging, media-query sorting, declaration sorting.
+Dropping them is deliberate: `@wordpress/scripts` supplies autoprefixer, which is
+the one that changes what browsers accept, and rebuilding the rest means
+hand-writing a `postcss.config.js`, which is the same class of bespoke as the
+chain being removed. Output is slightly larger. Say so when you do it.
+
+---
+
+## 5. Defects the migrations found
+
+Each of these shipped in a project that had WPCS, PHPStan and a test suite
+passing. None was visible to a gate. They are the reason to read this file.
+
+| defect | shape | why it was invisible | where it belongs |
+|---|---|---|---|
+| `load_theme_textdomain( 'basecoat', … )` — the parent's domain | child theme | untranslated strings are not an error | step 2, and the child-theme test |
+| `@package Basecoat` in the child | child theme | WPCS reads the tag, not its truth | step 5 |
+| `"version": 2` — a number in `package.json` | block theme | the old toolchain never read it; `read-pkg` demands a string | step 2 |
+| `"type": "module"` | both themes | broke `zip` only, and only after everything else passed | step 2 |
+| entry point for `block-variations.js`, which never existed in git | child theme | the old JS step only linted, never resolved entries | step 2 |
+| `<directory>../tests/Unit</directory>` with no `tests/` at all | plugin | a config is not a test; PHPUnit reported it as a missing directory | step 7 |
+| `composer.lock` out of date | plugin | nothing reads the lock until `composer install` warns | step 4 |
+| `composer.json` named after a different project | theme | hand-copied during a pilot; `composer validate` passes | step 1 |
+| `.config/.phpunit.result.cache` untracked and unignored | themes | it is a cache, so it looks intentional | step 9 |
+| a `.gitignore` with duplicate entries across 400 lines | several | nobody reads a gitignore | step 9 |
+
+Two of these are general lessons rather than one-off mistakes:
+
+**A declaration and its use are two things, and nothing compares them.** The text
+domain appears in `style.css` and again in `load_theme_textdomain()`. The version
+appears in a header, a constant, and two manifests. The package name appears in a
+docblock. Disagreement is silent everywhere.
+
+**A config file can describe something that does not exist.** A PHPUnit suite
+pointing at a missing directory, an esbuild entry pointing at a missing file.
+Both look like configuration, so both look deliberate.
+
+---
+
+## 6. Checks worth encoding
+
+`harness doctor` reports drift, replicas and gaps today. These are the checks the
+defect table implies, in the order they would catch the most:
+
+1. A PHPUnit config whose `<directory>` holds no `*Test.php`.
+2. `composer.json` `name` not matching the project's own slug.
+3. `package.json` `version` not a string, or `type` present.
+4. `load_theme_textdomain()`'s domain not matching `style.css`'s `Text Domain:`.
+5. A `composer.lock` older than its `composer.json`.
+6. `phpunit_dir` detected but no test config anywhere.
+
+None of these is implemented yet. They are cheap, they are all readable without
+running anything, and each one would have caught something in section 5.
+
+---
+
+## 7. Project-specific surfaces
+
+The harness writes the baseline. What a project adds belongs in its own
+`AGENTS.md`, which every generated skill points at for exactly this reason:
+capability names, REST namespaces, custom tables, licensing, updater endpoints,
+block bindings. Nothing generated names them, because nothing generated should
+know them.
+
+A skill that needs a project fact uses a token — `{{PROJECT_PREFIX}}`,
+`{{PROJECT_MAIN_FILE}}`, `{{PROJECT_VERSION_CONST}}` — and `harness/harness/project.py`
+is the list. A generated file that names one project is the bug, not the fix.
