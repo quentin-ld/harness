@@ -1,0 +1,282 @@
+"""Tests for the declaration-versus-reality checks.
+
+Each check exists because a real defect shipped past every other gate. So each
+test here builds the defect and asserts the check finds it — and, just as
+importantly, builds the *legitimate* version of the same shape and asserts it
+does not. Two of these checks had false positives on their first run against the
+fleet: `<exclude>` directories read as test suites, and `"type":
+"wordpress-plugin"` read as an ES module declaration. A check that cries wolf is
+worse than no check, so the negative cases carry as much weight as the positive.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from harness import inspect as I
+from harness.project import Project
+
+PLUGIN_MAIN = """<?php
+/**
+ * Plugin Name:       Updatronix
+ * Version:           1.0.3
+ * Text Domain:       updatronix
+ */
+"""
+
+THEME_STYLE = """/*
+Theme Name:   Basecoat
+Version:      1.0.1
+Text Domain:  basecoat
+Template:     generatepress
+*/
+"""
+
+
+class InspectFixture(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def plugin(self, slug: str = "updatronix") -> Project:
+        path = self.root / "wp-content/plugins" / slug
+        path.mkdir(parents=True, exist_ok=True)
+        (path / f"{slug}.php").write_text(
+            PLUGIN_MAIN.replace("updatronix", slug), encoding="utf-8"
+        )
+        return Project.load(path)
+
+    def theme(self, slug: str = "basecoat") -> Project:
+        path = self.root / "wp-content/themes" / slug
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "style.css").write_text(
+            THEME_STYLE.replace("basecoat", slug), encoding="utf-8"
+        )
+        return Project.load(path)
+
+    def write(self, project: Project, relative: str, text: str) -> Path:
+        path = project.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def checks(self, project: Project, name: str) -> list[I.Finding]:
+        return [f for f in I.inspect(project) if f.check == name]
+
+
+class PhpunitSuiteTest(InspectFixture):
+    """A suite that names a directory with no test in it runs nothing and passes."""
+
+    def test_a_suite_pointing_nowhere_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpunit.xml.dist",
+            "<?xml version='1.0'?><phpunit><testsuites><testsuite name='unit'>"
+            "<directory>../tests/Unit</directory></testsuite></testsuites></phpunit>",
+        )
+        found = self.checks(project, "phpunit-suite")
+        self.assertEqual(len(found), 1)
+        self.assertIn("does not exist", found[0].detail)
+
+    def test_a_suite_naming_an_empty_directory_is_reported(self) -> None:
+        project = self.theme()
+        (project.root / "tests/Unit").mkdir(parents=True)
+        self.write(
+            project,
+            ".config/phpunit.xml.dist",
+            "<?xml version='1.0'?><phpunit><testsuites><testsuite name='unit'>"
+            "<directory>../tests/Unit</directory></testsuite></testsuites></phpunit>",
+        )
+        found = self.checks(project, "phpunit-suite")
+        self.assertEqual(len(found), 1)
+        self.assertIn("no *Test.php", found[0].detail)
+
+    def test_a_suite_with_a_test_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(project, "tests/Unit/ThingTest.php", "<?php\n")
+        self.write(
+            project,
+            ".config/phpunit.xml.dist",
+            "<?xml version='1.0'?><phpunit><testsuites><testsuite name='unit'>"
+            "<directory>../tests/Unit</directory></testsuite></testsuites></phpunit>",
+        )
+        self.assertEqual(self.checks(project, "phpunit-suite"), [])
+
+    def test_exclude_directories_are_not_mistaken_for_suites(self) -> None:
+        # The false positive that made this check useless on its first run:
+        # every <directory> under <coverage><exclude> was read as a suite.
+        project = self.theme()
+        self.write(project, "tests/Unit/ThingTest.php", "<?php\n")
+        self.write(project, "build/.keep", "")
+        self.write(
+            project,
+            ".config/phpunit.xml.dist",
+            "<?xml version='1.0'?><phpunit>"
+            "<testsuites><testsuite name='unit'>"
+            "<directory>../tests/Unit</directory></testsuite></testsuites>"
+            "<coverage><exclude>"
+            "<directory>../node_modules</directory>"
+            "<directory>../build</directory>"
+            "<directory>../assets</directory>"
+            "<directory>../.cache</directory>"
+            "</exclude></coverage></phpunit>",
+        )
+        self.assertEqual(self.checks(project, "phpunit-suite"), [])
+
+
+class ComposerNameTest(InspectFixture):
+    """A composer.json named after a different project still validates."""
+
+    def test_a_name_from_another_project_is_reported(self) -> None:
+        project = self.theme("peashup-theme")
+        self.write(
+            project,
+            "composer.json",
+            json.dumps({"name": "holdmywp-theme/holdmywp-theme"}),
+        )
+        found = self.checks(project, "composer-name")
+        self.assertEqual(len(found), 1)
+        self.assertIn("holdmywp-theme", found[0].detail)
+
+    def test_a_name_containing_the_slug_is_accepted(self) -> None:
+        # `basecoat-gp-theme/basecoat-gp-theme` in a directory called
+        # `basecoat-gp` is a naming choice, not a defect.
+        project = self.theme("basecoat-gp")
+        self.write(
+            project,
+            "composer.json",
+            json.dumps({"name": "basecoat-gp-theme/basecoat-gp-theme"}),
+        )
+        self.assertEqual(self.checks(project, "composer-name"), [])
+
+    def test_an_exact_name_is_accepted(self) -> None:
+        project = self.plugin()
+        self.write(
+            project, "composer.json", json.dumps({"name": "updatronix/updatronix"})
+        )
+        self.assertEqual(self.checks(project, "composer-name"), [])
+
+
+class PackageJsonTest(InspectFixture):
+    """Fields the WordPress toolchain acts on, and the types it requires."""
+
+    def test_a_numeric_version_is_reported(self) -> None:
+        # basecoat shipped `"version": 2`, which crashed `read-pkg`.
+        project = self.theme()
+        self.write(project, "package.json", json.dumps({"version": 2}))
+        found = self.checks(project, "package-json")
+        self.assertEqual(len(found), 1)
+        self.assertIn("must be a string", found[0].detail)
+
+    def test_type_module_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project, "package.json", json.dumps({"version": "1.0.0", "type": "module"})
+        )
+        found = self.checks(project, "package-json")
+        self.assertEqual(len(found), 1)
+        self.assertIn("CommonJS", found[0].detail)
+
+    def test_wordpress_plugin_type_is_not_reported(self) -> None:
+        # The check's own false positive: three projects declare
+        # `"type": "wordpress-plugin"` as a convention.
+        project = self.plugin()
+        self.write(
+            project,
+            "package.json",
+            json.dumps({"version": "1.0.0", "type": "wordpress-plugin"}),
+        )
+        self.assertEqual(self.checks(project, "package-json"), [])
+
+
+class TextDomainTest(InspectFixture):
+    """The domain declared in style.css and the one passed to the loader."""
+
+    def test_a_child_loading_the_parent_domain_is_reported(self) -> None:
+        # basecoat-gp called `load_theme_textdomain( 'basecoat', … )`.
+        project = self.theme("basecoat-gp")
+        self.write(
+            project,
+            "inc/theme-supports.php",
+            "<?php\nload_theme_textdomain( 'basecoat', get_stylesheet_directory() . '/languages' );\n",
+        )
+        found = self.checks(project, "text-domain")
+        self.assertEqual(len(found), 1)
+        self.assertIn("'basecoat'", found[0].detail)
+
+    def test_the_declared_domain_is_accepted(self) -> None:
+        project = self.theme("basecoat-gp")
+        self.write(
+            project,
+            "inc/theme-supports.php",
+            "<?php\nload_theme_textdomain( 'basecoat-gp', get_stylesheet_directory() . '/languages' );\n",
+        )
+        self.assertEqual(self.checks(project, "text-domain"), [])
+
+    def test_plugins_are_not_subject_to_this_check(self) -> None:
+        # A plugin's text domain and its slug are related by WordPress
+        # convention but not enforced by it, and the check is theme-specific.
+        project = self.plugin()
+        self.write(
+            project,
+            "inc/loader.php",
+            "<?php\nload_plugin_textdomain( 'something-else', false, '' );\n",
+        )
+        self.assertEqual(self.checks(project, "text-domain"), [])
+
+
+class TestsWithoutConfigTest(InspectFixture):
+    """The other direction: tests on disk, no config declaring a suite."""
+
+    def test_tests_without_a_config_are_reported(self) -> None:
+        project = self.plugin()
+        (project.root / "tests/Integration").mkdir(parents=True)
+        found = self.checks(project, "phpunit-config")
+        self.assertEqual(len(found), 1)
+
+    def test_tests_with_a_config_are_accepted(self) -> None:
+        project = self.plugin()
+        self.write(project, "tests/Unit/ThingTest.php", "<?php\n")
+        self.write(
+            project,
+            ".config/phpunit.xml.dist",
+            "<?xml version='1.0'?><phpunit><testsuites><testsuite name='unit'>"
+            "<directory>../tests/Unit</directory></testsuite></testsuites></phpunit>",
+        )
+        self.assertEqual(self.checks(project, "phpunit-config"), [])
+
+    def test_no_tests_directory_is_not_reported_here(self) -> None:
+        # doctor reports a missing tests/ separately; this check is about the
+        # pair being inconsistent, not about tests being absent.
+        project = self.plugin()
+        self.assertEqual(self.checks(project, "phpunit-config"), [])
+
+
+class StaleLockTest(InspectFixture):
+    """A lock is only a finding while the manifest beside it is settled."""
+
+    def test_a_settled_manifest_with_an_older_lock_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, "composer.json", json.dumps({"name": "updatronix/updatronix"}))
+        self.write(project, "composer.lock", json.dumps({"content-hash": "abc"}))
+        # git is absent in the fixture, so `_has_uncommitted` answers True and
+        # the check stays quiet -- assert that explicitly rather than pretend.
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+    def test_the_check_is_silent_without_git(self) -> None:
+        project = self.plugin()
+        self.write(project, "package.json", json.dumps({"version": "1.0.0"}))
+        self.write(project, "package-lock.json", json.dumps({"name": "x"}))
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

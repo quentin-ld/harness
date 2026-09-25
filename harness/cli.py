@@ -17,6 +17,7 @@ from harness.registry import (
 )
 from harness.render import RenderError
 from harness.rollout import RolloutError, load as load_rollout
+from harness.inspect import inspect as inspect_project
 from harness.sources import audit_skills
 from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
 from harness import skills as skills_pkg
@@ -235,6 +236,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             findings.append(
                 f"{project.slug}: {label}: {problem.level}: {problem.message}"
             )
+        # Declarations that disagree with reality. Read, never run: see
+        # harness/inspect.py for why each one exists.
+        for found in inspect_project(project):
+            findings.append(f"{project.slug}: {found}")
         for replica in replicas.get(project.root, []):
             same = "same commit" if replica.commit == project.commit else "DIVERGED"
             findings.append(

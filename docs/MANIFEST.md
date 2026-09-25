@@ -1,8 +1,18 @@
 # Migration manifest
 
 How to bring a plugin or a theme into the harness without leaving anything
-behind. Read this before touching a project; read DESIGN.md for why the harness
-is shaped the way it is.
+behind. Read this before touching a project.
+
+Three documents, three jobs:
+
+| document | answers |
+|---|---|
+| **this one** | how to migrate a project, and what the migrations found |
+| `REQUIREMENTS.md` | what the owner asked the harness to be, numbered, with provenance |
+| `GAP-ANALYSIS.md` | each of those needs against the harness as it is, and what closing it costs |
+| `DESIGN.md` | why the harness is shaped the way it is — the frozen decisions |
+
+Where they disagree, DESIGN.md wins and this file is a bug.
 
 Every rule here came from a real migration. The defect table in section 5 is the
 part worth reading twice: each entry was invisible to every gate the project had
@@ -25,6 +35,18 @@ says so. What differs is the *shape*, and there are five in this fleet:
 
 Identify the shape first. Everything below is the same for all five except the
 enqueues and the test bootstrap's parent symlink.
+
+**The generator does not classify these itself.** It knows `plugin` or `theme`
+and nothing finer, so every shape-specific decision is expressed as a condition
+on a file existing — `webpack.config.js` is generated when
+`assets/src/js/safe-mode-augment.js` is present, which is true of Pro and of no
+other plugin by coincidence rather than by rule. GAP-ANALYSIS.md calls this R9,
+and it is the change that would let R5, R6 and R8 be built at all: a `shape`
+field on the project, derived from files already present, that sources can
+condition on directly.
+
+Until then, a condition that names one file is a symptom. It means the
+classification is missing, not that the file is special.
 
 ---
 
@@ -159,6 +181,12 @@ defect table implies, in the order they would catch the most:
 
 None of these is implemented yet. They are cheap, they are all readable without
 running anything, and each one would have caught something in section 5.
+
+They are also the shortest path to the one requirement with no mechanism behind
+it. The owner's stated goal is to express a need and be confident in the result
+(`REQUIREMENTS.md` R28), and confidence is a property of coverage of the failure
+modes. Section 5 is the failure modes, measured. Six checks would close six of
+them in an afternoon; a new platform would not close any.
 
 ---
 
