@@ -286,6 +286,21 @@ _require_config() {
 	printf '%s' "$found"
 }
 
+# A project whose tests are all integration tests has no unit suite, and one
+# whose tests are all unit tests has no integration suite. Both are complete
+# projects, and the gate that decides is the pre-push one — `bin/harness suite`
+# — which runs whichever the project has.
+#
+# So a missing suite is an error only when there is no suite at all. Failing on
+# either instead made `npm run test:all` unsatisfiable for two themes and for
+# the Pro plugin, and a gate nobody can pass is a gate everybody ignores.
+# Nothing is skipped quietly: the note names the suite that does exist.
+_missing_suite_note() {
+	local missing="$1" existing="$2"
+	info "${PROJECT_SLUG} has no ${missing} suite; its tests are ${existing} tests."
+	info "Nothing is skipped: bin/harness ${existing}, or bin/harness suite."
+}
+
 _require_binary() {
 	local binary="$1" package="$2"
 	if [[ ! -x "$PROJECT_ROOT/vendor/bin/$binary" ]]; then
@@ -478,7 +493,15 @@ _config_with_tests() {
 
 cmd_test() {
 	local config
-	config="$(_require_config 'PHPUnit' .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"
+	if ! config="$(_find_file .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"; then
+		if _find_file .config/phpunit.integration.xml.dist .config/phpunit.integration.xml phpunit.integration.xml.dist >/dev/null; then
+			_missing_suite_note "unit" "integration"
+			return 0
+		fi
+		fail "no PHPUnit suite wired for ${PROJECT_SLUG}.
+  Neither a unit config nor an integration one exists. Looked for:
+    .config/phpunit.xml.dist and .config/phpunit.integration.xml.dist"
+	fi
 	_require_binary phpunit phpunit/phpunit
 	# A configured suite with no test files reports OK, which is
 	# indistinguishable from a suite that passes. This is the tautology the rest
@@ -517,9 +540,14 @@ cmd_test() {
 cmd_integration() {
 	local config
 	if ! config="$(_find_file .config/phpunit.integration.xml.dist .config/phpunit.integration.xml phpunit.integration.xml.dist)"; then
-		fail "no integration suite wired for ${PROJECT_SLUG}.
-  An integration suite needs its own PHPUnit config plus the WordPress test
-  library. See tests/README.md, or .agents/docs/BUILD.md for the reference."
+		if _find_file .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml >/dev/null; then
+			_missing_suite_note "integration" "unit"
+			return 0
+		fi
+		fail "no PHPUnit suite wired for ${PROJECT_SLUG}.
+  Neither an integration config nor a unit one exists. An integration suite
+  needs its own PHPUnit config plus the WordPress test library; see
+  .config/phpunit.integration.xml.dist after a \`harness sync\`."
 	fi
 	_require_binary phpunit phpunit/phpunit
 
@@ -1592,7 +1620,15 @@ cmd_zip() {
 
 cmd_pcp() {
 	step "Plugin Check"
-	[[ "$PROJECT_KIND" == "plugin" ]] || fail "Plugin Check only applies to plugins"
+	# WordPress.org reviews themes with a different tool, so this cannot run on
+	# one. Failing instead made `npm run test:all` unsatisfiable for every
+	# theme — the same trap as a missing test suite, and the same answer: say
+	# so, name what does apply, and do not fail.
+	if [[ "$PROJECT_KIND" != "plugin" ]]; then
+		info "${PROJECT_SLUG} is a ${PROJECT_KIND}; Plugin Check applies to plugins."
+		info "The PHP standards still apply: bin/harness lint:wpcs."
+		return 0
+	fi
 	require_tool wp
 
 	# Development trees and files are not part of the distributable, so scanning
