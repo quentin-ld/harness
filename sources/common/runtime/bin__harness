@@ -1425,10 +1425,29 @@ cmd_counterfactual() {
 
 	# A failing suite makes every mutation look killed, which is the one way
 	# this gate could report something confidently and wrongly.
-	if ! run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+	#
+	# Bounded, and the two failure modes are told apart. A run that never
+	# returns left the hook sitting there with nothing on screen to explain it —
+	# over thirty minutes on a theme, killed by hand — and reporting that as
+	# "the suite does not pass" would send someone to debug a suite that is
+	# fine. `timeout` is GNU coreutils and present in every image the harness
+	# supports; 124 is its "timed out" status.
+	local coverage_timeout="${HARNESS_COVERAGE_TIMEOUT:-600}"
+	local coverage_status=0
+	run_sh "${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 		--configuration=${config@Q} \
 		--coverage-xml=${coverage_dir@Q} \
-		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null; then
+		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null || coverage_status=$?
+
+	if [[ "$coverage_status" -eq 124 ]]; then
+		fail "the coverage run did not finish in ${coverage_timeout}s.
+  Not slow — stuck: the same suite passes in seconds without --coverage-xml,
+  and under it the PHP process disappears without printing a word.
+  Raise the bound with HARNESS_COVERAGE_TIMEOUT=<seconds> once the cause is
+  known. Until it is, this check cannot say which lines the suite ran, and
+  guessing would be worse than not checking."
+	fi
+	if [[ "$coverage_status" -ne 0 ]]; then
 		fail "the suite does not pass, so a surviving mutation would mean nothing.
   Fix it first: bin/harness ${suite}"
 	fi
