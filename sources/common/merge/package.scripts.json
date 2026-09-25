@@ -4,6 +4,9 @@
 		"harness:verify": "bash bin/harness verify",
 		"harness:pot": "bash bin/harness pot",
 		"harness:zip": "bash bin/harness zip",
-		"setup": "bash bin/harness setup"
+		"setup": "bash bin/harness setup",
+		"zip": "bash bin/harness zip",
+		"build:all": "npm run test:all && composer run make:pot && npm run build",
+		"test:all": "composer run verify:all && composer run lint:pcp && npm run lint && npm run lint:css && npm run format"
 	}
 }

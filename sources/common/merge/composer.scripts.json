@@ -14,6 +14,9 @@
 		"test": "bash bin/harness test",
 		"test:integration": "bash bin/harness integration",
 		"test:coverage": "bash bin/harness coverage",
-		"test:coverage:integration": "bash bin/harness coverage --suite=integration"
+		"test:coverage:integration": "bash bin/harness coverage --suite=integration",
+		"test:all": ["@test", "@test:integration"],
+		"verify:php": ["@lint:php", "@test"],
+		"verify:all": ["@lint:php", "@test", "@test:integration"]
 	}
 }
