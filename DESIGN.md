@@ -3,12 +3,39 @@
 Generator, registry and skill distillery that produces and maintains the agent
 harness of every WordPress project on this machine.
 
-Status: **frozen** (round 1 + round 2). Changing a decision below requires a new
-entry in `docs/adr/`, not an edit in place.
+Status: **frozen** (round 1 + round 2), **and amended**. Changing a decision
+below requires a new entry in `docs/adr/`, not an edit in place.
+
+**The ADRs are the authority where they change this document.** Each affected
+section carries a pointer under its heading, and the original text is kept so the
+change is visible rather than silent. `docs/ETAT-DES-LIEUX.md` is the situation
+report and `docs/MANIFEST.md` §2 is the sources contract; where this document and
+its ADRs disagree with either, they win and the other is the bug.
+
+| ADR | section | what it changes |
+|---|---|---|
+| 0001 | §2, §10 | the `mirror` class; the site root as a sync target |
+| 0002 | §10 | the rollout order is **enforced**, and the stages are `rollout.toml`'s |
+| 0003 | §3, §5, §6 | the runtime resolves its tools, its config and its coverage driver itself |
+| 0004 | §6 | packaging reads `.distignore`, not a second list — **superseded by 0008** |
+| 0005 | §7, §10 | fleet skills: authored once here, identical in every project |
+| 0006 | §5 | the runtime produces the coverage, Infection consumes it |
+| 0007 | §0, §1 | the generator lives inside the site it generates |
+| 0008 | §6 | packaging is `wp dist-archive` for a plugin too; `plugin-zip` is not used |
+| 0009 | §4, §5, §6 | a plugin carries a test layer, a theme does not |
+| 0010 | §4, §5 | `pre-push` lints the project, not the diff; the budgets are targets |
+| 0011 | §0, §1, §9 | the generator's suite is `unittest`, not `pytest` |
+| 0012 | §7, §8, §9 | the generator is not a project: no `.agents/skills/`, no graft index |
+| 0013 | §2 | the `lines` class; `.distignore` is `lines`, not `adopt` |
+| 0014 | §3 | the runtime resolves the backend itself; `.config/local-wp-cli.sh` is gone |
 
 ---
 
 ## 0. The constraint that shapes everything
+
+> **Amended by [ADR 0007](adr/0007-generator-inside-the-site.md)** (the generator
+> lives inside the site it generates) and **[ADR 0011](adr/0011-the-suite-is-unittest.md)**
+> (stdlib only applies to the generator's own suite too: `unittest`, not `pytest`).
 
 The owner is the only person who has this repository. Every other developer
 clones **one** project and must be able to build, lint, test, translate and
@@ -31,6 +58,10 @@ a **bug to fix**, not a pattern to replicate: a developer who clones
 ---
 
 ## 1. Layers
+
+> **Amended by [ADR 0007](adr/0007-generator-inside-the-site.md)** and
+> **[ADR 0011](adr/0011-the-suite-is-unittest.md)**. The generator is fourteen
+> Python modules; the two runtimes below are unchanged.
 
 ```
 ~/_DDEV/_harness/harness/           the generator (owner only, private repo)
@@ -58,6 +89,11 @@ Python is used where the artifact is *management*; bash where the artifact must
 ---
 
 ## 2. Ownership classes
+
+> **Amended by [ADR 0001](adr/0001-mirror-class-and-site-target.md)** (the `mirror`
+> class) and **[ADR 0013](adr/0013-the-lines-class.md)** (the `lines` class, and
+> `.distignore` is `lines`, not `adopt`). There are **seven** classes; the table
+> below lists five.
 
 `harness sync` writes files, and it must never destroy hand-written work. Every
 managed file is assigned exactly one class:
@@ -90,6 +126,10 @@ where it read as an afterthought.
 
 ## 3. Backend resolution (DDEV first, LocalWP fallback)
 
+> **Amended by [ADR 0003](adr/0003-runtime-stops-trusting-the-environment.md)** and
+> **[ADR 0014](adr/0014-the-runtime-resolves-the-backend.md)**: `.config/local-wp-cli.sh`
+> no longer exists anywhere, and the runtime resolves all three levels itself.
+
 Every command resolves an execution backend before running anything:
 
 ```
@@ -112,6 +152,11 @@ Every command resolves an execution backend before running anything:
 ---
 
 ## 4. Gates (no external CI for verification)
+
+> **Amended by [ADR 0009](adr/0009-plugins-tested-themes-not.md)** (a theme carries
+> no test layer) and **[ADR 0010](adr/0010-pre-push-lints-the-project.md)**
+> (`pre-push` lints the project, not the diff). The budgets are **targets**: the
+> hooks report what they cost and do not fail on it.
 
 Verification is local-only. GitHub Actions keeps exactly one job: the
 WordPress.org deploy on release.
@@ -137,6 +182,11 @@ standalone developer with one setup command.
 ---
 
 ## 5. Anti-tautology rules (machine-enforced)
+
+> **Amended by [ADR 0006](adr/0006-runtime-owns-the-coverage-run.md)** (the runtime
+> owns the coverage run so Infection and `counterfactual` agree) and
+> **[ADR 0009](adr/0009-plugins-tested-themes-not.md)**. This section describes a
+> **plugin**, as it says below.
 
 A test that cannot fail is worse than no test, because it reports coverage.
 
@@ -213,6 +263,11 @@ supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 
 ## 6. WordPress-native toolchain (maximum strictness)
 
+> **Amended by [ADR 0008](adr/0008-packaging-is-wp-dist-archive.md)** and
+> **[ADR 0009](adr/0009-plugins-tested-themes-not.md)**. The packaging row below is
+> **superseded**: `wp dist-archive` packages a plugin and a theme alike, and
+> `wp-scripts plugin-zip` is used by nothing.
+
 The bespoke front-end layer is removed. Every project converges on:
 
 | need | tool | replaces |
@@ -243,6 +298,11 @@ on demand for step debugging, off by default.
 
 ## 7. Skill pipeline
 
+> **Amended by [ADR 0005](adr/0005-fleet-skills.md)** (fleet skills are authored
+> once here) and **[ADR 0012](adr/0012-the-generator-is-not-a-project.md)** (the
+> fleet's own playbooks are generated into the site control plane, not into
+> `.agents/skills/` here).
+
 The owner's skills are canonical in `.agents/skills/<name>/SKILL.md`, written in
 an agent-agnostic frontmatter. `harness sync` generates `.reasonix/skills/<name>/SKILL.md`
 from them. One text, several targets.
@@ -253,7 +313,9 @@ Third-party skills from skills.sh never land in a project directly:
 harness skills search <query>    skills.sh HTTP API (npx skills needs node, absent on the host)
 harness skills fetch <pkg>       into vendor/skills-cache, sha256 + provenance recorded
 harness skills scan <pkg>        deterministic safety scan, no LLM
-harness skills distill <pkg>     rewrite into house format with attribution
+harness skills distil <pkg>      rewrite into house format with attribution
+harness skills promote <pkg>     accept a completed distillation brief
+harness skills list              show the quarantine
 ```
 
 Only the distillate reaches `.agents/skills/`, and only `harness sync` reaches a
@@ -267,6 +329,11 @@ otherwise execute with the owner's permissions.
 ---
 
 ## 8. Documentation mirrors
+
+> **In force.** The mirrors are in `mirrors/`, the two generators moved to
+> `mirrors/tools/` with their URL manifests and tests, and the lookup is
+> `./bin/harness docs find "<query>"`. `mirrors/README.md` is the map; the
+> section below is accurate as written.
 
 `docs-library.md` (2.25 MB) and `wordpress-documentation-style-guide-consolidated.md`
 (1.0 MB) move **out of the project repos** into this one, under
@@ -284,6 +351,12 @@ tests, so a broken rebuild is caught instead of silently shipping.
 
 ## 9. The harness harnesses itself
 
+> **Amended by [ADR 0011](adr/0011-the-suite-is-unittest.md)** (the suite is
+> `unittest`) and **[ADR 0012](adr/0012-the-generator-is-not-a-project.md)** (no
+> `.agents/skills/` and no graft index in this repository). This repository has
+> **one** hook and generates three; that is recorded in `docs/PLUMBING-CONTROL.md`
+> §7 as G2, not acted on — adding one would be adding a gate to its own set.
+
 This repo is not exempt from its own rules. It gets:
 
 - `AGENTS.md` with project facts, workflow and hard rules of its own.
@@ -298,6 +371,11 @@ A generator that is not tested generates untested projects.
 ---
 
 ## 10. Rollout
+
+> **Amended by [ADR 0002](adr/0002-enforced-rollout-order.md)** and
+> **[ADR 0001](adr/0001-mirror-class-and-site-target.md)**. The stages the
+> generator enforces are `rollout.toml`'s, which splits "the ten themes" across
+> stages 4 and 5; the table below is the order they came from.
 
 | step | scope |
 |---|---|
