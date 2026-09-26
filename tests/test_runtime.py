@@ -727,6 +727,19 @@ class PackagingTest(unittest.TestCase):
         body = self.text.split("cmd_zip()", 1)[1].split("\n}", 1)[0]
         self.assertIn("_verify_archive", body)
 
+    def test_plugin_check_excludes_the_directories_that_hang_it(self) -> None:
+        # `.cache/` holds the WordPress test stack `setup` installs -- 219 MB
+        # and 4774 files on updatronix -- and Plugin Check walks all of it, so
+        # `bin/harness pcp` never returned on a provisioned project. The same
+        # command with `.cache` excluded finishes in under two minutes and
+        # passes. Playwright's `artifacts/` and `test-results/`, and the
+        # archive `bin/harness zip` leaves at the project root, are the same
+        # kind of development artefact.
+        body = self.text.split("cmd_pcp()", 1)[1].split("\n}", 1)[0]
+        for directory in (".cache", "artifacts", "test-results"):
+            self.assertIn(directory, body, directory)
+        self.assertIn("${PROJECT_SLUG}.zip", body)
+
     def test_verification_is_anchored_to_the_archive_root(self) -> None:
         # The archive root is the project directory name. Without anchoring,
         # `<slug>/build/` and `<slug>/assets/build/` cannot be told apart --
