@@ -449,7 +449,15 @@ cmd_test_js() {
 	# The fleet is aligned on `@wordpress/scripts` 36 and on Vitest; there is no
 	# Jest anywhere. Carrying both meant carrying two configs, two dependency
 	# sets, and a command that worked for only one generation of the tooling.
-	run npx wp-scripts test-unit-js --config "$PROJECT_ROOT/tests/js/vitest.config.js"
+	#
+	# The `--config` path is relative, on purpose. Every backend lands with the
+	# project as its working directory — `_ddev_exec` passes
+	# `-d "$PROJECT_CONTAINER_DIR"`, and both fallbacks `cd "$PROJECT_ROOT"` —
+	# so a path is valid there. A host-absolute `"$PROJECT_ROOT/…"` is not: it
+	# was the one `run` call in this file that handed `ddev exec` a path that
+	# only exists on the host, and Vite answered with
+	# `Cannot resolve entry module ../../…/tests/js/vitest.config.js`.
+	run npx wp-scripts test-unit-js --config tests/js/vitest.config.js
 }
 
 cmd_antipatterns() {
@@ -1173,7 +1181,8 @@ cmd_e2e() {
 	step "End-to-end (Playwright)"
 	_require_frontend || return 0
 
-	local config="$PROJECT_ROOT/tests/e2e/playwright.config.js"
+	local config_rel="tests/e2e/playwright.config.js"
+	local config="$PROJECT_ROOT/$config_rel"
 	if [[ ! -f "$config" ]]; then
 		info "${PROJECT_SLUG} has no E2E suite; tests/e2e/playwright.config.js does not exist."
 		return 0
@@ -1204,14 +1213,20 @@ cmd_e2e() {
 	# under `.cache/`, which is gitignored and already excluded from the
 	# distributable -- a storage state is a live admin session and must not be
 	# committed.
+	#
+	# Relative paths, like the `--config` above and for the same reason: the
+	# command runs with the project as its working directory in every backend,
+	# and a host-absolute path is not a path inside the container. Playwright
+	# resolved `/home/…/tests/e2e/playwright.config.js` from the container's
+	# filesystem root and reported "does not exist".
 	local state=".cache/e2e/storage-state.json" artifacts=".cache/e2e/artifacts"
 	mkdir -p "$PROJECT_ROOT/.cache/e2e"
 
 	info "site ${base_url}, user ${username}"
 	run_sh "WP_BASE_URL=${base_url@Q} WP_USERNAME=${username@Q} WP_PASSWORD=${password@Q} \
-		STORAGE_STATE_PATH=${PROJECT_ROOT}/${state} \
-		WP_ARTIFACTS_PATH=${PROJECT_ROOT}/${artifacts} \
-		npx playwright test --config ${config@Q} ${*:-}"
+		STORAGE_STATE_PATH=${state} \
+		WP_ARTIFACTS_PATH=${artifacts} \
+		npx playwright test --config ${config_rel@Q} ${*:-}"
 }
 
 # Xdebug is off by default on this machine, on purpose. `ddev xdebug status`

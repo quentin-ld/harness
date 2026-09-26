@@ -128,6 +128,28 @@ class RuntimeTemplateTest(unittest.TestCase):
         ]
         self.assertEqual(offenders, [], f"PROJECT_REL used as a command argument: {offenders}")
 
+    def test_no_backend_command_is_handed_a_host_path(self) -> None:
+        # `run` and `run_sh` execute with the project as their working directory
+        # in every backend, so an argument has to be a path that exists there.
+        # A host path is not: `_ddev_exec` runs inside `/var/www/html`, where
+        # `/home/quentin/...` does not exist.
+        #
+        # Both `test:js` and `e2e` did it -- `--config "$PROJECT_ROOT/…"` -- and
+        # both failed with a "does not exist" from the tool rather than from the
+        # runner: Vite answered `Cannot resolve entry module ../../…`, and
+        # Playwright `/home/…/tests/e2e/playwright.config.js does not exist`.
+        # The fix is a path relative to the project, which is what every other
+        # command already passes.
+        offenders = [
+            line.strip()
+            for line in self.text.splitlines()
+            if not line.lstrip().startswith("#")
+            and re.search(r"\brun(_sh)?\b[^\n]*\$\{?PROJECT_ROOT", line)
+        ]
+        self.assertEqual(
+            offenders, [], f"host paths handed to a backend command: {offenders}"
+        )
+
     def test_mutation_does_not_rely_on_infection_running_the_tests(self) -> None:
         # This used to assert that `--initial-tests-php-options` was passed, so
         # that Infection's own initial run had a coverage driver. The report is
