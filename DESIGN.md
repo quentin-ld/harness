@@ -183,9 +183,10 @@ where it read as an afterthought.
 
 ## 4. Gates (no external CI for verification)
 
-Verification is local-only. GitHub Actions keeps exactly one job per repository:
-the release job — the WordPress.org deploy for the plugins, a release asset for a
-theme that publishes one. It is packaging, not verification.
+Verification is local-only. GitHub Actions is not a CI: three projects carry a
+release workflow — the WordPress.org deploy for `updatronix` and `zenpress`, a
+release asset for `holdmywp-theme` — and the other ten carry none. That is
+packaging, which runs on a release, not verification, which runs before a push.
 
 Three stages, wired through `.githooks/` + `core.hooksPath` (ADR 0010):
 
