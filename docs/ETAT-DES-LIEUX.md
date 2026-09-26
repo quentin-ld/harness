@@ -418,8 +418,8 @@ files with no config are the decision rather than a gap.
 ## 12. What changed in this session
 
 **Seven commits changed behaviour**, each one a real problem rather than a
-preference. Five later commits carry this document, the task file and the audit
-trail; none of them changes a generated file.
+preference. The commits after it carry this document, the task file and the
+audit trail; none of them changes a generated file.
 
 | commit | subject |
 |---|---|
@@ -433,7 +433,7 @@ trail; none of them changes a generated file.
 
 ```bash
 git log --oneline 4a84e77..ffda631 | wc -l   # 7
-git log --oneline ffda631..HEAD              # the five documentation commits
+git log --oneline ffda631..HEAD              # the documentation commits
 ```
 
 The 73 commits before `4a84e77` are the stage-1 to stage-4 history the original
