@@ -4,7 +4,8 @@
 > **broken and repaired**, and what is **still open**, with the command that
 > verifies each claim next to the claim.
 >
-> Written at generator revision `ffda631` (`main`, 80 commits). Every fact below
+> Written at generator revision `ffda631` (`main`, 80 commits), and committed as
+> `a342031` (`main`, 81 commits) with the task file beside it. Every fact below
 > was produced by running the command it cites, in the session that wrote this.
 > Where a figure could not be re-measured — a timing from an earlier session, a
 > defect that no longer reproduces — the text says so instead of asserting it.
