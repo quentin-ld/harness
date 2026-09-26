@@ -1090,7 +1090,7 @@ receive" is true: S4 finds none of the four in any theme, and
 `bin/install-wp-tests.sh` and `infection.json5` are plugin-scoped in
 `sources.py`.
 
-### U5 — `DESIGN.md` §4–§6 and `docs/TOOLCHAIN.md` agree with the hooks, the merges and the requirements. **FINDING (frozen)**
+### U5 — `DESIGN.md` §4–§6 and `docs/TOOLCHAIN.md` agree with the hooks, the merges and the requirements. **FIXED**
 
 ```
 $ sed -n "/^HARNESS_DEV_REQUIREMENTS=(/,/^)/p" sources/common/runtime/bin__harness | grep -c '"'
@@ -1115,11 +1115,13 @@ $ grep -n "def cmd_lint()" -A6 sources/common/runtime/bin__harness | grep _lint_
 ```
 
 `lint` runs over the project's source directories, not the diff. §4 is frozen,
-so this is a finding for the owner and not something to edit: either the hook
-learns to lint the diff, or a new ADR records that it lints the whole project
-because the budget holds. `updatronix-pro`'s `pre-push` took 291 s against §4's
-90 s target, and unlike `pre-commit` the `pre-push` hook reports no budget at
-all. **QUESTION**.
+so the reconciliation is an ADR: **FIXED — ADR 0010**, the owner's decision
+being to record the code as intended rather than to change it. The diff scope
+stays where it means something, in the mutation pair, and the 90 s figure is a
+target rather than a threshold — `updatronix-pro`'s `pre-push` took 291 s, and
+unlike `pre-commit` the hook reports no budget at all. §5's `TOOLCHAIN.md` half
+is green: the thirteen packages, the level-8 floor, the linters' `--max-warnings`,
+`wp dist-archive` and the per-kind merge keys all agree with the code.
 
 ### U6 — the generator's `AGENTS.md` counts and lists match reality. **PASS**
 
@@ -1252,7 +1254,7 @@ said `inspect.py` has six checks where it has eight.
 
 ```
 $ grep -c 'Amended by\|In force' DESIGN.md   # one pointer per affected section
-10
+11
 $ grep -n 'Amended' DESIGN.md | head -3
 36:> **Amended by [ADR 0007](adr/0007-generator-inside-the-site.md)** (the generator
 ```
