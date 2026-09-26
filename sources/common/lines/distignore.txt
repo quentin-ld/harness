@@ -145,3 +145,26 @@ yarn.lock
 *.sql
 *.tar.gz
 *.zip
+
+# --- test and end-to-end artefacts ---
+#
+# Playwright writes both of these beside the project it ran against: a run
+# summary and a failure trace under `test-results/`, and the storage states its
+# global setup records under `artifacts/`. Neither is on the post-condition
+# list in `bin/harness zip` either -- that list is what refuses a leaking
+# archive, and a path absent from it ships with the verifier reporting
+# "no development files", which is exactly what happened to
+# `updatronix/test-results/.last-run.json` and `updatronix/artifacts/`.
+artifacts/
+artifacts
+test-results/
+test-results
+
+# --- stray files that belong to no shipping tree ---
+#
+# Three tracked files referenced by nothing the theme loads. The owner's
+# decision is to keep them in their repositories and keep them out of every
+# release archive.
+generatepress-settings-all-2025-06-12.json
+generatepress-settings-all-2025-11-26.json
+screenshot-min.png

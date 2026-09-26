@@ -477,6 +477,28 @@ class LineAppendTest(SyncFixture):
         self.assertIn("src/\n", self.read())
         self.assertIn("assets/src/", self.read())
 
+    def test_the_archive_excludes_test_and_end_to_end_artefacts(self) -> None:
+        # W19: Playwright writes `test-results/` and `artifacts/` beside the
+        # project that ran it, and neither name was in the template. updatronix
+        # shipped `test-results/.last-run.json` — a tracked, staged run summary
+        # whose own content is `{"status": "passed"}` — inside a release archive
+        # while `bin/harness zip` reported "no development files". The two
+        # directories reach a release by the same route.
+        sync_project(self.project)
+        text = self.read()
+        for entry in ("test-results/", "test-results", "artifacts/", "artifacts"):
+            self.assertIn(f"{entry}\n", text, entry)
+
+    def test_the_archive_excludes_the_stray_files_the_owner_kept(self) -> None:
+        # Three tracked files referenced by nothing the theme loads, on the
+        # owner's decision: kept in their repositories, kept out of every
+        # archive.
+        sync_project(self.project)
+        text = self.read()
+        self.assertIn("generatepress-settings-all-2025-06-12.json\n", text)
+        self.assertIn("generatepress-settings-all-2025-11-26.json\n", text)
+        self.assertIn("screenshot-min.png\n", text)
+
     def test_a_project_without_distignore_gets_one(self) -> None:
         # This used to assert the opposite, and the assertion was the bug: the
         # source was gated on the file already existing, so a project that had

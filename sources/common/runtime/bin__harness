@@ -1898,18 +1898,22 @@ _ARCHIVE_NEVER_AT_ROOT=(
 	'.githooks/'
 	'.git/'
 	'.harness'
+	'artifacts/'
 	'assets/src/'
 	'bin/'
 	'build/'
 	'docs/'
 	'graft/'
 	'node_modules/'
+	'test-results/'
 	'tests/'
 	'vendor/'
 	'.distignore'
 	'AGENTS.md'
 	'composer.json'
 	'composer.lock'
+	'generatepress-settings-all-2025-06-12.json'
+	'generatepress-settings-all-2025-11-26.json'
 	'infection.json5'
 	'package-lock.json'
 	'package.json'
@@ -1917,6 +1921,7 @@ _ARCHIVE_NEVER_AT_ROOT=(
 	'phpcs.xml'
 	'phpstan-bootstrap.php'
 	'phpstan.neon'
+	'screenshot-min.png'
 	'workflow.md'
 )
 
@@ -1939,8 +1944,10 @@ _ARCHIVE_NEVER_AT_ROOT=(
 # caught by the root-anchored list above, where the name is unambiguous.
 _ARCHIVE_NEVER_ANYWHERE=(
 	'.cache'
+	'artifacts'
 	'graft'
 	'node_modules'
+	'test-results'
 	'.git'
 )
 
@@ -1978,7 +1985,13 @@ _verify_archive() {
 		done
 		fail "packaging is not clean; fix .distignore before releasing."
 	fi
-	info "verified: $(grep -c . <<< "$listing") entries, no development files."
+	# The check names what it refused to let through. A verifier that prints
+	# only "verified" is a verifier nobody can tell was looking at the wrong
+	# list -- which is how `test-results/` shipped while this line reported
+	# "no development files".
+	info "verified: $(grep -c . <<< "$listing") entries, none of the $((${#_ARCHIVE_NEVER_AT_ROOT[@]} + ${#_ARCHIVE_NEVER_ANYWHERE[@]})) development paths checked:"
+	info "  never at the archive root: ${_ARCHIVE_NEVER_AT_ROOT[*]}"
+	info "  never at any depth:        ${_ARCHIVE_NEVER_ANYWHERE[*]}"
 }
 
 # Directories moved aside for the duration of the archive, and the trap that

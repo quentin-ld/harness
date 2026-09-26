@@ -618,6 +618,28 @@ class PackagingTest(unittest.TestCase):
     def test_refuses_an_empty_archive(self) -> None:
         self.assertIn("is empty or unreadable", self.text)
 
+    def test_the_verifier_names_the_paths_it_checked(self) -> None:
+        # W19: `test-results/` and `artifacts/` were absent from both lists, so
+        # the archive shipped them while the success line still read "no
+        # development files". Adding the entries is half the fix; the other half
+        # is that the check says what it looked for, so the next missing entry is
+        # visible instead of silent.
+        self.assertIn("development paths checked", self.text)
+        for entry in ("'test-results/'", "'artifacts/'", "'test-results'", "'artifacts'"):
+            self.assertIn(entry, self.text)
+        self.assertIn("_ARCHIVE_NEVER_AT_ROOT[*]", self.text)
+        self.assertIn("_ARCHIVE_NEVER_ANYWHERE[*]", self.text)
+
+    def test_the_verifier_names_the_stray_files_too(self) -> None:
+        # The three tracked files the owner decided to keep in their repositories
+        # and out of every archive are checked by name, not by extension.
+        for entry in (
+            "'screenshot-min.png'",
+            "'generatepress-settings-all-2025-06-12.json'",
+            "'generatepress-settings-all-2025-11-26.json'",
+        ):
+            self.assertIn(entry, self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

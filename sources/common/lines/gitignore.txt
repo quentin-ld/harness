@@ -17,3 +17,15 @@
 # committed; an unanchored `build/` would swallow it, and updatronix has the
 # release in its history where exactly that happened.
 /build/
+
+# Playwright artefacts, written beside the suite that produced them.
+#
+# `test-results/` holds a run summary and any failure trace, and `artifacts/`
+# holds the storage states the global setup records. Both are regenerated on
+# every run and neither is source: `updatronix` had `.last-run.json` staged
+# because nothing said it was an artefact, and both directories reached a
+# release archive for the same reason.
+test-results/
+**/test-results/
+artifacts/
+**/artifacts/
