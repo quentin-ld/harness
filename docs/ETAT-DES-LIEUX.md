@@ -51,7 +51,8 @@ generator — each is clonable alone (`R1`–`R3`, `R30`).
 ├── harness/                           THE GENERATOR (git repository)
 │   ├── harness/                       13 Python files, all of them modules
 │   ├── sources/                       22 declared project sources + 12 skills
-│   ├── tests/                         12 files, 342 unittest cases
+│   ├── tests/                         14 files, 369 unittest cases
+│   ├── mirrors/                       the upstream documentation mirrors (DESIGN 8)
 │   ├── docs/                          specification + ADRs + stage notes
 │   ├── distilled/                     distilled third-party skills
 │   └── rollout.toml                   the adoption order, enforced
@@ -65,7 +66,7 @@ ls -1 harness/harness/*.py | wc -l                       # 13
 python3 -c "from harness import sources; print(len(sources.SOURCES), len(sources.fleet_skills()))"
                                                          # 22 12
 ls -1 tests/*.py | wc -l                                 # 12
-python3 -m unittest discover -s tests -t . 2>&1 | tail -1  # Ran 347 tests ... OK
+python3 -m unittest discover -s tests -t . 2>&1 | tail -1  # Ran 369 tests ... OK
 ```
 
 **Adopted (13)** — every project in the site, at rollout stage 5: `updatronix`,
@@ -772,10 +773,10 @@ done
 ( cd wp-content/plugins/updatronix && bash bin/harness e2e | tail -2 )       # 2 passed
 ```
 
-Generator: **347 tests**, `sync --check` → `in sync`.
+Generator: **369 tests**, `sync --check` → `in sync`.
 
 ```bash
-python3 -m unittest discover -s tests -t .   # OK (347 tests)
+python3 -m unittest discover -s tests -t .   # OK (369 tests)
 ./bin/harness sync --check                   # in sync.
 ```
 
@@ -905,7 +906,7 @@ recorded rather than reproduced.
 ```bash
 # The generator
 cd /home/quentin/_DDEV/_harness/harness
-python3 -m unittest discover -s tests -t .     # OK (347 tests)
+python3 -m unittest discover -s tests -t .     # OK (369 tests)
 ./bin/harness sync --check                     # in sync.
 python3 -m harness doctor --all                # 13 adopted, 0 deferred, nothing but replicas
 

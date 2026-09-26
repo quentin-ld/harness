@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from harness import HARNESS_VERSION
+from harness import docs as docs_pkg
 from harness.project import Project, ProjectError
 from harness.registry import (
     DEFAULT_SITE,
@@ -45,6 +46,40 @@ def _select(projects: list[Project], names: list[str] | None) -> list[Project]:
     if missing:
         raise SystemExit(f"error: unknown project(s): {', '.join(sorted(missing))}")
     return chosen
+
+
+def cmd_docs_find(args: argparse.Namespace) -> int:
+    """Ranked excerpts with line references — DESIGN.md section 8.
+
+    A lookup, never a load. Exit 1 when nothing matched, so a shell can tell a
+    miss from an empty mirror.
+    """
+    excerpts = docs_pkg.find(args.query, limit=args.limit, context=args.context)
+    if args.json:
+        print(
+            json.dumps(
+                [
+                    {
+                        "file": e.path,
+                        "line": e.line,
+                        "score": e.score,
+                        "text": e.text,
+                    }
+                    for e in excerpts
+                ],
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return EXIT_OK if excerpts else EXIT_DRIFT
+    if not excerpts:
+        print(f"no excerpt for {args.query!r}", file=sys.stderr)
+        return EXIT_DRIFT
+    for excerpt in excerpts:
+        print(f"--- {excerpt.label}")
+        print(excerpt.text)
+        print()
+    return EXIT_OK
 
 
 def cmd_projects(args: argparse.Namespace) -> int:
@@ -351,6 +386,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_skills = sub.add_parser("skills", help="discover, fetch and distil third-party skills")
     skills_pkg.add_parser(p_skills)
     p_skills.set_defaults(func=cmd_skills)
+
+    p_docs = sub.add_parser(
+        "docs", help="look up excerpts in the documentation mirrors"
+    )
+    docs_actions = p_docs.add_subparsers(dest="docs_action", required=True)
+    p_find = docs_actions.add_parser(
+        "find", help="ranked excerpts with line references"
+    )
+    p_find.add_argument("query", help="terms; all of them must appear on a line")
+    p_find.add_argument("--limit", type=int, default=10, help="excerpts to return")
+    p_find.add_argument("--context", type=int, default=1, help="lines around each hit")
+    p_find.add_argument("--json", action="store_true", help="machine-readable output")
+    p_find.set_defaults(func=cmd_docs_find)
 
     return parser
 

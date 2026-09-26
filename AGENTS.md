@@ -37,7 +37,7 @@ at run time, the change is wrong.
 | `harness/` | the generator: `project`, `sources`, `render`, `sync`, `skills`, `cli` |
 | `sources/` | the **source of truth** for everything generated into projects |
 | `tests/` | unittest suite; no network except the explicit skills tests |
-| `mirrors/` | large documentation mirrors, moved out of the projects (DESIGN 8) |
+| `mirrors/` | upstream documentation mirrors, out of the projects (DESIGN 8); `./bin/harness docs find "<query>"` looks them up by line |
 | `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
 | `distilled/` | distillation briefs, awaiting promotion into `sources/` |
 | `rollout.toml` | the adoption order, enforced by the generator (ADR 0002) |
