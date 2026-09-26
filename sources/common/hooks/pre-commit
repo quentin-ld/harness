@@ -30,6 +30,29 @@ PHP_FILES=()
 TEST_FILES=()
 JS_FILES=()
 CSS_FILES=()
+
+# Which staged front-end files are linted.
+#
+# The generated `npm run lint` and `npm run lint:css` glob the asset roots
+# ({{PROJECT_ASSET_DIRS}}) and never see a vendored library under
+# `assets/lib/`, an icon font under `assets/fonts/`, or the theme `style.css`.
+# This hook did see them -- it lints whatever is staged -- so a reformatted
+# vendor file passed `npm run lint:css` and failed the commit. That is the same
+# defect class as handing build output to ESLint: a file one gate does not judge
+# and another does. Test sources stay in scope, because nothing else lints them.
+_in_front_end_scope() {
+	local file="$1" dir
+	case "$file" in
+	tests/*) return 0 ;;
+	esac
+	for dir in {{PROJECT_ASSET_DIRS}}; do
+		case "$file" in
+		"$dir"/*) return 0 ;;
+		esac
+	done
+	return 1
+}
+
 for file in "${STAGED[@]}"; do
 	[[ -f "$file" ]] || continue
 	# Generated output is committed, so it is staged, so it arrives here -- and
@@ -47,8 +70,12 @@ for file in "${STAGED[@]}"; do
 		PHP_FILES+=("$file")
 		[[ "$file" == tests/* ]] && TEST_FILES+=("$file")
 		;;
-	*.js | *.jsx | *.ts | *.tsx) JS_FILES+=("$file") ;;
-	*.scss | *.css) CSS_FILES+=("$file") ;;
+	*.js | *.jsx | *.ts | *.tsx)
+		if _in_front_end_scope "$file"; then JS_FILES+=("$file"); fi
+		;;
+	*.scss | *.css)
+		if _in_front_end_scope "$file"; then CSS_FILES+=("$file"); fi
+		;;
 	esac
 done
 

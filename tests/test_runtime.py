@@ -580,6 +580,27 @@ class RuntimeTemplateTest(unittest.TestCase):
             with self.subTest(hook=hook):
                 self.assertIn('"{{PROJECT_KIND}}" == "plugin"', text)
 
+    def test_pre_commit_lints_only_the_projects_own_front_end(self) -> None:
+        # `npm run lint` and `npm run lint:css` glob the asset roots, so a
+        # vendored library under `assets/lib/`, an icon font under
+        # `assets/fonts/`, or the theme `style.css` is never linted by the
+        # project's own gate. The hook linted whatever was staged, so a
+        # reformatted vendor file passed `lint:css` and failed the commit.
+        hook = (SOURCES_DIR / "common/hooks/pre-commit").read_text(encoding="utf-8")
+        self.assertIn('for dir in {{PROJECT_ASSET_DIRS}}; do', hook)
+        # The scope test gates both front-end types...
+        self.assertIn(
+            'if _in_front_end_scope "$file"; then JS_FILES+=("$file"); fi', hook
+        )
+        self.assertIn(
+            'if _in_front_end_scope "$file"; then CSS_FILES+=("$file"); fi', hook
+        )
+        # ...and nothing reaches those arrays without it.
+        self.assertNotIn('*.tsx) JS_FILES+=("$file")', hook)
+        self.assertNotIn('*.css) CSS_FILES+=("$file")', hook)
+        # Test sources stay in scope: nothing else lints them.
+        self.assertIn("tests/*) return 0", hook)
+
     def test_the_ruleset_is_restricted_to_php(self) -> None:
         # PHP_CodeSniffer's default extension list includes `js` and `css`, so
         # without this the WordPress standard is applied to JavaScript and
