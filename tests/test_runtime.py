@@ -261,6 +261,21 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("--skip-initial-tests", body)
         self.assertNotIn("--initial-tests-php-options", body)
 
+    def test_mutation_links_the_config_infection_can_find(self) -> None:
+        # Infection searches `phpUnit.configDir` for `phpunit.xml`,
+        # `phpunit.xml.dist` and a few other spellings, and refuses with
+        # "Could not locate the files phpunit.xml, phpunit.yml, …" otherwise. A
+        # plugin whose only suite is the integration one keeps
+        # `phpunit.integration.xml.dist`, which is not one of them, so zenpress
+        # could never finish its pre-push. The resolved config is linked beside
+        # the original -- so relative `<directory>` paths keep their meaning --
+        # and removed however the command exits.
+        body = self.mutation_command()
+        self.assertIn('ln -s "$(basename "$phpunit_config")"', body)
+        self.assertIn("MUTATION_CONFIG_LINK", body)
+        self.assertIn('rm -f "$MUTATION_CONFIG_LINK"', body)
+        self.assertIn("EXIT INT TERM", body)
+
     def test_mutation_aborts_on_a_failing_suite(self) -> None:
         # Infection warns that skipping the initial run is dangerous unless
         # something has proved the tests pass. That something is the coverage

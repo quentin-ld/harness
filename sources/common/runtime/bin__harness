@@ -1456,6 +1456,27 @@ cmd_mutation() {
   suite to ask, every mutant survives and the report is noise."
 	fi
 
+	# Infection locates the PHPUnit config itself, by name, in
+	# `phpUnit.configDir` (`.config`). It searches for `phpunit.xml`,
+	# `phpunit.xml.dist` and a few other spellings -- not for
+	# `phpunit.integration.xml.dist`, which is the name this fleet gives the
+	# integration config. So a plugin whose only suite is the integration one
+	# made Infection refuse with "Could not locate the files phpunit.xml,
+	# phpunit.yml, …" before it reported anything, however much coverage the
+	# runtime handed it. The config it resolved is linked under a name Infection
+	# accepts, beside the original so relative `<directory>` paths keep their
+	# meaning, and the link is removed however this exits.
+	#
+	# The path is a global, not a `local`: the trap fires on EXIT, after this
+	# function's scope has gone, and a `local` there is an unbound variable
+	# under `set -u` -- which is how the first version left the link behind.
+	if [[ "$phpunit_config" == .config/* \
+		&& ! -e "$PROJECT_ROOT/.config/phpunit.xml.dist" \
+		&& ! -e "$PROJECT_ROOT/.config/phpunit.xml" ]]; then
+		MUTATION_CONFIG_LINK="$PROJECT_ROOT/.config/phpunit.xml.dist"
+		ln -s "$(basename "$phpunit_config")" "$MUTATION_CONFIG_LINK"
+		trap 'rm -f "$MUTATION_CONFIG_LINK"' EXIT INT TERM
+	fi
 
 	# PHPUnit prints "No filter is configured, code coverage will not be
 	# processed" and writes nothing when the config has no include list, so
