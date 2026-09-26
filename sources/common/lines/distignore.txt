@@ -23,9 +23,10 @@
 #
 #   `wp dist-archive` turns every line into the shell argument
 #   `--exclude '*/<line>'` for zip. A leading slash survives into the pattern,
-#   so `/build` becomes `*//build/*`, which matches nothing at all. The three
-#   lines that had one were dead and the files they named shipped inside a
-#   release, with the command reporting success.
+#   so `/build` becomes `*//build/*`, which matches nothing at all. Four lines
+#   in the fleet had one -- `/build/` and `/build` in updatronix, and the same
+#   two in updatronix-pro -- and each was dead: the files they named shipped
+#   inside a release, with the command reporting success.
 #
 # 2. NO BARE `build`.
 #
