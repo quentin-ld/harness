@@ -277,6 +277,31 @@ the three replicas; updatronix `pre-commit` **exit 1** in 32 s.
 - [x] **P2.1 / P2.2** — `docs/ETAT-DES-LIEUX.md` is US English, and every factual claim sits next to the command that produced it. Where a figure could not be re-measured it says "recorded, not re-measured" instead of asserting it.
 - [x] **P2.3** — every command in its verification section was run on the tree as it stands; the per-project table is the exit status of each command, not a reading of a table.
 
+- [x] **P2.4** — the document's own claims re-run, one by one, in a second pass.
+  Six had moved since they were written:
+  ```
+  # ten skills, one fingerprint; architect 12; release 4
+  for s in architect qa … graft; do sha256sum wp-content/*/*/.agents/skills/$s/SKILL.md | sort -u | wc -l; done
+  # holdmywp builds three entrypoints
+  cd wp-content/themes/holdmywp-theme && npm run build | grep '^Entrypoint'
+  # import/named at recommended.js:76, not :81
+  grep -rn 'import/named' wp-content/plugins/zenpress/node_modules/@wordpress/eslint-plugin/configs/
+  # check-prose-drift.php is clean; only the anti-pattern scanner is excluded by path
+  bash bin/harness exec vendor/bin/phpcs --standard=.config/phpcs.xml -s \
+    bin/check-prose-drift.php bin/check-test-antipatterns.php     # rc=0
+  # .card--cta is gone from the theme and its stylesheet
+  grep -rn card--cta wp-content/themes/holdmywp-theme/assets/src/scss | wc -l    # 0
+  # peashup's dead scripts are deleted, the enqueues replaced by a comment
+  git -C wp-content/themes/peashup-theme diff --cached --stat -- assets/js/
+  # PHPStan at level 9 on one project: 200 errors, against a clean level 8
+  cd wp-content/plugins/updatronix && bash bin/harness exec vendor/bin/phpstan \
+    analyse --configuration=.config/phpstan.neon --no-progress --level=9 inc updatronix.php
+  ```
+  The three historical claims restated in `§13` (`core.hooksPath` at `d567b70^`,
+  the pre-push hook at `541263d^`, the five E2E sub-claims at `1280d85^`) were
+  re-run too, and all three hold.
+
+
 ---
 
 ## G. Phases
