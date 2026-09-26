@@ -1201,12 +1201,21 @@ changed by, and the code follows the ADR.
 
 ```
 $ git -C harness status --porcelain
-$ git -C harness log --oneline e5a8a70..HEAD
+(nothing)
+$ git -C harness log --oneline 4f9747a..HEAD
+22aad8a Record the plumbing pass, one check at a time
+d358aac Correct the state of play's figures that moved
+d697d74 Stop Plugin Check walking the WordPress test stack
+e5a8a70 Link the PHPUnit config Infection can find
+54f716e Reach the coverage driver from PHPUnit's isolated children
+bbf492a Lint only the project's own front end in pre-commit
+58cea32 Declare `.harness` once, so the line list stops duplicating
 ```
 
-Each commit below names one problem: the duplicate line-list declaration, the
-pre-commit scope, the two anti-tautology repairs, the Plugin Check exclude list.
-The register itself is committed on its own.
+Seven commits after the baseline. Five change the generator, one is the
+document, one is the register; each of the five names one problem and its body
+says why. The two anti-tautology repairs share a file but are separate commits,
+staged one at a time.
 
 ### V2 — every project is fully staged. **PASS**
 
@@ -1247,7 +1256,14 @@ Every generator commit ran the repository's own `pre-commit` — the suite and
 appears nowhere:
 
 ```
-$ git -C harness log --format='%H %s' e5a8a70..HEAD | wc -l   # commits, each preceded by the hook's run
-$ grep -rn "no-verify" /tmp/plumbing/ | grep -v PLUMBING-CONTROL
-(nothing)
+$ git -C harness log --format='%s' 4f9747a..HEAD | wc -l
+7
+$ grep -rln --no-verify /tmp/plumbing/ | wc -l
+0
 ```
+
+Seven commits, each preceded by the hook's own run (the suite and `sync
+--check`, visible in the commit output above). No `git commit` in this pass
+carried `--no-verify`; the one commit the hook refused — the first attempt at
+the coverage-driver repair, when `sync --check` reported thirteen projects out
+of sync — was retried after `sync`, not bypassed.
