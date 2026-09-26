@@ -1153,10 +1153,12 @@ $ python3 -c "from harness import sources as s; print(sorted(x.dest for x in s.S
 bypass; 0009's split is real in the sources, the merges, the hooks and the
 runtime's one guard.
 
-### U8 — where a frozen section contradicts the code. **FIXED** (three ADRs, one section built)
+### U8 — where a frozen section contradicts the code. **FIXED** (five ADRs, one section built)
 
 The owner's decision: an ADR for each section that describes something the code
-does not do, and §8 implemented rather than recorded.
+does not do, and §8 implemented rather than recorded. Re-run afterwards, the
+survey found two more than this register first listed — §2 and §3 — so two more
+ADRs were written for them.
 
 **§8, the documentation mirrors.** **FIXED — built, not recorded.** The section
 says the two mirrors "move out of the project repos into this one, under
@@ -1217,6 +1219,44 @@ fleet  harness
 indexes PHP and JavaScript, of which the generator has none; the projects are
 what it is pointed at.
 
+**§2, the ownership classes.** **FIXED — ADR 0013.** The table lists five
+classes and gives `.distignore` as an `adopt` example; `sources.CLASSES` has
+seven and `.distignore` is `lines`, the append-only class. Nothing is `adopt`
+at all.
+
+```
+$ python3 -c "from harness.sources import CLASSES, ADOPT, LINES; print(len(CLASSES)); print([s.dest for s in __import__('harness.sources', fromlist=['x']).by_class(LINES)])"
+7
+['.distignore', '.gitignore']
+```
+
+**§3, backend resolution.** **FIXED — ADR 0014.** The section says the LocalWP
+fallback "reuses the existing `.config/local-wp-cli.sh` resolution logic"; that
+file is gone from every project and is on §4's own removal list. The runtime
+resolves all three levels itself, and `_find_local_shell` is the one place
+LocalWP is understood.
+
+```
+$ find wp-content -name 'local-wp-cli.sh' -not -path '*/node_modules/*' | wc -l
+0
+$ grep -n '_find_local_shell()' sources/common/runtime/bin__harness
+57:_find_local_shell() {
+```
+
+**The document now says so.** `DESIGN.md` carries an index of the fourteen ADRs
+at the top and a pointer under every section one of them changes; the frozen
+text is kept, so a reader sees what was decided at the freeze and what it is
+now. Two corrections that are not decisions went in directly: §7's `distill` is
+`distil` (and the block names `promote` and `list`), and `docs/TOOLCHAIN.md`
+said `inspect.py` has six checks where it has eight.
+
+```
+$ grep -c 'Amended by\|In force' DESIGN.md   # one pointer per affected section
+10
+$ grep -n 'Amended' DESIGN.md | head -3
+36:> **Amended by [ADR 0007](adr/0007-generator-inside-the-site.md)** (the generator
+```
+
 §6's "`wp-scripts plugin-zip` (plugins), `wp dist-archive` (themes)" is *not* in
 this list: ADR 0008 reverses it, which is the mechanism a frozen section is
 changed by, and the code follows the ADR.
@@ -1231,6 +1271,9 @@ change caused in a file it did not touch.
 
 ```
 $ git -C harness log --oneline 4f9747a..HEAD
+e170c86 Point DESIGN.md at the ADRs that change it
+b844766 Record that the runtime resolves the backend itself
+a9163a7 Record the `lines` ownership class
 3ebe4ff Add the documentation lookup the mirrors exist for
 7c7ec29 Move the documentation mirrors into the generator
 da004e1 Record that the generator is not a project
@@ -1255,6 +1298,9 @@ bbf492a Lint only the project's own front end in pre-commit
 $ git -C harness status --porcelain
 (nothing)
 $ git -C harness log --oneline 4f9747a..HEAD
+e170c86 Point DESIGN.md at the ADRs that change it
+b844766 Record that the runtime resolves the backend itself
+a9163a7 Record the `lines` ownership class
 3ebe4ff Add the documentation lookup the mirrors exist for
 7c7ec29 Move the documentation mirrors into the generator
 da004e1 Record that the generator is not a project
@@ -1269,10 +1315,10 @@ bbf492a Lint only the project's own front end in pre-commit
 58cea32 Declare `.harness` once, so the line list stops duplicating
 ```
 
-Twelve commits after the baseline: five repairs to the generator, three ADRs,
-the document, the register, the mirror move and the lookup. Each names one
-problem and its body says why; the two anti-tautology repairs share a file but
-are separate commits, staged one at a time.
+Fifteen commits after the baseline: five repairs to the generator, five ADRs,
+the DESIGN amendment, the document, the register, the mirror move and the
+lookup. Each names one problem and its body says why; the two anti-tautology
+repairs share a file but are separate commits, staged one at a time.
 
 ### V2 — every project is fully staged. **PASS**
 
