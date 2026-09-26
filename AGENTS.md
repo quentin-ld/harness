@@ -36,7 +36,7 @@ at run time, the change is wrong.
 |---|---|
 | `harness/` | the generator: `project`, `sources`, `render`, `sync`, `skills`, `cli` |
 | `sources/` | the **source of truth** for everything generated into projects |
-| `tests/` | unittest suite; 87 tests, no network except the explicit skills tests |
+| `tests/` | unittest suite; no network except the explicit skills tests |
 | `mirrors/` | large documentation mirrors, moved out of the projects (DESIGN 8) |
 | `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
 | `distilled/` | distillation briefs, awaiting promotion into `sources/` |
@@ -48,16 +48,25 @@ Two kinds of target are generated: **projects** (plugins and themes) and the
 Reasonix resolves skills from the workspace root only, so the fleet control
 plane has to live at the site — see ADR 0001.
 
+A plugin and a theme are not the same harness (ADR 0009): a plugin carries the
+full test layer, a theme carries none of it. Everything else — the runtime, the
+hooks, the skills, the lint gates and the build — is identical. A template that
+differs by kind expresses it with `scope`, or a fact `project.py` derives; the
+runtime and the hooks ask `PROJECT_KIND` directly.
+
 ## Ownership classes
 
-Every generated file is `owned`, `block`, `merge` or `adopt` (DESIGN 2).
-Choosing the wrong class is the most expensive mistake available here:
+Every generated file is one of seven classes: `owned`, `block`, `merge`,
+`mirror`, `lines`, `seed` or `adopt` (DESIGN 2). Choosing the wrong class is the
+most expensive mistake available here:
 
 - `owned` — the whole file is ours. Only for files nobody has a reason to edit.
 - `block` — a marked region inside a hand-written file. **Default choice.**
 - `merge` — declared keys inside a structured file.
 - `mirror` — regenerated from another file **in the same project**, such as
   `.agents/skills/<name>/SKILL.md` → `.reasonix/skills/<name>/SKILL.md`.
+- `lines` — append what is missing to a line list; never remove, never reorder.
+- `seed` — written once, then the project's; never rewritten, never drift.
 - `adopt` — never written; only checked and reported.
 
 Never widen a class to make a sync simpler. That trade destroys someone's work.

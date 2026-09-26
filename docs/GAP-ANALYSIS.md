@@ -135,6 +135,13 @@ Real, and narrower than it looks:
 - No dependency audit (AR7), no SBOM.
 - PHPStan level is undeclared (AR13).
 
+**Partly closed since, and partly rescoped.** The JS unit suite and the E2E
+suite exist now, on the plugins; PHPStan is at 8 and declared; the dependency
+audit is a `doctor` step. And the layer itself is a plugin's: ADR 0009 decides
+that a theme carries no test layer, so R27 and R29 are plugin requirements. Read
+the two sections below with that in mind — a theme is not a gap because it has
+no tests, and `doctor` no longer says it is.
+
 ### R30 — Enforce locality
 
 The generator lives inside the site and the runtime prefers DDEV, but the rule is
@@ -189,5 +196,6 @@ Highest confidence per unit of work first, and no item depends on a later one.
    exists.
 5. **The prose-drift gate (R22).** New, and `counterfactual` already has the
    machinery.
-6. **JS tests, then E2E (R27).** Fill the two holes in the test layer.
+6. **JS tests, then E2E (R27).** Fill the two holes in the plugin test layer —
+   a theme carries none (ADR 0009).
 7. **Enforce locality (R30).** A gate, replacing a habit.

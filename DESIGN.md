@@ -124,6 +124,12 @@ Three stages, wired through `.githooks/` + `core.hooksPath`:
 | `pre-push` | < 90 s | WPCS + PHPStan on the diff, full unit suite, Infection restricted to the diff |
 | `pre-release` | unbounded | integration suite, PHP matrix, coverage, Plugin Check, i18n, packaging |
 
+**These describe a plugin.** A theme carries no test layer (ADR 0009): its
+`pre-commit` is staged lint and the anti-pattern scan, its `pre-push` is the
+full lint, and its `pre-release` is the full lint, i18n and packaging. A theme
+still receives all three hooks; each branches on `PROJECT_KIND`, rendered into
+it, rather than asking the runtime.
+
 Hooks are bash, not Husky: Husky needs `node_modules` in every repo, and the
 project toolchain lives inside DDEV. `.githooks/` is committed and works for a
 standalone developer with one setup command.
@@ -133,6 +139,11 @@ standalone developer with one setup command.
 ## 5. Anti-tautology rules (machine-enforced)
 
 A test that cannot fail is worse than no test, because it reports coverage.
+
+**This section describes a plugin.** A theme carries no test layer (ADR 0009),
+so it has no anti-tautology gate to enforce these rules on — the runtime says so
+in one place, `_require_test_layer`, and the hooks branch on `PROJECT_KIND`
+rather than running a suite that carries nothing.
 
 Enforced by tooling, not by prose:
 
@@ -219,6 +230,11 @@ PHPUnit stays on **9.6** on purpose. It is what `wordpress-tests-lib` and
 `yoast/phpunit-polyfills` expect, it runs on PHP 8.1 through 8.4, and Infection
 supports it. Moving to 10+ would drop the PHP 8.1 leg, which is the leg worth
 having. Revisit only when PHP 8.1 support is dropped.
+
+**Every tool in this table applies to a plugin and a theme alike, except the
+test tooling.** A theme carries no test layer (ADR 0009), so it has no PHPUnit,
+no Infection and no `bin/install-wp-tests.sh`; WPCS, PHPStan, ESLint, Stylelint,
+the i18n commands and the packaging all apply unchanged.
 
 Coverage uses **PCOV**, not Xdebug (roughly 10x faster). Xdebug stays available
 on demand for step debugging, off by default.

@@ -52,33 +52,59 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Twenty-two sources, plus every skill under `sources/skills/` (nine today). The
+Twenty-two sources, plus every skill under `sources/skills/` (twelve today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
+
+The `scope` column is the project kind a source applies to. Where it says
+`plugin` or `theme`, the source is one half of the plugin/theme split ADR 0009
+records: a plugin carries a test layer and a theme does not.
 
 | class | destination | scope | condition |
 |---|---|---|---|
 | owned | `bin/harness` | all | |
-| owned | `bin/install-wp-tests.sh` | all | |
+| owned | `bin/install-wp-tests.sh` | plugin | |
+| owned | `bin/check-prose-drift.php` | all | |
 | owned | `bin/check-test-antipatterns.php` | all | |
 | owned | `.config/phpcs.xml` | all | |
 | owned | `.githooks/pre-commit`, `pre-push`, `pre-release` | all | |
+| owned | `.agents/docs/DISTILLATION.md` | all | |
 | owned | `.agents/docs/audit-checklists.md` | all | |
 | owned | `.agents/skills/<name>/SKILL.md` | all | one per folder in `sources/skills/` |
-| owned | `infection.json5` | all | project has a PHPUnit dir |
-| owned | `tests/bootstrap.php` | theme | |
-| owned | `.config/phpunit.integration.xml.dist` | theme | |
+| owned | `infection.json5` | plugin | project has a PHPUnit dir |
 | block | `AGENTS.md` | all | |
 | block | `workflow.md` | all | file already exists |
 | seed | `README.md` | all | written once, then yours |
 | block | `README.md` | all | runs after the seed, fills the markers |
-| merge | `composer.json`, `package.json` | all | file already exists |
+| merge | `composer.json` | plugin | file already exists |
+| merge | `composer.json` | theme | file already exists |
+| merge | `package.json` | plugin | file already exists |
+| merge | `package.json` | theme | file already exists |
 | lines | `.distignore`, `.gitignore` | all | appends what is missing |
 | seed | `.config/phpcs-project.xml` | all | written once, then yours |
 
 `seed` then `block` on one destination is the only pair allowed to share a file,
 and the order is the contract: the skeleton leaves empty markers and the block
 fills them.
+
+### What a theme does not receive
+
+ADR 0009, and it is a shape rather than a flag: **a theme carries no test
+layer.** It receives none of `tests/bootstrap.php`,
+`.config/phpunit.integration.xml.dist`, `bin/install-wp-tests.sh` or
+`infection.json5`, its generated scripts name no test command, and its hooks run
+no test stage. Its `bin/harness test`, `integration`, `coverage`, `mutation`,
+`counterfactual`, `test:js` and `e2e` each print one sentence and exit 0 — the
+runtime says so in one place, `_require_test_layer`.
+
+Everything else is identical: the runtime, the three hooks, the twelve skills,
+`AGENTS.md`, `workflow.md`, `README.md`, the merges, `.distignore`, `.gitignore`,
+both `.config/phpcs*` files, both `bin/check-*.php` scripts, the site control
+plane and every lint gate.
+
+The two scaffolds were added for themes in stage 4 and removed here. The comment
+that used to justify them is preserved in `harness/sources.py`, above the
+declarations they left, with the reason it no longer holds.
 
 ### What the harness no longer generates, and why
 
@@ -115,10 +141,14 @@ Do these in sequence. Each one has a check next to it.
 6. **Clear PHPStan.** `harness lint`. Add `scanFiles` stubs or a targeted ignore
    in `.config/phpstan.neon` for a third-party dependency's types, never a blanket
    exclusion.
-7. **Write the tests.** An integration suite at minimum, asserting something that
-   could actually fail. A config pointing at a directory with no test in it is
-   worse than no config — see section 5.
+7. **Write the tests — for a plugin.** An integration suite at minimum,
+   asserting something that could actually fail. A config pointing at a
+   directory with no test in it is worse than no config — see section 5. A
+   theme carries no test layer (ADR 0009): there is nothing to write here, and
+   a `tests/` directory it already has stays in its repository and is simply
+   not run.
 8. **Run `harness suite`, `build`, `zip`.** Then the pre-push hook end to end.
+   For a theme, `suite` prints one sentence and exits 0 — see section 2.
 9. **Stage everything.** The index must equal the working tree, so a commit is a
    coherent snapshot rather than a half-state.
 
@@ -145,6 +175,22 @@ Dropping them is deliberate: `@wordpress/scripts` supplies autoprefixer, which i
 the one that changes what browsers accept, and rebuilding the rest means
 hand-writing a `postcss.config.js`, which is the same class of bespoke as the
 chain being removed. Output is slightly larger. Say so when you do it.
+
+One more removal, and it is not the pre-harness toolchain. The four themes
+adopted before stage 5 also carry files the harness no longer generates —
+`tests/bootstrap.php` and `.config/phpunit.integration.xml.dist`, and with them
+`bin/install-wp-tests.sh` and `infection.json5`. A generated source's absence
+does not delete a file already on disk, so the migration removes them by hand.
+The project's **own** test files stay: peashup-theme's `tests/js/` and the four
+themes' `tests/Integration/` are the project's work, and the split removes the
+layer, not the files.
+
+The generated scripts are the same kind of removal. A merge only adds or
+overrides the keys it declares, so a theme whose `package.json` or
+`composer.json` still names `test:js`, `test:e2e`, `test`, `test:integration`
+or `harness:mutation` keeps those keys through a sync. They exit 0 (the runtime
+guard), but a generated script is a statement that the project has the thing it
+runs, so the migration deletes them.
 
 ---
 

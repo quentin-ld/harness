@@ -198,8 +198,11 @@ quietly grows its own convention (R6/R9).
 **R27 — Test as much as possible automatically.**
 `T1`: "pouvoir tester un maximum les choses automatiquement". Status: **partial**
 — unit, integration, WPCS, PHPStan, Plugin Check, mutations, counterfactual, and
-an antipattern scan exists. Absent: JS tests, E2E, dependency audit, and any test
-of the harness's own output beyond the generator's own suite.
+an antipattern scan exists, plus a JS unit suite and an E2E suite on the plugins.
+Absent: dependency audit as a gate, and any test of the harness's own output
+beyond the generator's own suite. Read as a plugin requirement: ADR 0009 decides
+that a theme carries no test layer, so "as much as possible" for a theme is its
+lint gates and its build.
 
 **R28 — In the end, express the need and be confident in the result.**
 `T1`: "en finalité finalement je puisse juste lui évoquer mon besoin et l'IA

@@ -40,8 +40,8 @@ Read with `REQUIREMENTS.md` R5 and R6, which is what this discharges.
 
 | package | range | why |
 |---|---|---|
-| `@wordpress/scripts` | any | the bundle, lint, format and Jest, all of it WordPress's |
-| `archiver` | `^7` | used by `.config/zip.js`; v8 dropped the callable API |
+| `@wordpress/scripts` | any | the bundle, lint, format and Vitest, all of it WordPress's |
+| `vitest` · `vite` · `jsdom` | as `@wordpress/scripts` needs | the JS unit suite; `test-unit-js` resolves them from the project |
 
 ### Behind both
 
@@ -97,6 +97,11 @@ compared them. The floor is 8 and the level is one of the checks in
 **All seven are at zero.** 144 findings closed, and every project passes all
 seven gates: `lint:wpcs`, `lint`, `antipatterns`, `test`, `integration`,
 `build`, `zip`.
+
+A theme passes four of them (ADR 0009): `lint:wpcs`, `lint`, `build` and `zip`.
+It runs no `antipatterns`, `test` or `integration` — those belong to the test
+layer a theme does not carry. The table below is measured on the seven adopted
+projects as they were before the split; the PHPStan figure is unchanged by it.
 
 | project | at 8 | what it was |
 |---|---|---|
