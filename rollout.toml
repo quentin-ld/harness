@@ -9,7 +9,7 @@
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 4
+current = 5
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
