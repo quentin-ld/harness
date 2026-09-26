@@ -229,6 +229,30 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the report must be produced before Infection consumes it",
         )
 
+    def test_the_coverage_driver_reaches_isolated_child_processes(self) -> None:
+        # PHPUnit runs a test marked `@runInSeparateProcess` in a fresh `php`,
+        # and `-d` reaches only the process it is passed to. updatronix-pro's
+        # coverage run died with "No code coverage driver available" the moment
+        # the diff touched one of its eight isolated test classes. The driver is
+        # therefore also named in an `.ini` on PHP's scan path and
+        # `PHP_INI_SCAN_DIR` is exported, which every child inherits.
+        self.assertIn("_coverage_ini()", self.text)
+        self.assertIn("_php_scan_dir()", self.text)
+        self.assertIn("PHP_INI_SCAN_DIR=", self.text)
+        # Every coverage invocation carries the export; `-d` alone is not enough.
+        coverage_calls = [
+            line
+            for line in self.text.splitlines()
+            if "php ${COVERAGE_FLAGS[*]}" in line
+        ]
+        self.assertGreaterEqual(len(coverage_calls), 4)
+        for line in coverage_calls:
+            self.assertIn("${COVERAGE_EXPORT}", line)
+        # The extension is not named with `-d` as well: the ini loads it, and
+        # naming a loaded extension twice is an error, not a no-op.
+        self.assertIn("COVERAGE_FLAGS=(-d pcov.enabled=1)", self.text)
+        self.assertNotIn("COVERAGE_FLAGS=(\n", self.text)
+
     def test_mutation_does_not_pass_initial_test_options_when_skipping_them(self) -> None:
         # The two are mutually exclusive. Passing both makes Infection reject
         # the whole command with `The "-d" option does not exist`, which points

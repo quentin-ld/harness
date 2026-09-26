@@ -1264,7 +1264,18 @@ cmd_e2e() {
 #
 # PCOV is preferred when it is loaded: it is roughly ten times faster than
 # Xdebug and has no debugger side effects.
+#
+# `COVERAGE_FLAGS` is passed with `-d` to the php that is launched directly.
+# `-d` reaches that process and nothing else, which is not enough: PHPUnit runs
+# a test marked `@runInSeparateProcess` in a fresh `php`, so a project with
+# isolated tests had no driver in the children and the coverage run died with
+# "No code coverage driver available". `COVERAGE_EXPORT` is a shell prefix that
+# names the same driver in an `.ini` on PHP's scan path and exports
+# `PHP_INI_SCAN_DIR`, which every child inherits. A project that needs it:
+# updatronix-pro, eight test classes isolated.
 COVERAGE_FLAGS=()
+COVERAGE_EXPORT=""
+COVERAGE_INI_REL=".cache/coverage-ini"
 
 # Probed by output, not by exit status. `ddev exec` prints a loud
 # "Failed to execute command" line to stderr whenever the wrapped command exits
@@ -1277,6 +1288,31 @@ _php_has_module() {
 	[[ -n "$found" ]]
 }
 
+# The directory PHP scans for extra `.ini` files, so the appended one does not
+# displace the extensions already loaded from there.
+_php_scan_dir() {
+	local dir
+	dir="$(run_sh "php --ini 2>/dev/null | sed -n 's/^Scan for additional .ini files in: //p'" 2>/dev/null | tr -d '\r\n')"
+	printf '%s' "${dir:-/etc/php/8.4/cli/conf.d}"
+}
+
+# Writes the scan-path ini and sets `COVERAGE_EXPORT`. `extra` is the
+# `zend_extension=` line, present only when the driver is not loaded already --
+# naming a loaded extension again is an error, not a no-op.
+_coverage_ini() {
+	local extra="$1"
+	local dir="$PROJECT_ROOT/$COVERAGE_INI_REL"
+	mkdir -p "$dir"
+	{
+		[[ -n "$extra" ]] && printf '%s\n' "$extra"
+		printf 'xdebug.mode=coverage\n'
+		# opcache JIT cannot coexist with an extension overriding
+		# zend_execute_ex; without this every run prints a warning.
+		printf 'opcache.jit=disable\n'
+	} >"$dir/driver.ini"
+	COVERAGE_EXPORT="export PHP_INI_SCAN_DIR=$(_php_scan_dir):$PROJECT_CONTAINER_DIR/$COVERAGE_INI_REL;"
+}
+
 _coverage_driver() {
 	if _php_has_module pcov; then
 		COVERAGE_FLAGS=(-d pcov.enabled=1)
@@ -1285,7 +1321,7 @@ _coverage_driver() {
 	fi
 
 	if _php_has_module xdebug; then
-		COVERAGE_FLAGS=(-d xdebug.mode=coverage)
+		_coverage_ini ""
 		info "coverage driver: xdebug, already loaded"
 		return 0
 	fi
@@ -1297,13 +1333,7 @@ _coverage_driver() {
 	# xdebug_get_code_coverage() becomes available. No image rebuild, no
 	# permanently loaded debugger, and coverage only where it was asked for.
 	if run_sh 'php -d zend_extension=xdebug.so -m 2>/dev/null | grep -qix xdebug || true' >/dev/null 2>&1; then
-		COVERAGE_FLAGS=(
-			-d zend_extension=xdebug.so
-			-d xdebug.mode=coverage
-			# opcache JIT cannot coexist with an extension overriding
-			# zend_execute_ex; without this every run prints a warning.
-			-d opcache.jit=disable
-		)
+		_coverage_ini "zend_extension=xdebug.so"
 		info "coverage driver: xdebug, loaded for this invocation only"
 		return 0
 	fi
@@ -1348,13 +1378,13 @@ cmd_coverage() {
 			       WP_CORE_DIR=\"\$PWD/\$WP_CORE_DIR\" \
 			       TMPDIR=\"\$PWD/\$TMPDIR\"; \
 			mkdir -p \"\$WP_TESTS_DIR\" \"\$WP_CORE_DIR\"; \
-			exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+			${COVERAGE_EXPORT} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 				--configuration=${config@Q} --coverage-text"
 		return 0
 	fi
 
-	run php "${COVERAGE_FLAGS[@]}" vendor/bin/phpunit \
-		--configuration="$config" --coverage-text
+	run_sh "${COVERAGE_EXPORT} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+		--configuration=${config@Q} --coverage-text"
 }
 
 cmd_mutation() {
@@ -1426,6 +1456,7 @@ cmd_mutation() {
   suite to ask, every mutant survives and the report is noise."
 	fi
 
+
 	# PHPUnit prints "No filter is configured, code coverage will not be
 	# processed" and writes nothing when the config has no include list, so
 	# Infection then reports invalid coverage rather than naming the real cause.
@@ -1445,7 +1476,7 @@ cmd_mutation() {
 	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
 	# Both reports land in one directory: Infection looks for `index.xml` and a
 	# `junit.xml` side by side and will not look in two places.
-	run_sh "${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+	run_sh "${COVERAGE_EXPORT} ${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 		--configuration=${phpunit_config@Q} \
 		--coverage-xml=${coverage_dir@Q} \
 		--log-junit=${coverage_dir@Q}/junit.xml"
@@ -1731,7 +1762,7 @@ cmd_counterfactual() {
 	# supports; 124 is its "timed out" status.
 	local coverage_timeout="${HARNESS_COVERAGE_TIMEOUT:-600}"
 	local coverage_status=0
-	run_sh "${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+	run_sh "${COVERAGE_EXPORT} ${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 		--configuration=${config@Q} \
 		--coverage-xml=${coverage_dir@Q} \
 		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null || coverage_status=$?
