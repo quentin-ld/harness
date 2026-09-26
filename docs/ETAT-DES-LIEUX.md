@@ -283,12 +283,20 @@ grep -c -i tier sources/skills/*/SKILL.md
 # resume:3 reviewer:9 security:4 test-author:0 translation:0 writing:0
 ```
 
-**Ten** of the twelve are byte-identical across the projects. The other two
-render per project: `architect` has seven distinct fingerprints and `release`
-has four — it renders by the project's shape, not its slug.
+**Ten** of the twelve are byte-identical across all thirteen projects. The other
+two render per project: `architect` has twelve distinct fingerprints and
+`release` has four — it renders by the project's shape, not its slug.
 
 ```bash
-ls wp-content/plugins/zenpress/.agents/skills/
+for s in architect qa security reviewer mutation-testing test-author \
+         documentation writing translation release resume graft; do
+  distinct=$(for p in wp-content/plugins/*/ wp-content/themes/*/; do
+    sha256sum "$p.agents/skills/$s/SKILL.md" 2>/dev/null | cut -d' ' -f1; done | sort -u | wc -l)
+  echo "$s: $distinct"
+done
+# qa, security, reviewer, mutation-testing, test-author, documentation,
+# writing, translation, resume, graft: 1
+# architect: 12      release: 4
 ```
 
 `writing` and `translation` are separate skills because their test differs: a
@@ -361,9 +369,19 @@ cat rollout.toml     # current = 5
 `dealerdirect/phpcodesniffer-composer-installer ^1.0` · `phpunit/phpunit ^9.6` ·
 `yoast/phpunit-polyfills ^2.0` · `infection/infection ^0.35`
 
-**PHPStan: level 8, verified floor.** Level 9 was measured and rejected: 228
-errors against 28, because it demands narrowing `mixed` before every call, which
-the WordPress API itself does not allow (`$wpdb->prefix`, `get_option()`).
+**PHPStan: level 8, verified floor.** Level 9 was measured across the fleet and
+rejected — 228 errors against 28, the figure the commit that raised the floor
+recorded — because it demands narrowing `mixed` before every call, which the
+WordPress API itself does not allow (`$wpdb->prefix`, `get_option()`).
+Re-measured on one project at this revision: level 8 is clean, level 9 reports
+200.
+```bash
+cd wp-content/plugins/updatronix
+bash bin/harness exec vendor/bin/phpstan analyse --configuration=.config/phpstan.neon \
+  --no-progress inc updatronix.php                       # [OK] No errors
+bash bin/harness exec vendor/bin/phpstan analyse --configuration=.config/phpstan.neon \
+  --no-progress --level=9 inc updatronix.php             # [ERROR] Found 200 errors
+```
 
 ### JavaScript — `HARNESS_NPM_REQUIREMENTS`
 
@@ -458,9 +476,12 @@ verdict holds now and what proves it.
    template gained the entries only in `06e7415`. The leak and the fix are
    confirmed; the count was wrong.
    ```bash
-   for p in plugins/updatronix plugins/updatronix-pro plugins/zenpress themes/basecoat themes/basecoat-gp themes/holdmywp-theme themes/peashup-theme; do
-     git -C wp-content/$p show HEAD:.distignore | grep -c '^\.config'
+   for p in plugins/updatronix plugins/updatronix-pro plugins/zenpress \
+            themes/basecoat themes/basecoat-gp themes/holdmywp-theme \
+            themes/peashup-theme; do
+     printf '%-32s ' "$p"; git -C wp-content/$p show HEAD:.distignore | grep -c '^\.config'
    done
+   # updatronix 2 · updatronix-pro 2 · zenpress 1 · the four themes 0
    ```
 
 2. **`wp dist-archive` was uninstallable — false.** The constraint was checked
@@ -537,25 +558,56 @@ verdict holds now and what proves it.
     (`wp-scripts format` reformats files when handed `--help`).
 
 11. **`bin/check-prose-drift.php` failed WPCS**: 6 errors, 5 warnings.
-    `lint:wpcs` did not see them because it lints the source directories, and
-    `bin/` is not one. Confirmed: the file scores the same against the current
-    ruleset. It is clean now, and `.config/phpcs.xml` excludes the generated
-    helper scripts by path.
+    `lint:wpcs` did not see them because it lints the source directories and
+    `bin/` is not one — the pre-commit hook's `lint:files` is what found it. It
+    is clean now, and only the anti-pattern scanner beside it stays out of the
+    gate by path, because that one is a generated helper rather than project
+    code.
+    ```bash
+    cd wp-content/plugins/updatronix && bash bin/harness exec \
+      vendor/bin/phpcs --standard=.config/phpcs.xml -s \
+      bin/check-prose-drift.php bin/check-test-antipatterns.php       # rc=0
+    grep -n 'check-test-antipatterns' \
+      /home/quentin/_DDEV/_harness/harness/sources/php/config__phpcs.xml
+    # 67: <exclude-pattern>*/bin/check-test-antipatterns.php</exclude-pattern>
+    ```
 
 12. **`import/named` is disabled.** Probed: a bogus named import lints with
-    `RC=0`; `'import/named': 'off'` sits at `recommended.js:81`. Every class of
+    `RC=0`; `'import/named': 'off'` sits in the WordPress preset. Every class of
     "an import that is `undefined` and breaks the render" is invisible to every
     gate but a running E2E. **Left as-is, deliberately** — see section 15.
+    ```bash
+    cd wp-content/plugins/zenpress && bash bin/harness exec \
+      grep -rn 'import/named' node_modules/@wordpress/eslint-plugin/configs/
+    # configs/recommended.js:76:            'import/named': 'off',
+    # configs/recommended-with-formatting.js:43: 'import/named': 'warn',
+    ```
 
 ### What was dead code
 
 13. **`.card--cta` was `@extend`ed twice and defined nowhere** — a silent no-op.
-    The two `@extend .card--cta` lines are in the staged diff; "defined nowhere"
-    is unrecoverable from this tree, so it is **recorded**.
+    The two lines are **deletions** in `holdmywp-theme`'s staged diff, and the
+    class appears in neither the theme's SCSS nor its built stylesheet, so the
+    `@extend` was a no-op and the migration removed it. The *pre-migration*
+    "defined nowhere" reading is unrecoverable from this tree, so that half is
+    **recorded**.
+    ```bash
+    git -C wp-content/themes/holdmywp-theme diff --cached -U0 \
+      | grep -E '^[+-].*extend .card--cta'     # -			@extend .card--cta;   (twice)
+    grep -rn 'card--cta' wp-content/themes/holdmywp-theme/assets/src/scss | wc -l   # 0
+    grep -c 'card--cta' wp-content/themes/holdmywp-theme/assets/build/index.css     # 0
+    ```
 
 14. **peashup's `theme.js` was zero bytes** and enqueued on every page;
     **`jquery.single-product.js` had every line commented out** and was enqueued
-    on every product page. Confirmed.
+    on every product page. **This no longer reproduces**: the raw scripts moved
+    under `assets/src/js/` and the build owns them, both dead files are deleted
+    (staged), and the two enqueues are replaced by a comment saying why.
+    ```bash
+    git -C wp-content/themes/peashup-theme diff --cached --stat -- assets/js/
+    # 6 files changed, 289 deletions(-)   — theme.js and jquery.single-product.js among them
+    grep -n 'used to be enqueued' wp-content/themes/peashup-theme/inc/theme-assets.php
+    ```
 
 15. **holdmywp ran two builds**: its bundle, then its block. Two commands to
     keep in step, two output trees. The report attributed the fleet's
@@ -564,6 +616,12 @@ verdict holds now and what proves it.
     theme can never take it, and the fleet's instance is `updatronix-pro`. The
     two builds are real; the attribution is corrected here and the `e839cbd`
     commit message stands as written.
+    ```bash
+    git -C wp-content/themes/holdmywp-theme show HEAD:package.json \
+      | grep -E '"(build-js|build-mega-menu)"'
+    # "build-js": "node .config/esbuild-js.js"
+    # "build-mega-menu": "npm --prefix inc/mega-menu-block run build"
+    ```
 
 16. **`zenpress/.config/local-wp-cli.sh` and `bin/setup-dev.sh`** —
     referenced by nothing else. The report said "referenced by nothing but
@@ -654,7 +712,7 @@ Measured on the tree as it stands, by running each command.
 | zenpress | plugin | 0 | 0 | ok | 0 | verified | wired | 9 | — |
 | basecoat | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | basecoat-gp | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
-| holdmywp-theme | theme | 0 | 0 | ok (2 bundles) | 0 | verified | wired | — | — |
+| holdmywp-theme | theme | 0 | 0 | ok (3 entrypoints) | 0 | verified | wired | — | — |
 | peashup-theme | theme | 0 | 0 | ok | 0 | verified | wired | 10 | — |
 | anrh-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | atelierdudome-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
@@ -665,6 +723,17 @@ Measured on the tree as it stands, by running each command.
 
 **Every cell above is the exit status of the command, not a reading of a table.**
 A green cell is not a passing command; each column was produced by running it.
+
+One cell is worth a command of its own: `holdmywp-theme` builds the theme bundle
+**and** two entries for its mega-menu block, so it has three entrypoints rather
+than the "2 bundles" an earlier reading gave it.
+
+```bash
+cd wp-content/themes/holdmywp-theme && npm run build | grep '^Entrypoint'
+# Entrypoint index 99.1 KiB = index.css 49.5 KiB index.js 0 bytes …
+# Entrypoint mega-menu-block/index 2.89 KiB = 6 assets
+# Entrypoint mega-menu-block/view 1.72 KiB = mega-menu-block/view.js …
+```
 
 ```bash
 # ESLint, Stylelint, build and the archive, per project
