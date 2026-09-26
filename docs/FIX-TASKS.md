@@ -309,7 +309,7 @@ the three replicas; updatronix `pre-commit` **exit 1** in 32 s.
 
 ```
 $ python3 -m unittest discover -s tests -t .
-Ran 342 tests in 3.5s
+Ran 342 tests in 3.523s
 OK
 
 $ ./bin/harness sync --check
@@ -318,10 +318,28 @@ in sync.
 
 $ python3 -m harness doctor --all | head -1
 wp-harness doctor — 13 adopted, 0 deferred · rollout stage 5
+
+$ python3 -m harness doctor --all | grep -c '!'
+9          # every one a replica; no project finding
+
+$ for p in <all thirteen>; do ( cd wp-content/$p && bash bin/harness lint \
+    && npm run lint && npm run lint:css && npm run build && bash bin/harness zip ); done
+plugins/updatronix ok      plugins/updatronix-pro ok   plugins/zenpress ok
+themes/basecoat ok         themes/basecoat-gp ok       themes/holdmywp-theme ok
+themes/peashup-theme ok    themes/anrh-theme ok        themes/atelierdudome-theme ok
+themes/holidayinarles-theme ok  themes/le-bal-des-temps-daeli-theme ok
+themes/tdf-theme ok        themes/trolinenn-theme ok
+
+$ for p in <all thirteen>; do printf '%s: %s staged, %s untracked\n' "$p" \
+    "$(git -C $p status --porcelain | wc -l)" \
+    "$(git -C $p status --porcelain | grep -c '^??')"; done
+# every project: staged, 0 untracked
 ```
+
 `doctor --all` reports **only replicas**. Every project is fully staged with
 nothing untracked; `.cache/` and the other ignored paths are not added, which is
-correct. **Nothing under `wp-content/` is committed.**
+correct. **Nothing under `wp-content/` is committed.** The generator's own
+working tree is clean, at 84 commits.
 
 ---
 
