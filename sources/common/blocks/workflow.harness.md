@@ -5,15 +5,14 @@ then the host, so the same command works in every environment:
 
 ```bash
 bin/harness doctor     # backend, tools, graft, manifest
-bin/harness verify     # lint + unit tests (the pre-push gate)
-bin/harness test       # unit suite
-bin/harness integration
-bin/harness mutation   # anti-tautology, on the diff
+bin/harness verify     # the pre-push gate
 bin/harness pot        # pot + mo + json + php
 bin/harness zip        # distributable archive
 bin/harness package    # build + pot + zip
 bin/harness help       # everything else
 ```
+
+{{PROJECT_TEST_LAYER}}
 
 Enable the hooks once per clone:
 

@@ -259,6 +259,16 @@ class TestsWithoutConfigTest(InspectFixture):
         project = self.plugin()
         self.assertEqual(self.checks(project, "phpunit-config"), [])
 
+    def test_a_theme_with_tests_and_no_config_is_not_reported(self) -> None:
+        # ADR 0009. A theme carries no test layer, so its own `tests/` files
+        # with no generated config are the decision rather than a gap. The
+        # check fired on every theme the moment the generated config went, and
+        # a false positive here is what would make `doctor` unusable for ten
+        # projects.
+        project = self.theme()
+        self.write(project, "tests/Integration/SomeTest.php", "<?php\n")
+        self.assertEqual(self.checks(project, "phpunit-config"), [])
+
 
 class StaleLockTest(InspectFixture):
     """A lock is only a finding while the manifest beside it is settled."""

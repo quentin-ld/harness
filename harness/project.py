@@ -215,6 +215,19 @@ class Project:
             "PROJECT_STYLE_GLOBS": _glob_list(
                 self.asset_dirs, "**/*.{scss,css}"
             ),
+            # Tests and gates. A plugin carries a test layer and a theme does
+            # not (ADR 0009), and the generated prose has to say which. These
+            # two facts are the only place the kind reaches a document: every
+            # other template that branches uses `scope`, and the runtime asks
+            # `PROJECT_KIND` directly.
+            #
+            # A theme that listed `bin/harness test` in its onboarding would
+            # document a command that prints one line and exits 0. The command
+            # does not fail -- that is the point of the guard -- but the
+            # documentation would describe a layer the project does not have,
+            # which is the exact class of drift this repository keeps finding.
+            "PROJECT_TEST_LAYER": _test_layer(self.kind),
+            "PROJECT_GATE_ROWS": _gate_rows(self.kind),
             "PROJECT_BUILD_CMD": build_command(self.build_targets),
             "PROJECT_START_CMD": start_command(self.build_targets),
         }
@@ -627,6 +640,72 @@ def _glob_list(dirs: tuple[str, ...], pattern: str) -> str:
     expands it and the tool is handed an empty argument list.
     """
     return " ".join(f"'{directory}/{pattern}'" for directory in dirs)
+
+
+# The two prose facts, and why they are facts rather than a branch in a
+# template. `render_tokens` substitutes and does nothing else -- there is no
+# conditional in the engine, on purpose -- so a block that has to say something
+# different for a theme says it through a token. See ADR 0009.
+def _test_layer(kind: str) -> str:
+    """The tests-and-anti-tautology section of the blocks.
+
+    One fact rather than a branch, because the two belong together: the
+    anti-tautology rules describe what the test layer is for, and a project
+    without one has nothing for them to run against.
+    """
+    if kind == "plugin":
+        return (
+            "**Tests.** This project carries the full test layer: "
+            "`bin/harness test` (unit), `bin/harness integration` (real "
+            "WordPress), `bin/harness coverage`, `bin/harness test:js` (Vitest) "
+            "and `bin/harness e2e` (Playwright).\n"
+            "\n"
+            "**Anti-tautology.** A test that cannot fail is worse than no test, "
+            "because it still reports coverage. This is machine-enforced:\n"
+            "\n"
+            "- `bin/harness mutation` runs Infection **on the diff only** "
+            "(`--git-diff-lines`) and fails below **MSI 70**.\n"
+            "- `bin/harness counterfactual` substitutes one token on one changed "
+            "line, runs the fastest suite that has tests, and reverts -- for the "
+            "lines Infection cannot reach.\n"
+            "- `bin/check-test-antipatterns.php` runs on every commit. It is a "
+            "tokenizer scan, not a style opinion, and it **blocks**: "
+            "`assertTrue(true)` and friends on literals, `markTestSkipped()` "
+            "with no reason, `expectException()` with no message, and any "
+            "assertion inside a `try {} catch {}`.\n"
+            "\n"
+            "A test that survives a mutation is a finding to fix, not a warning "
+            "to note."
+        )
+    return (
+        "**Tests.** This project is a theme, and a theme carries no test layer "
+        "(ADR 0009): `test`, `integration`, `coverage`, `mutation`, "
+        "`counterfactual`, `test:js` and `e2e` each print one sentence and exit "
+        "0. Lint, the build and the hooks are unchanged."
+    )
+
+
+def _gate_rows(kind: str) -> str:
+    """The `contents` column of the hook table, one row per stage."""
+    if kind == "plugin":
+        return "\n".join(
+            (
+                "| `pre-commit` | target < 10 s | staged-file lint, anti-pattern "
+                "scan, unit tests when PHP changed |",
+                "| `pre-push` | target < 90 s | full lint, the suite, Infection "
+                "and counterfactual on the diff |",
+                "| `pre-release` | unbounded | integration suite, Plugin Check, "
+                "i18n, packaging |",
+            )
+        )
+    return "\n".join(
+        (
+            "| `pre-commit` | target < 10 s | staged-file lint and the "
+            "anti-pattern scan |",
+            "| `pre-push` | target < 90 s | full lint |",
+            "| `pre-release` | unbounded | full lint, i18n, packaging |",
+        )
+    )
 
 
 def _identify(root: Path) -> tuple[str, str, str, str]:

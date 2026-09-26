@@ -54,7 +54,12 @@ done
 
 status=0
 
-if [[ ${#TEST_FILES[@]} -gt 0 ]]; then
+# A plugin carries a test layer; a theme does not (ADR 0009). The anti-pattern
+# scan is part of that layer, so a theme does not run it. The kind is baked into
+# this hook rather than asked of the runtime: `bin/harness suite` prints a
+# sentence for a theme and returns success, and capturing that sentence into
+# `$SUITE` below would run it as a command.
+if [[ "{{PROJECT_KIND}}" == "plugin" && ${#TEST_FILES[@]} -gt 0 ]]; then
 	"$ROOT/bin/harness" antipatterns "${TEST_FILES[@]}" || status=1
 fi
 
@@ -70,11 +75,12 @@ if [[ ${#CSS_FILES[@]} -gt 0 ]]; then
 	"$ROOT/bin/harness" exec npx wp-scripts lint-style -- "${CSS_FILES[@]}" || status=1
 fi
 
-# Behaviour check: only when PHP changed, and only the fast suite — pre-commit
-# carries a budget, and a project whose tests are all integration has no unit
-# suite to run here. `test` against one fails on the empty-suite guard, which
-# reports a red build for a project whose tests are fine.
-if [[ ${#PHP_FILES[@]} -gt 0 && "${HARNESS_SKIP_TESTS:-0}" != "1" ]]; then
+# Behaviour check: only for a plugin, only when PHP changed, and only the fast
+# suite — pre-commit carries a budget, and a project whose tests are all
+# integration has no unit suite to run here. `test` against one fails on the
+# empty-suite guard, which reports a red build for a project whose tests are
+# fine. A theme carries no test layer at all (ADR 0009).
+if [[ "{{PROJECT_KIND}}" == "plugin" && ${#PHP_FILES[@]} -gt 0 && "${HARNESS_SKIP_TESTS:-0}" != "1" ]]; then
 	SUITE="$("$ROOT/bin/harness" suite)" || SUITE="test"
 	if [[ "$SUITE" == "integration" ]]; then
 		printf 'pre-commit: no unit suite — run bin/harness integration before pushing.\n' >&2

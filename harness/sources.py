@@ -84,16 +84,19 @@ SOURCES: tuple[SourceFile, ...] = (
         mode=0o755,
         note="backend resolution + gate dispatch, bash, no dependencies",
     ),
-    # Three plugins each carried a copy of this, differing by one comment, and
-    # the themes had none — so `bin/harness setup` could not provision a theme's
-    # test stack at all, and a theme could not have tests.
+    # Plugins only, and ADR 0009 is why. It was generated for every project at
+    # stage 4 so a theme could have an integration suite — the reasoning is in
+    # the comment that used to stand over `tests/bootstrap.php` below. A theme
+    # carries no test layer now, so the installer that exists only to serve one
+    # goes with it. Three plugins each carried a hand-written copy before this
+    # existed, differing by one comment.
     SourceFile(
         klass=OWNED,
         src="common/runtime/install-wp-tests.sh",
         dest="bin/install-wp-tests.sh",
-        scope=_scopes(ALL),
+        scope=_scopes(PLUGIN),
         mode=0o755,
-        note="the WordPress test library and a matching core",
+        note="the WordPress test library and a matching core (plugins only)",
     ),
     SourceFile(
         klass=OWNED,
@@ -115,30 +118,29 @@ SOURCES: tuple[SourceFile, ...] = (
     # needs WP-CLI 3.0 and v2.0.1 does not — so packaging went back to the
     # official command and the second exclusion mechanism went with it. See
     # `cmd_zip` in the runtime, which installs the command on demand.
-    # --- the WordPress test stack, for themes --------------------------------
+    # --- the WordPress test stack: plugins only ------------------------------
     #
-    # Themes only, and deliberately. A plugin's bootstrap requires its main file
-    # on `muplugins_loaded` and needs nothing from wp-content; a theme has to be
-    # switched to, which is a different file with a different job. The three
-    # plugins have working hand-written ones and this does not touch them.
+    # `tests/bootstrap.php` and `.config/phpunit.integration.xml.dist` stood
+    # here. Stage 4 added them for themes, deliberately, and this is why:
     #
-    # Before these existed, a theme could not have tests at all: `setup` had no
-    # bootstrap to point PHPUnit at, and no suite for it to run.
-    SourceFile(
-        klass=OWNED,
-        src="theme/tests__bootstrap.php",
-        dest="tests/bootstrap.php",
-        scope=_scopes(THEME),
-        note="switches the theme on before WordPress loads it",
-    ),
-    SourceFile(
-        klass=OWNED,
-        src="theme/config__phpunit.integration.xml.dist",
-        dest=".config/phpunit.integration.xml.dist",
-        scope=_scopes(THEME),
-        note="the suite, and what the coverage report is allowed to see",
-    ),
+    #     A plugin's bootstrap requires its main file on `muplugins_loaded` and
+    #     needs nothing from wp-content; a theme has to be switched to, which is
+    #     a different file with a different job. Before these existed, a theme
+    #     could not have tests at all: `setup` had no bootstrap to point PHPUnit
+    #     at, and no suite for it to run.
+    #
+    # That was true, and it was the right answer to the question stage 4 was
+    # asking -- can the harness onboard a theme at all? It could not, and these
+    # two templates fixed the plumbing. It was the wrong answer to the question
+    # the owner has since decided: does a theme earn a test layer? It does not,
+    # and ADR 0009 records the reversal and why the plumbing argument does not
+    # settle it. A theme carries no test layer: no generated scaffolds, no
+    # anti-tautology gate, no E2E or JS suite.
+    #
+    # The three plugins' `tests/bootstrap.php` are hand-written project files.
+    # The generator never wrote them and does not start.
     # --- git hooks: three stages, see DESIGN.md section 4 ---------------------
+
     SourceFile(
         klass=OWNED,
         src="common/hooks/pre-commit",
@@ -194,18 +196,38 @@ SOURCES: tuple[SourceFile, ...] = (
         note="development onboarding; the rest of the README stays hand-written",
     ),
     # --- package scripts: merged, never replaced ------------------------------
+    #
+    # One file per kind. The runtime makes a theme's test commands print a line
+    # and exit 0 rather than fail (ADR 0009), so a theme's scripts that named
+    # one would not break -- but a generated script is a statement that the
+    # project has the thing it runs, and a theme does not. The two variants
+    # differ only in the test keys.
     SourceFile(
         klass=MERGE,
-        src="common/merge/composer.scripts.json",
+        src="common/merge/composer.scripts.plugin.json",
         dest="composer.json",
-        scope=_scopes(ALL),
+        scope=_scopes(PLUGIN),
         condition=lambda project: project.has_composer,
     ),
     SourceFile(
         klass=MERGE,
-        src="common/merge/package.scripts.json",
+        src="common/merge/composer.scripts.theme.json",
+        dest="composer.json",
+        scope=_scopes(THEME),
+        condition=lambda project: project.has_composer,
+    ),
+    SourceFile(
+        klass=MERGE,
+        src="common/merge/package.scripts.plugin.json",
         dest="package.json",
-        scope=_scopes(ALL),
+        scope=_scopes(PLUGIN),
+        condition=lambda project: project.has_package_json,
+    ),
+    SourceFile(
+        klass=MERGE,
+        src="common/merge/package.scripts.theme.json",
+        dest="package.json",
+        scope=_scopes(THEME),
         condition=lambda project: project.has_package_json,
     ),
     # Line-based exclusion lists: append what is missing, never remove or
@@ -248,13 +270,16 @@ SOURCES: tuple[SourceFile, ...] = (
         note="the harness's local artifacts must not reach a commit",
     ),
     # --- mutation testing: the anti-tautology gate (DESIGN section 5) --------
-    # Plugins first. The themes join at rollout stage 4, when they get a test
-    # suite to mutate: a config without tests would just make Infection fail.
+    # Plugins only. The condition was `bool(project.phpunit_dir)` and the scope
+    # is now `plugin` on top of it, because a theme no longer has a PHPUnit
+    # directory for the condition to read (ADR 0009). Two guards rather than one
+    # is deliberate: the scope states the decision, the condition still refuses
+    # a plugin that has not laid out a suite yet.
     SourceFile(
         klass=OWNED,
         src="php/infection.json5",
         dest="infection.json5",
-        scope=_scopes(ALL),
+        scope=_scopes(PLUGIN),
         condition=lambda project: bool(project.phpunit_dir),
         note="owns the paths; the thresholds live in bin/harness mutation",
     ),

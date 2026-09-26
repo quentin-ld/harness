@@ -1,0 +1,16 @@
+{
+	"scripts": {
+		"harness": "bash bin/harness",
+		"harness:verify": "bash bin/harness verify",
+		"harness:pot": "bash bin/harness pot",
+		"harness:zip": "bash bin/harness zip",
+		"setup": "bash bin/harness setup",
+		"lint:php": "bash bin/harness lint",
+		"lint:wpcs": "bash bin/harness lint:wpcs",
+		"lint:wpcs:fix": "bash bin/harness lint:fix",
+		"lint:pcp": "bash bin/harness pcp",
+		"make:pot": "bash bin/harness pot",
+		"verify:php": ["@lint:php"],
+		"verify:all": ["@lint:php"]
+	}
+}

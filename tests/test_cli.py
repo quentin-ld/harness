@@ -48,6 +48,15 @@ class CliFixture(unittest.TestCase):
         (root / f"{slug}.php").write_text(PLUGIN_MAIN, encoding="utf-8")
         return root
 
+    def add_theme(self, slug: str = "fixture-theme") -> Path:
+        root = self.site / "wp-content/themes" / slug
+        root.mkdir(parents=True)
+        (root / ".git").mkdir()
+        (root / "style.css").write_text(
+            "/*\nTheme Name: Fixture\nText Domain: fixture\n*/\n", encoding="utf-8"
+        )
+        return root
+
     def run_cli(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
@@ -284,6 +293,21 @@ class DoctorCommandTest(CliFixture):
         self.add_project()
         _, out, _ = self.run_cli("doctor", "--no-replicas")
         self.assertIn("never synced", out)
+
+    def test_a_plugin_without_tests_is_reported(self) -> None:
+        self.add_project()
+        self.run_cli("sync")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("no tests/ directory", out)
+
+    def test_a_theme_without_tests_is_not_reported(self) -> None:
+        # ADR 0009. A theme carries no test layer, so `doctor` saying it is
+        # missing something would be wrong ten times over. The check is the
+        # generator-side half of the runtime guard.
+        self.add_theme()
+        self.run_cli("sync")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertNotIn("no tests/ directory", out)
 
 
 if __name__ == "__main__":

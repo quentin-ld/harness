@@ -1,10 +1,10 @@
 """Declarations that disagree with reality.
 
-Six checks, each read from files and compared, none of which runs anything. They
-exist because the four migrations this fleet has completed turned up ten defects
-in projects whose WPCS, PHPStan and test suites were all green — and six of those
-ten are the same *kind* of defect: a declaration in one file and its use in
-another, with nothing comparing them.
+Eight checks, each read from files and compared, none of which runs anything.
+They exist because the four migrations this fleet has completed turned up ten
+defects in projects whose WPCS, PHPStan and test suites were all green — and six
+of those ten are the same *kind* of defect: a declaration in one file and its use
+in another, with nothing comparing them.
 
 The text domain is in `style.css` and again in `load_theme_textdomain()`. The
 version is in a header, a constant and two manifests. The package name is in a
@@ -279,9 +279,13 @@ def _lock_newer_than_manifest(project: Project) -> list[Finding]:
 
 # --- 6 · tests that no config points at -------------------------------------
 # The other direction from check 1: a project with a `tests/` directory and no
-# PHPUnit config at all. The harness generates one for themes; a plugin gets its
-# own, or none.
+# PHPUnit config at all. A plugin gets its own config or none, and this is a
+# real defect for a plugin. A theme carries no test layer (ADR 0009), so a
+# theme's own `tests/` files with no config are the decision, not a gap -- this
+# check used to fire on every theme the moment the generated config went.
 def _tests_directory_without_a_config(project: Project) -> list[Finding]:
+    if project.kind != "plugin":
+        return []
     if not (project.root / "tests").is_dir():
         return []
     if any((project.root / name).is_file() for name in _PHPUNIT_CONFIGS):

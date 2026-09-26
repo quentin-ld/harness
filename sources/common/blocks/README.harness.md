@@ -11,22 +11,23 @@
 ```bash
 composer install
 npm install
-bin/harness setup   # one-time: writes .config/wp-tests.env and the WP test stack
+bin/harness setup   # one-time: dependencies and this project's toolchain
 ```
 
 ### Key commands
 
 | Command | What it does |
 |---------|--------------|
-| `npm run test:all` | every linter, the unit suite and the integration suite |
+| `npm run test:all` | every linter, and the suites the project has |
 | `npm run build:all` | `test:all`, then the `.pot`, then the bundle |
-| `composer run verify:php` | the pre-push gate: standards, static analysis, unit suite |
-| `composer run verify:all` | the same, plus the integration suite |
-| `composer run test:integration` | the WordPress integration suite on its own |
+| `composer run verify:php` | the pre-push gate: standards and static analysis |
+| `composer run verify:all` | the same, plus the suites the project has |
 | `composer run lint:wpcs` / `npm run lint` / `npm run lint:css` | WPCS, ESLint, Stylelint — the `:fix` variants rewrite |
 | `composer run lint:pcp` | Plugin Check, where the project ships through WordPress.org |
 | `composer run make:pot` | regenerate `languages/{{PROJECT_TEXT_DOMAIN}}.pot` |
 | `npm run zip` | the distributable archive |
+
+{{PROJECT_TEST_LAYER}}
 
 Assets: `npm start` to watch, `npm run build` for a one-shot bundle.
 

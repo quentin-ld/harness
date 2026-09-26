@@ -302,6 +302,24 @@ _missing_suite_note() {
 	info "Nothing is skipped: bin/harness ${existing}, or bin/harness suite."
 }
 
+# A plugin carries a test layer; a theme does not. ADR 0009.
+#
+# This is the one place the runtime says it. Nine callers ask: `test`,
+# `integration`, `suite`, `coverage`, `mutation`, `counterfactual`, `test:js`,
+# `e2e`, and `setup`'s test-stack step. Each prints this one sentence and
+# returns success, because a gate that fails for the sole reason that a decision
+# removed its subject is a gate people turn off -- and it would read as a broken
+# project rather than a deliberate one.
+#
+# The hooks do NOT ask it. They branch on `PROJECT_KIND`, rendered into the
+# hook, because a hook that captured this sentence into `$SUITE` and ran the
+# result would try to execute the sentence as a command.
+_require_test_layer() {
+	[[ "$PROJECT_KIND" == "plugin" ]] && return 0
+	info "${PROJECT_SLUG} is a theme: the harness carries no test layer for themes, so there is nothing to run here (ADR 0009)."
+	return 1
+}
+
 _require_binary() {
 	local binary="$1" package="$2"
 	if [[ ! -x "$PROJECT_ROOT/vendor/bin/$binary" ]]; then
@@ -429,6 +447,7 @@ cmd_lint_files() {
 }
 
 cmd_test_js() {
+	_require_test_layer || return 0
 	step "JS unit tests (Vitest via @wordpress/scripts)"
 
 	# Jest ships inside @wordpress/scripts, so a project with JS tests needs no
@@ -567,6 +586,7 @@ _config_with_tests() {
 }
 
 cmd_test() {
+	_require_test_layer || return 0
 	local config
 	if ! config="$(_find_file .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml)"; then
 		if _find_file .config/phpunit.integration.xml.dist .config/phpunit.integration.xml phpunit.integration.xml.dist >/dev/null; then
@@ -613,6 +633,7 @@ cmd_test() {
 }
 
 cmd_integration() {
+	_require_test_layer || return 0
 	local config
 	if ! config="$(_find_file .config/phpunit.integration.xml.dist .config/phpunit.integration.xml phpunit.integration.xml.dist)"; then
 		if _find_file .config/phpunit.xml.dist .config/phpunit.xml phpunit.xml.dist phpunit.xml >/dev/null; then
@@ -1029,24 +1050,29 @@ cmd_setup() {
 	# in "vendor/bin/phpcs is missing" instead of in a lint report.
 	_ensure_dev_toolchain
 
-	# Only when there is an integration suite to run.
+	# Only when the project carries a test layer and has an integration suite
+	# to run. A theme carries no test layer at all (ADR 0009), and `_require_
+	# test_layer` is the one place that says so; a plugin whose tests are all
+	# unit tests has no integration suite, and the installer is a file a plugin
+	# that never declared one does not need.
 	#
-	# A project with no tests/ has nothing to point at a test database, and the
-	# installer is a project file that a theme does not carry: building one
-	# anyway costs a WordPress download and then fails on
-	# `bash: bin/install-wp-tests.sh: No such file or directory`, which reads as
-	# a broken setup rather than an absent suite. Verified on holdmywp-theme.
-	if [[ -n "$(_config_with_tests .config/phpunit.integration.xml.dist .config/phpunit.integration.xml || true)" ]]; then
-		_setup_wp_test_stack "${1:-}"
-	else
-		step "WordPress integration test stack"
-		info "no integration suite declared — nothing to point at a test database"
-		info "add tests/Integration and .config/phpunit.integration.xml.dist to enable it"
+	# Building a stack a project has nothing to point at it costs a WordPress
+	# download and then fails on `bash: bin/install-wp-tests.sh: No such file or
+	# directory`, which reads as a broken setup rather than an absent suite.
+	# Verified on holdmywp-theme.
+	if _require_test_layer; then
+		if [[ -n "$(_config_with_tests .config/phpunit.integration.xml.dist .config/phpunit.integration.xml || true)" ]]; then
+			_setup_wp_test_stack "${1:-}"
+		else
+			step "WordPress integration test stack"
+			info "no integration suite declared — nothing to point at a test database"
+			info "add tests/Integration and .config/phpunit.integration.xml.dist to enable it"
+		fi
 	fi
 
 	step "Ready"
-	info "bin/harness test          unit suite"
-	info "bin/harness integration   the real WordPress suite"
+	info "bin/harness lint          WPCS + PHPStan"
+	info "bin/harness build         the front-end bundle"
 	info "bin/harness verify        the pre-push gate"
 }
 
@@ -1178,6 +1204,7 @@ _ensure_e2e_user() {
 }
 
 cmd_e2e() {
+	_require_test_layer || return 0
 	step "End-to-end (Playwright)"
 	_require_frontend || return 0
 
@@ -1287,6 +1314,7 @@ _coverage_driver() {
 }
 
 cmd_coverage() {
+	_require_test_layer || return 0
 	local suite="unit"
 	if [[ "${1:-}" == "--suite" ]]; then
 		suite="${2:-unit}"
@@ -1330,6 +1358,7 @@ cmd_coverage() {
 }
 
 cmd_mutation() {
+	_require_test_layer || return 0
 	step "Mutation testing on the diff (anti-tautology)"
 
 	local config=""
@@ -1598,6 +1627,7 @@ _covered_lines() {
 }
 
 cmd_counterfactual() {
+	_require_test_layer || return 0
 	step "Counterfactual check on the diff (for code Infection cannot reach)"
 
 	local config
@@ -2119,6 +2149,10 @@ cmd_verify() {
 	# `npm run lint` runs `prettier/prettier` as an error through ESLint.
 	cmd_build
 	# The suite the project has, not the one it "should" have — see cmd_suite.
+	# A theme has none: the guard returns before the dispatch, so `verify` is
+	# lint, lint:js, lint:css and the build for a theme, and the four plus the
+	# suite for a plugin.
+	_require_test_layer || return 0
 	if [[ "$(cmd_suite)" == "integration" ]]; then
 		cmd_integration
 	else
@@ -2133,6 +2167,7 @@ cmd_verify() {
 # *Test.php file" — which is the guard doing its job, not a red build. Without
 # this the hook ran the wrong one and made the gate impossible to satisfy.
 cmd_suite() {
+	_require_test_layer || return 0
 	local config
 	config="$(_tests_config || true)"
 	if [[ -z "$config" ]]; then

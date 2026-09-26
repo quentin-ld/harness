@@ -17,33 +17,16 @@ broken project rather than a broken environment.
 |---|---|
 | standards + static analysis | `bin/harness lint` |
 | autofix | `bin/harness lint:fix` |
-| unit tests | `bin/harness test` |
-| integration tests | `bin/harness integration` |
-| coverage | `bin/harness coverage` |
-| anti-tautology | `bin/harness mutation` |
 | code graph | `bin/harness graft ask "<question>" --source` |
 | translations | `bin/harness pot` |
 | distributable | `bin/harness zip` / `bin/harness package` |
+
+{{PROJECT_TEST_LAYER}}
 
 `bin/harness graft` is the one exception to the container rule: graft is an
 nvm-installed Node binary, so it runs on the host. The runner resolves the nvm
 toolchain explicitly, because an agent shell that never sourced nvm cannot see
 `graft` on `PATH` at all.
-
-## Anti-tautology (machine-enforced)
-
-A test that cannot fail is worse than no test, because it still reports
-coverage.
-
-- `bin/harness mutation` runs Infection **on the diff only**
-  (`--git-diff-lines`) and fails below **MSI 70**.
-- `bin/check-test-antipatterns.php` runs on every commit. It is a tokenizer
-  scan, not a style opinion, and it **blocks**. Current bans:
-  `assertTrue(true)` and friends on literals, `markTestSkipped()` with no
-  reason, `expectException()` with no message, and any assertion inside a
-  `try {} catch {}`.
-- Assertions must target behaviour. A test that survives a mutation is a
-  finding to fix, not a warning to note.
 
 ## Git hooks
 
@@ -55,9 +38,7 @@ git config core.hooksPath .githooks
 
 | stage | budget | contents |
 |---|---|---|
-| `pre-commit` | target < 10 s | staged-file lint, anti-pattern scan, unit tests when PHP changed |
-| `pre-push` | target < 90 s | full lint, unit suite, Infection on the diff |
-| `pre-release` | unbounded | integration suite, Plugin Check, i18n, packaging |
+{{PROJECT_GATE_ROWS}}
 
 The budgets are targets, not guarantees, and the hook prints what it actually
 took. A suite that isolates every test in its own process costs roughly PHP

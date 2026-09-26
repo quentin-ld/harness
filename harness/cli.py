@@ -230,7 +230,11 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             findings.append(
                 f"{project.slug}: custom esbuild toolchain — target is @wordpress/scripts (DESIGN 6)"
             )
-        if not project.has_tests:
+        # A plugin carries a test layer; a theme does not (ADR 0009), so a
+        # theme with no tests/ is the decision rather than a finding. This is
+        # the runtime guard's counterpart on the generator side: `doctor` used
+        # to report every theme the moment its generated suite went.
+        if project.kind == "plugin" and not project.has_tests:
             findings.append(f"{project.slug}: no tests/ directory")
         for label, problem in audit_skills(project):
             findings.append(

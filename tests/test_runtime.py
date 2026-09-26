@@ -521,6 +521,65 @@ class RuntimeTemplateTest(unittest.TestCase):
             self.assertIn('"$ROOT/bin/harness" suite', text, hook)
             self.assertNotIn('"$ROOT/bin/harness" test ||', text, hook)
 
+    def function_body(self, signature: str) -> str:
+        """The body of one shell function, from its signature to its close."""
+        start = self.text.index(signature)
+        body = self.text[start:]
+        return body[: body.index("\n}\n")]
+
+    def test_a_theme_carries_no_test_layer_and_one_guard_says_so(self) -> None:
+        # ADR 0009. Eight commands ask the one guard, so the sentence that says
+        # "a theme carries no test layer" lives in exactly one place. A gate
+        # that failed for the sole reason that a decision removed its subject is
+        # a gate people turn off, and it would read as a broken project rather
+        # than a deliberate one.
+        self.assertIn("_require_test_layer()", self.text)
+        self.assertIn('[[ "$PROJECT_KIND" == "plugin" ]] && return 0', self.text)
+        for signature in (
+            "cmd_test() {",
+            "cmd_integration() {",
+            "cmd_suite() {",
+            "cmd_coverage() {",
+            "cmd_mutation() {",
+            "cmd_counterfactual() {",
+            "cmd_test_js() {",
+            "cmd_e2e() {",
+        ):
+            with self.subTest(signature=signature):
+                self.assertIn(
+                    "_require_test_layer || return 0",
+                    self.function_body(signature),
+                )
+
+    def test_verify_lints_a_theme_before_it_skips_the_layer(self) -> None:
+        # A theme's verify is lint, lint:js, lint:css and the build — the guard
+        # is after the build, not before it. Placed first it would have turned
+        # the whole gate off for a theme, which is not the decision.
+        body = self.function_body("cmd_verify() {")
+        self.assertLess(
+            body.index("cmd_build"),
+            body.index("_require_test_layer || return 0"),
+            "the guard belongs after the gates a theme still runs",
+        )
+
+    def test_setup_asks_the_test_layer_guard(self) -> None:
+        # `setup` is the ninth caller, and the one the work order names as its
+        # test-stack step. Asking the guard rather than testing for the config
+        # is what keeps a theme from being told it is missing something.
+        self.assertIn(
+            "if _require_test_layer; then",
+            self.function_body("cmd_setup() {"),
+        )
+
+    def test_the_hooks_branch_on_the_kind_not_on_the_runtime(self) -> None:
+        # A hook that captured the guard's sentence into `$SUITE` and ran the
+        # result would execute the sentence as a command, which is why the hooks
+        # carry the kind instead of asking the runtime for the suite.
+        for hook in ("pre-commit", "pre-push", "pre-release"):
+            text = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            with self.subTest(hook=hook):
+                self.assertIn('"{{PROJECT_KIND}}" == "plugin"', text)
+
     def test_the_ruleset_is_restricted_to_php(self) -> None:
         # PHP_CodeSniffer's default extension list includes `js` and `css`, so
         # without this the WordPress standard is applied to JavaScript and

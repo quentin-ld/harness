@@ -200,6 +200,77 @@ class SourceIntegrityTest(FixtureMixin):
         self.assertFalse(source.applies_to(self.make_project("theme")))
 
 
+class PluginThemeSplitTest(FixtureMixin):
+    """A plugin carries a test layer; a theme does not (ADR 0009).
+
+    The decision is a shape, so it is asserted both ways: what a theme no
+    longer receives, and what it still does.
+    """
+
+    def _sources(self, dest: str) -> list[SourceFile]:
+        return [source for source in SOURCES if source.dest == dest]
+
+    def test_the_two_theme_scaffolds_are_declared_for_no_kind(self) -> None:
+        # Stage 4 added these for themes and stage 5 removes them. A removed
+        # source is asserted rather than assumed: the only other way to know
+        # is to grep the declaration list.
+        destinations = {source.dest for source in SOURCES}
+        self.assertNotIn("tests/bootstrap.php", destinations)
+        self.assertNotIn(".config/phpunit.integration.xml.dist", destinations)
+
+    def test_a_theme_receives_neither_scaffold(self) -> None:
+        destinations = {
+            source.dest for source in for_project(self.make_project("theme"))
+        }
+        self.assertNotIn("tests/bootstrap.php", destinations)
+        self.assertNotIn(".config/phpunit.integration.xml.dist", destinations)
+
+    def test_install_wp_tests_is_plugin_only(self) -> None:
+        # The installer serves an integration suite, and a theme has none.
+        (source,) = self._sources("bin/install-wp-tests.sh")
+        self.assertEqual(source.scope, frozenset({"plugin"}))
+        self.assertFalse(
+            source.applies_to(self.make_project("theme")),
+            "a theme must not receive the WordPress test installer",
+        )
+
+    def test_infection_is_plugin_only(self) -> None:
+        # Its condition was `bool(project.phpunit_dir)`, which a theme stops
+        # satisfying once the config is gone; the scope states the decision on
+        # top of it so the intent survives a change to the detector.
+        (source,) = self._sources("infection.json5")
+        self.assertEqual(source.scope, frozenset({"plugin"}))
+
+    def test_each_merge_has_one_variant_per_kind(self) -> None:
+        for dest in ("composer.json", "package.json"):
+            scopes = {
+                kind for source in self._sources(dest) for kind in source.scope
+            }
+            with self.subTest(dest=dest):
+                self.assertEqual(scopes, {"plugin", "theme"})
+
+    def test_a_theme_still_receives_the_lint_and_the_skills(self) -> None:
+        # The other half of the decision: a theme keeps everything except the
+        # test layer, so the sources that carry the gates must still apply.
+        destinations = {
+            source.dest for source in for_project(self.make_project("theme"))
+        }
+        for dest in (
+            "bin/harness",
+            ".config/phpcs.xml",
+            ".config/phpcs-project.xml",
+            ".githooks/pre-commit",
+            ".githooks/pre-push",
+            ".githooks/pre-release",
+            "AGENTS.md",
+            ".distignore",
+        ):
+            with self.subTest(dest=dest):
+                self.assertIn(dest, destinations)
+        skills = {Path(s.dest).parent.name for s in for_project(self.make_project("theme"))}
+        self.assertIn("mutation-testing", skills)
+
+
 class SiteSourceIntegrityTest(unittest.TestCase):
     """The site control plane is generated too, and was uncovered.
 

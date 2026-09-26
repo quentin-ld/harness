@@ -718,5 +718,123 @@ class AuditSkillsTest(SyncFixture):
         self.assertEqual(audit_skills(self.project), [])
 
 
+THEME_STYLE = """/*
+Theme Name: Fixture
+Requires PHP: 7.4
+Text Domain: fixture
+*/
+"""
+
+
+class PluginThemeSplitSyncTest(unittest.TestCase):
+    """What the split means for a project's files (ADR 0009).
+
+    The declarations are checked in `test_sources.py`; this is what a sync puts
+    on disk, which is the half that a declaration can get wrong.
+    """
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        (self.root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        self.project_root = self.root / "wp-content/themes/fixture"
+        self.project_root.mkdir(parents=True)
+        (self.project_root / "style.css").write_text(THEME_STYLE, encoding="utf-8")
+        (self.project_root / "composer.json").write_text(COMPOSER, encoding="utf-8")
+        (self.project_root / "package.json").write_text(PACKAGE, encoding="utf-8")
+        self.project = Project.load(self.project_root)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def read(self, relative: str) -> str:
+        return (self.project_root / relative).read_text(encoding="utf-8")
+
+    def test_a_synced_theme_receives_no_test_layer_file(self) -> None:
+        sync_project(self.project)
+        for relative in (
+            "tests/bootstrap.php",
+            ".config/phpunit.integration.xml.dist",
+            "bin/install-wp-tests.sh",
+            "infection.json5",
+        ):
+            with self.subTest(relative=relative):
+                self.assertFalse(
+                    (self.project_root / relative).exists(),
+                    f"a theme must not receive {relative}",
+                )
+
+    def test_a_synced_theme_still_receives_the_lint_gates(self) -> None:
+        sync_project(self.project)
+        for relative in (
+            "bin/harness",
+            ".config/phpcs.xml",
+            ".githooks/pre-commit",
+            ".githooks/pre-push",
+            ".githooks/pre-release",
+        ):
+            with self.subTest(relative=relative):
+                self.assertTrue((self.project_root / relative).exists())
+
+    def test_the_theme_merge_declares_no_test_key(self) -> None:
+        # Asserted on the templates, because a merge only adds or overrides the
+        # keys it declares -- a project's own stale `test:js` survives a sync,
+        # which is why the migration removes it by hand.
+        merge = SOURCES_DIR / "common/merge"
+        composer = json.loads(
+            (merge / "composer.scripts.theme.json").read_text(encoding="utf-8")
+        )["scripts"]
+        self.assertEqual(
+            set(composer)
+            & {
+                "test",
+                "test:integration",
+                "test:coverage",
+                "test:coverage:integration",
+                "test:all",
+                "harness:mutation",
+            },
+            set(),
+        )
+        package = json.loads(
+            (merge / "package.scripts.theme.json").read_text(encoding="utf-8")
+        )["scripts"]
+        self.assertEqual(set(package) & {"test:js", "test:e2e"}, set())
+        self.assertNotIn("test:js", package["test:all"])
+
+    def test_the_plugin_merge_still_declares_the_test_commands(self) -> None:
+        # The other direction, so the split cannot be satisfied by deleting the
+        # commands from every project at once.
+        merge = SOURCES_DIR / "common/merge"
+        composer = json.loads(
+            (merge / "composer.scripts.plugin.json").read_text(encoding="utf-8")
+        )["scripts"]
+        for key in ("test", "test:integration", "harness:mutation"):
+            with self.subTest(key=key):
+                self.assertIn(key, composer)
+        package = json.loads(
+            (merge / "package.scripts.plugin.json").read_text(encoding="utf-8")
+        )["scripts"]
+        self.assertEqual(package["test:js"], "bash bin/harness test:js")
+        self.assertEqual(package["test:e2e"], "bash bin/harness e2e")
+        self.assertIn("npm run test:js", package["test:all"])
+
+    def test_the_generated_blocks_name_the_theme_split(self) -> None:
+        # `render_tokens` substitutes and does nothing else, so the only way a
+        # block says something different for a theme is through a fact. Both
+        # facts are asserted here so a block that lost one fails loudly.
+        sync_project(self.project)
+        for relative in ("AGENTS.md", "workflow.md", "README.md"):
+            path = self.project_root / relative
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(relative=relative):
+                self.assertIn("no test layer", text)
+                self.assertNotIn("{{", text)
+        package = json.loads(self.read("package.json"))
+        self.assertIn("lint", package["scripts"]["test:all"])
+
+
 if __name__ == "__main__":
     unittest.main()
