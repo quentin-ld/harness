@@ -110,29 +110,40 @@ five of `doctor`'s six functions and never mentioned replicas at all.
 
 ---
 
-## 3. The frozen decisions
+## 3. The decisions, and where they were taken
 
 `DESIGN.md` is at the **repository root**, not under `docs/`, and it holds
 **eleven sections** numbered `0`–`10`. It carries no `D1`–`D10` labels; those
-survived only inside the ADRs. Nine decisions have one, and `docs/adr/` holds
-nine files.
+survived only inside the ADRs.
+
+It is **the current design**, not a freeze: it describes what the harness does
+now and names, per section, the ADR that decided it. A decision is changed by
+writing an ADR and updating the document in the same commit (ADR 0015). Each ADR
+keeps the reasoning, the alternatives that were rejected and the proof.
 
 ```bash
-ls -1 docs/adr/       # 0001 … 0009
+ls -1 docs/adr/ | wc -l    # 16
 grep -c '^## ' DESIGN.md   # 11
 ```
 
 | ADR | Decision |
 |---|---|
 | 0001 | The `mirror` class, and the site root as a sync target |
-| 0002 | The rollout order is **enforced**, not documented |
-| 0003 | The runtime stops trusting the ambient environment |
+| 0002 | The rollout order is **enforced**, and the stages are `rollout.toml`'s |
+| 0003 | The runtime resolves its tools, its config and its coverage driver itself |
 | 0004 | Packaging reads `.distignore`, not a second list — **superseded by 0008** |
 | 0005 | Fleet skills live in the generator and are identical everywhere |
 | 0006 | The runtime owns the coverage run, so Infection and `counterfactual` agree |
 | 0007 | The generator lives inside the site |
 | 0008 | Packaging is `wp dist-archive`, and `.config/zip.js` is gone |
 | 0009 | A plugin carries a test layer, a theme does not |
+| 0010 | `pre-push` lints the project, not the diff; the budgets are targets |
+| 0011 | The generator's suite is `unittest`, not `pytest` |
+| 0012 | The generator is not a project: no `.agents/skills/`, no graft index |
+| 0013 | The `lines` class; `.distignore` is `lines`, not `adopt` |
+| 0014 | The runtime resolves the backend; `.config/local-wp-cli.sh` is gone |
+| 0015 | `DESIGN.md` is the current design; an ADR records every decision |
+| 0016 | The coverage driver reaches PHPUnit's isolated children |
 
 ---
 

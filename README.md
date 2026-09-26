@@ -77,9 +77,13 @@ mirrored into `.reasonix/skills/` by the sync. One text, two homes.
 
 ## Why the design looks like this
 
-Read [DESIGN.md](DESIGN.md). It is short, it is frozen, and every non-obvious
-choice in the code points back to a section in it. Decisions taken *after* the
-freeze are recorded as ADRs under [docs/adr/](docs/adr/).
+Read [DESIGN.md](DESIGN.md). It is short, it describes what the harness does
+now, and every non-obvious choice in the code points back to a section in it.
+
+Each decision has an ADR under [docs/adr/](docs/adr/) holding the reasoning, the
+alternatives that were rejected and the proof. A decision is changed by writing
+one of those **and** updating `DESIGN.md` in the same commit (ADR 0015); a stale
+count or a command name is a correction and needs no ADR.
 
 ## Status
 

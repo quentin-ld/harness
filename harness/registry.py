@@ -1,6 +1,6 @@
 """Project discovery.
 
-Per DESIGN.md section 0 / decision D3, ``_harness`` is the single authoritative
+Per DESIGN.md section 0, ``_harness`` is the single authoritative
 development checkout. The registry therefore reflects what is in it, and any
 other checkout of the same repository is treated as a *replica* to be reported,
 never silently written to.

@@ -60,8 +60,10 @@ for p in json.load(sys.stdin): print(p['slug'], p['kind'], p['text_domain'])
 ## 2. Read before your first command
 
 1. `harness/AGENTS.md` — the generator's own rules and workflow.
-2. `harness/DESIGN.md` — the frozen contract, sections 0–10. **Frozen**: a
-   decision below is changed by a new ADR in `docs/adr/`, never in place.
+2. `harness/DESIGN.md` — the contract, sections 0–10. **Frozen when this pass
+   ran**: a decision was changed by a new ADR in `docs/adr/`, never in place.
+   *Lifted afterwards by ADR 0015 — `DESIGN.md` is the current design now, and
+   the ADRs are the log.*
 3. `harness/docs/MANIFEST.md` — how a project is migrated, and the defects the
    migrations found. Section 5 is the catalogue of what a green gate misses.
 4. `harness/docs/ETAT-DES-LIEUX.md` — the fleet's own claim of health. Its §16 is
@@ -138,7 +140,8 @@ It may **not**:
 - add a gate, a lint rule, a skill or a source the checks do not require;
 - change what a generated file *does* to make a check pass;
 - touch `DESIGN.md` §4, §5, §6 or any frozen decision without writing the ADR
-  first;
+  first *(the freeze was lifted by ADR 0015 after this pass — see
+  `docs/PLUMBING-TASKS.md`)*;
 - delete or edit anything outside `/home/quentin/_DDEV/_harness`;
 - touch a replica (see §8);
 - bump a version, cut a release, or submit a Plugin Check report.

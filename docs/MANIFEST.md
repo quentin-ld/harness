@@ -10,7 +10,7 @@ Three documents, three jobs:
 | **this one** | how to migrate a project, and what the migrations found |
 | `REQUIREMENTS.md` | what the owner asked the harness to be, numbered, with provenance |
 | `GAP-ANALYSIS.md` | each of those needs against the harness as it is, and what closing it costs |
-| `DESIGN.md` | why the harness is shaped the way it is — the frozen decisions |
+| `DESIGN.md` | what the harness does now, and the ADR that decided each part |
 
 Where they disagree, DESIGN.md wins and this file is a bug.
 

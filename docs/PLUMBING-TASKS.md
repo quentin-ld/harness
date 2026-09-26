@@ -1245,18 +1245,31 @@ $ grep -n '_find_local_shell()' sources/common/runtime/bin__harness
 57:_find_local_shell() {
 ```
 
-**The document now says so.** `DESIGN.md` carries an index of the fourteen ADRs
-at the top and a pointer under every section one of them changes; the frozen
-text is kept, so a reader sees what was decided at the freeze and what it is
-now. Two corrections that are not decisions went in directly: §7's `distill` is
+**The document now says so — and then stopped being frozen.** The first
+reconciliation kept the frozen text and put a pointer under every affected
+section. The owner then decided the opposite of a freeze: `DESIGN.md` is the
+**current design**, and a decision is changed by writing an ADR **and** updating
+the document in the same commit (ADR 0015). So the fifteen ADRs are merged into
+the document section by section — each now states what the harness does and
+names the ADR that decided it — and `docs/adr/` is kept whole as the decision
+log: the reasoning, the alternatives rejected, the proof.
+
+Two more decisions came out of that survey, so they have ADRs too: 0015, the
+change of process; and 0016, the coverage driver being named in an `.ini` on
+PHP's scan path with `PHP_INI_SCAN_DIR` exported, because `-d` never reached
+PHPUnit's isolated children and ADR 0003's mechanism sentence said it did.
+
+Two corrections that are not decisions went in directly: §7's `distill` is
 `distil` (and the block names `promote` and `list`), and `docs/TOOLCHAIN.md`
 said `inspect.py` has six checks where it has eight.
 
 ```
-$ grep -c 'Amended by\|In force' DESIGN.md   # one pointer per affected section
+$ grep -c 'Amended by' DESIGN.md              # no pointers left: the text is current
+0
+$ grep -c '^## ' DESIGN.md                    # eleven sections, 0-10
 11
-$ grep -n 'Amended' DESIGN.md | head -3
-36:> **Amended by [ADR 0007](adr/0007-generator-inside-the-site.md)** (the generator
+$ ls -1 docs/adr/ | wc -l                     # the log, kept whole
+16
 ```
 
 §6's "`wp-scripts plugin-zip` (plugins), `wp dist-archive` (themes)" is *not* in

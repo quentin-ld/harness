@@ -18,7 +18,7 @@ done.**
 | Runtime | Python 3.11+, **stdlib only** — no dependency may be added without an ADR |
 | Entry point | `bin/harness` (a shim over `python3 -m harness`) |
 | Tests | `python3 -m unittest discover -s tests -t .` |
-| Design contract | `DESIGN.md` — frozen; changing a decision requires an ADR |
+| Design contract | `DESIGN.md` — the current design; a decision changes by an ADR **and** an edit here (ADR 0015) |
 | Language | Python here, **bash in the projects** (see DESIGN section 1) |
 
 ## The one rule that explains all the others
@@ -41,7 +41,7 @@ at run time, the change is wrong.
 | `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
 | `distilled/` | distillation briefs, awaiting promotion into `sources/` |
 | `rollout.toml` | the adoption order, enforced by the generator (ADR 0002) |
-| `docs/adr/` | decisions taken after the DESIGN freeze |
+| `docs/adr/` | the decision log: why, and what was rejected |
 
 Two kinds of target are generated: **projects** (plugins and themes) and the
 **site root**, which is where the owner's Reasonix workspace actually points.
