@@ -9,12 +9,21 @@
 > was produced by running the command it cites, in the session that wrote this.
 > Where a figure could not be re-measured — a timing from an earlier session, a
 > defect that no longer reproduces — the text says so instead of asserting it.
+>
+> Re-verified in the plumbing pass (`docs/PLUMBING-TASKS.md`), which ran every
+> command below on the tree as it then stood and corrected the figures that had
+> moved: the suite count, the runtime's line count, the `basecoat/` file count,
+> the `pre-commit` cost, and the two cells that had credited **peashup-theme**
+> with a JS suite. It is a theme, so under ADR 0009 its test commands print one
+> sentence and exit 0; that cell dated from before the split.
 
 - Generator: `/home/quentin/_DDEV/_harness/harness` (git repository, `main`)
 - Site: `/home/quentin/_DDEV/_harness` (WordPress, DDEV, **not** a git repository)
 - The generator lives **inside** the site it generates — ADR 0007
 
 ```bash
+# The revision this document was written at. The tree has moved since; `HEAD`
+# here is the plumbing pass's tip, not `ffda631`.
 git -C /home/quentin/_DDEV/_harness/harness rev-parse --short HEAD   # ffda631
 ```
 
@@ -56,7 +65,7 @@ ls -1 harness/harness/*.py | wc -l                       # 13
 python3 -c "from harness import sources; print(len(sources.SOURCES), len(sources.fleet_skills()))"
                                                          # 22 12
 ls -1 tests/*.py | wc -l                                 # 12
-python3 -m unittest discover -s tests -t . 2>&1 | tail -1  # Ran 342 tests ... OK
+python3 -m unittest discover -s tests -t . 2>&1 | tail -1  # Ran 347 tests ... OK
 ```
 
 **Adopted (13)** — every project in the site, at rollout stage 5: `updatronix`,
@@ -159,12 +168,12 @@ sed -n '/^## 2/,/^## 3/p' DESIGN.md
 
 ## 5. The runtime — `bin/harness`
 
-One bash script, **2370 lines**, embedded in every project. It is
+One bash script, **2430 lines**, embedded in every project. It is
 self-contained: a developer who clones one project gets the whole toolchain with
 no Python, no Node and no global CLI.
 
 ```bash
-wc -l sources/common/runtime/bin__harness   # 2370
+wc -l sources/common/runtime/bin__harness   # 2430
 ```
 
 Backends, in order: **DDEV**, then LocalWP, then the host. The host is never
@@ -329,7 +338,7 @@ hook in `updatronix` reports what it actually cost:
 
 ```bash
 cd wp-content/plugins/updatronix && bash .githooks/pre-commit
-# pre-commit passed in 25s, over the 10s target. ...
+# pre-commit passed in 19s, over the 10s target. ...
 ```
 
 The budget is a target and the hook says when it is missed; it does not fail on
@@ -506,7 +515,7 @@ verdict holds now and what proves it.
    kernel, twice**. `cmd_zip` now moves `node_modules` and `vendor` aside with a
    `trap` that restores them on success and on interruption. **The "36 seconds"
    figure is recorded, not re-measured**: the mechanism is confirmed by reading
-   `_prune_before_packaging`, and the tree size matches (69 785 files under
+   `_prune_before_packaging`, and the tree size matches (69 797 files under
    `basecoat/`).
    ```bash
    find wp-content/themes/basecoat -type f | wc -l
@@ -713,7 +722,7 @@ Measured on the tree as it stands, by running each command.
 | basecoat | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | basecoat-gp | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | holdmywp-theme | theme | 0 | 0 | ok (3 entrypoints) | 0 | verified | wired | — | — |
-| peashup-theme | theme | 0 | 0 | ok | 0 | verified | wired | 10 | — |
+| peashup-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | anrh-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | atelierdudome-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
 | holidayinarles-theme | theme | 0 | 0 | ok | 0 | verified | wired | — | — |
@@ -757,16 +766,16 @@ for p in wp-content/plugins/updatronix wp-content/plugins/updatronix-pro \
   ( cd "$p" && bash bin/harness lint >/dev/null 2>&1 && echo "$p lint ok" )
 done
 
-# The two JS suites
-( cd wp-content/plugins/zenpress && bash bin/harness test:js | tail -2 )     # 9
-( cd wp-content/themes/peashup-theme && bash bin/harness test:js | tail -2 ) # 10
+# The JS suite, and a theme that carries none
+( cd wp-content/plugins/zenpress && bash bin/harness test:js | tail -2 )     # 9 passed
+( cd wp-content/themes/peashup-theme && bash bin/harness test:js )           # one sentence, exit 0 (ADR 0009)
 ( cd wp-content/plugins/updatronix && bash bin/harness e2e | tail -2 )       # 2 passed
 ```
 
-Generator: **342 tests**, `sync --check` → `in sync`.
+Generator: **347 tests**, `sync --check` → `in sync`.
 
 ```bash
-python3 -m unittest discover -s tests -t .   # OK (342 tests)
+python3 -m unittest discover -s tests -t .   # OK (347 tests)
 ./bin/harness sync --check                   # in sync.
 ```
 
@@ -896,7 +905,7 @@ recorded rather than reproduced.
 ```bash
 # The generator
 cd /home/quentin/_DDEV/_harness/harness
-python3 -m unittest discover -s tests -t .     # OK (342 tests)
+python3 -m unittest discover -s tests -t .     # OK (347 tests)
 ./bin/harness sync --check                     # in sync.
 python3 -m harness doctor --all                # 13 adopted, 0 deferred, nothing but replicas
 
@@ -911,7 +920,7 @@ bash bin/harness zip                           # archive + verification
 bash .githooks/pre-commit                      # the gate, by hand
 
 # The other two suites
-cd ../../themes/peashup-theme && bash bin/harness test:js   # 10 passed
+cd ../../themes/peashup-theme && bash bin/harness test:js   # one sentence, exit 0 (ADR 0009)
 cd ../../plugins/zenpress && bash bin/harness test:js        # 9 passed
 
 # A theme carries no test layer, and says so once
