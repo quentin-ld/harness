@@ -20,6 +20,7 @@ from harness.sources import (
     ALL,
     BLOCK,
     CLASSES,
+    LINES,
     MERGE,
     MIRROR,
     OWNED,
@@ -186,6 +187,24 @@ class SourceIntegrityTest(FixtureMixin):
                 continue
             text = (SOURCES_DIR / source.src).read_text(encoding="utf-8")
             self.assertTrue(text.startswith("#!"), source.src)
+
+    def test_line_lists_declare_no_duplicate(self) -> None:
+        # `_apply_lines` appends every occurrence of a *missing* line rather
+        # than a deduplicated set, so a line declared twice in a template ships
+        # twice into every project that receives it. `.harness` was declared
+        # twice and eight themes carried it twice; S10 forbids the duplicate.
+        for source in by_class(LINES):
+            seen: set[str] = set()
+            for line in (SOURCES_DIR / source.src).read_text(encoding="utf-8").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                self.assertNotIn(
+                    stripped,
+                    seen,
+                    f"{source.src} declares {stripped!r} twice",
+                )
+                seen.add(stripped)
 
     def test_all_scope_matches_every_kind(self) -> None:
         source = SourceFile(klass=OWNED, src="x", dest="y", scope=frozenset({ALL}))
