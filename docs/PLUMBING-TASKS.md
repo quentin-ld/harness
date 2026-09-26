@@ -221,7 +221,7 @@ forbids ("You may not add a gate … the checks do not require"); `DESIGN.md` §
 sentence ("`.githooks/` identical in shape to the ones it generates") describes
 the shape, not a repair. Recorded for the owner, not acted on.
 
-**G1** (calibration, re-run) — `harness docs find` does not exist:
+**G1** (calibration) — `harness docs find` did not exist:
 
 ```
 $ python3 -m harness docs find x
@@ -232,10 +232,23 @@ $ ls mirrors/
 README.md
 ```
 
-`DESIGN.md` §8 is frozen, so the fix is either building the mechanism or
-recording the gap. The owner named this gap as calibration and did not ask for
-the feature; it is recorded, not built. **QUESTION** for the owner (same class as
-P11).
+`DESIGN.md` §8 is frozen, so the fix was either building the mechanism or
+recording the gap. **FIXED** — the owner chose to build it, and the command now
+runs:
+
+```
+$ ./bin/harness docs find "nonce verification" --limit 2
+--- mirrors/docs-library.md:23270
+A true nonce needs to be refreshed every time it is used so the next AJAX call has
+a new, unused nonce to send as verification. …
+
+--- mirrors/wordpress-documentation-style-guide-consolidated.md:16940
+ * [Nonce](https://wordpress.org/documentation/article/wordpress-glossary/?output_format=md#nonce)
+…
+rc=0
+```
+
+The mirrors moved with it — see U8 §8 below, and `mirrors/README.md`.
 
 ### P12 — the generator's tree is clean and its log is small commits. **PASS**
 
@@ -1140,58 +1153,97 @@ $ python3 -c "from harness import sources as s; print(sorted(x.dest for x in s.S
 bypass; 0009's split is real in the sources, the merges, the hooks and the
 runtime's one guard.
 
-### U8 — where a frozen section contradicts the code. **FINDING (frozen)**
+### U8 — where a frozen section contradicts the code. **FIXED** (three ADRs, one section built)
 
-Four, none of which may be fixed by editing `DESIGN.md`.
+The owner's decision: an ADR for each section that describes something the code
+does not do, and §8 implemented rather than recorded.
 
-**§8, the documentation mirrors.** The section says the two mirrors "move out of
-the project repos into this one, under `mirrors/`" and that the `build_*.py`
-generators move too and gain tests.
+**§8, the documentation mirrors.** **FIXED — built, not recorded.** The section
+says the two mirrors "move out of the project repos into this one, under
+`mirrors/`" and that the `build_*.py` generators move too and gain tests.
 
 ```
+# before
 $ ls harness/mirrors/
 README.md
-$ ls wp-content/plugins/updatronix/.agents/scripts/
-build_docs_library_consolidated.py  build_style_guide_consolidated.py
 $ ls -la wp-content/plugins/{updatronix,zenpress}/.agents/docs/docs-library.md
 -rw-rw-r-- … 2252002 … updatronix/.agents/docs/docs-library.md
 -rw-rw-r-- … 2251518 … zenpress/.agents/docs/docs-library.md
+
+# after
+$ ls harness/mirrors/
+README.md  docs-library.md  manifests  tools  wordpress-documentation-style-guide-consolidated.md
+$ ls wp-content/plugins/{updatronix,zenpress}/.agents/docs/docs-library.md
+… 75 KiB each …
+$ ./bin/harness docs find "nonce verification" --limit 1
+--- mirrors/docs-library.md:23270
+A true nonce needs to be refreshed every time it is used …
 ```
 
-`mirrors/README.md` says so out loud — "Populated in the next step … Until then
-they still live in that repository" — and the lookup half is **G1** above. So
-this is an acknowledged, deliberate gap rather than a new contradiction.
-**QUESTION** for the owner, same class as G1 and P11.
+The two appendices turned out to be one document — ten differing lines, all of
+them the marker name and its boilerplate — so one mirror serves both projects,
+and each keeps the half it wrote: 1238 lines of sections, `### Key Resources`
+lists, Agent Directives and project pointers, every one of which the reference
+sites already name by that heading. The two rebuilders moved with it, gained a
+named input, and gained `tests/test_docbuild.py`.
 
-**§9, "`pytest` suites for every Python module".** The suite is `unittest`:
+**§9, "`pytest` suites for every Python module".** **FIXED — ADR 0011.** The
+suite is `unittest` (369 cases, fourteen files), the hook runs it, and what §9
+asked for is the property rather than the runner. §0, §1 and `AGENTS.md` forbid
+a dependency, and pytest is one.
 
 ```
 $ grep -n "unittest" AGENTS.md
 20:| Tests | `python3 -m unittest discover -s tests -t .` |
-$ grep -n "pytest" pyproject.toml
-18:[tool.pytest.ini_options]
-```
-
-The `pyproject.toml` stanza is a leftover; nothing runs pytest. **QUESTION** —
-the code or an ADR, not an edit.
+$ grep -c "pytest" pyproject.toml
+0
 
 **§9, "Its own skills, under `.agents/skills/`, for the tasks … `sync`,
-`doctor`, `distill`, `align`".**
+`doctor`, `distill`, `align`".** **FIXED — ADR 0012.** Those playbooks exist,
+one level up: `sync`, `doctor` and `distill` are the `harness` skill, routing
+and alignment is the `fleet` skill, and both are generated into the site control
+plane because Reasonix resolves skills from the workspace root and the workspace
+is the site. A copy inside the generator would be invisible in the owner's own
+sessions.
 
 ```
-$ ls -la harness/.agents
+$ ls -d harness/.agents
 ls: cannot access 'harness/.agents': No such file or directory
+$ ls sources/site/reasonix/
+fleet  harness
 ```
 
-The generator has no `.agents/` at all. **QUESTION**.
-
-**§9, "`graft` indexing on the repo itself".** The generator carries no `graft/`
-index (`harness/graft/` does not exist; `/graft/` is gitignored in the projects,
-not here). **QUESTION.**
+**§9, "`graft` indexing on the repo itself".** **FIXED — ADR 0012.** graft
+indexes PHP and JavaScript, of which the generator has none; the projects are
+what it is pointed at.
 
 §6's "`wp-scripts plugin-zip` (plugins), `wp dist-archive` (themes)" is *not* in
 this list: ADR 0008 reverses it, which is the mechanism a frozen section is
 changed by, and the code follows the ADR.
+
+**§4, "WPCS + PHPStan on the diff".** **FIXED — ADR 0010.** `pre-push` lints the
+project; the diff scope lives in the anti-tautology pair, where it means
+something. PHPStan resolves types across the project, so a diff-scoped run
+reports types it cannot infer from what it was given and misses the finding the
+change caused in a file it did not touch.
+
+### The plumbing pass's own commits
+
+```
+$ git -C harness log --oneline 4f9747a..HEAD
+3ebe4ff Add the documentation lookup the mirrors exist for
+7c7ec29 Move the documentation mirrors into the generator
+da004e1 Record that the generator is not a project
+9fd6c7e Record that the suite is unittest, and drop the pytest stanza
+9ed87a5 Record that pre-push lints the project, not the diff
+22aad8a Record the plumbing pass, one check at a time
+d358aac Correct the state of play's figures that moved
+d697d74 Stop Plugin Check walking the WordPress test stack
+e5a8a70 Link the PHPUnit config Infection can find
+54f716e Reach the coverage driver from PHPUnit's isolated children
+bbf492a Lint only the project's own front end in pre-commit
+58cea32 Declare `.harness` once, so the line list stops duplicating
+```
 
 ---
 
@@ -1203,6 +1255,11 @@ changed by, and the code follows the ADR.
 $ git -C harness status --porcelain
 (nothing)
 $ git -C harness log --oneline 4f9747a..HEAD
+3ebe4ff Add the documentation lookup the mirrors exist for
+7c7ec29 Move the documentation mirrors into the generator
+da004e1 Record that the generator is not a project
+9fd6c7e Record that the suite is unittest, and drop the pytest stanza
+9ed87a5 Record that pre-push lints the project, not the diff
 22aad8a Record the plumbing pass, one check at a time
 d358aac Correct the state of play's figures that moved
 d697d74 Stop Plugin Check walking the WordPress test stack
@@ -1212,10 +1269,10 @@ bbf492a Lint only the project's own front end in pre-commit
 58cea32 Declare `.harness` once, so the line list stops duplicating
 ```
 
-Seven commits after the baseline. Five change the generator, one is the
-document, one is the register; each of the five names one problem and its body
-says why. The two anti-tautology repairs share a file but are separate commits,
-staged one at a time.
+Twelve commits after the baseline: five repairs to the generator, three ADRs,
+the document, the register, the mirror move and the lookup. Each names one
+problem and its body says why; the two anti-tautology repairs share a file but
+are separate commits, staged one at a time.
 
 ### V2 — every project is fully staged. **PASS**
 
