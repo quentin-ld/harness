@@ -113,6 +113,48 @@ Do **not** write a test that reaches the branch by inventing a fixture, unless
 that fixture represents something real. A test that only passes because of a
 file the suite creates is testing the file.
 
+## What `counterfactual` does to a changed line
+
+`bin/harness counterfactual` reads each changed line and applies the **first**
+pattern it finds, from the list below, in this order — first match wins, which
+is why a line carrying both `false` and `(bool)` is substituted at `false` and
+never at the cast. You cannot avoid a substitution you have not seen, so here is
+the whole list, with one operand shape per row where the twin's behaviour
+differs and a test can therefore kill it:
+
+| the line contains | it is replaced by | a shape where the twin is **not** equivalent |
+|---|---|---|
+| `===` | `!==` | any value the comparison is about: the two take different branches |
+| `!==` | `===` | as above |
+| `&&` | `\|\|` | the left operand false and the right one true |
+| `\|\|` | `&&` | the left operand true and the right one false |
+| `>=` | `>` | the equal case — `4 >= 4` is true, `4 > 4` is not |
+| `<=` | `<` | the equal case |
+| `true` | `false` | any line whose branch the literal decides |
+| `false` | `true` | as above |
+| `(int)` | `(string)` | the result is compared strictly or concatenated: `12` and `'12'` differ |
+| `(bool)` | `(int)` | **a non-numeric string** (`(bool) 'v1'` is true, `(int) 'v1'` is 0) or a float in `(-1, 1)` (`(bool) 0.5` is true, `(int) 0.5` is 0). On an `int`, a `bool`, an `array`, `null` or a numeric string the twin is observationally identical |
+| `(string)` | `(int)` | the value is used where its type shows: `'0'` and `0` are not the same question |
+| `min(` | `max(` | two arguments that differ |
+| `max(` | `min(` | as above |
+| `strtolower(` | `strtoupper(` | any letter the code compares or stores |
+| `strtoupper(` | `strtolower(` | as above |
+| `array_values(` | `array_filter(` | an array holding a falsy element — `array_filter` drops it |
+
+The list is **asymmetric**, and that is worth knowing before you write a line:
+`array_filter(` appears as a twin and never as a pattern, so a line whose only
+substitution token is `array_filter(` is not substituted at all. A substitution
+you expected and did not get reads exactly like a mutation you killed, so the
+generator's suite holds this table to `_counterfactual_patterns` pair for pair —
+an addition, a removal or a reordering fails the suite until this table moves
+with it.
+
+A row whose third cell is empty for your operand is an **equivalent mutation**:
+no honest test can kill it, and `bin/harness counterfactual` has a marker for
+saying so on the line — `// counterfactual: equivalent — <reason>` — which
+reports it as classified instead of failing the gate. That is the same
+classification step five asks for, in the place the gate can read it.
+
 ## Three rules that catch most tautologies
 
 **Assert the specific, not the plausible.** `assertIsArray( $result )` where the

@@ -773,5 +773,79 @@ class PackagingTest(unittest.TestCase):
             self.assertIn(entry, self.text)
 
 
+TABLE_ROW_RE = re.compile(r"^\| (.*?) \| (.*?) \| (.*?) \|$")
+
+
+def counterfactual_pairs(text: str) -> list[tuple[str, str]]:
+    """The pattern/twin list, in the order the substitution uses it."""
+    body = text[text.index("_counterfactual_patterns() {"):]
+    listing = body[
+        body.index("cat <<'EOF'") + len("cat <<'EOF'"):body.index("EOF\n}") + len("EOF")
+    ]
+    lines = [line for line in listing.splitlines() if line.strip()]
+    return list(zip(lines[0::2], lines[1::2]))
+
+
+class CounterfactualPatternTableTest(unittest.TestCase):
+    """The substitution list is published where the code is written.
+
+    `test-author` tells an author to classify every survivor, and an author
+    cannot classify a substitution they have not seen. The table in the skill is
+    the list; this is what keeps the two from drifting apart, because a pattern
+    added to the runtime and not to the table is a mutation nobody was told
+    about.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.pairs = counterfactual_pairs(RUNTIME.read_text(encoding="utf-8"))
+        cls.skill = (SOURCES_DIR / "skills/test-author/SKILL.md").read_text(
+            encoding="utf-8"
+        )
+
+    def table_rows(self) -> list[tuple[str, str, str]]:
+        # The skill carries other tables (the step-five verdicts, the suite
+        # choice), so the parse is anchored on its own heading and stops at the
+        # next one.
+        start = self.skill.index("## What `counterfactual` does to a changed line")
+        section = self.skill[start:self.skill.index("\n## ", start + 1)]
+        rows: list[tuple[str, str, str]] = []
+        for line in section.splitlines():
+            match = TABLE_ROW_RE.match(line.strip())
+            if not match:
+                continue
+            # Cells escape a literal pipe as `\|`, which is how the `||`
+            # pattern survives markdown's cell delimiter.
+            cells = tuple(
+                cell.replace("\\|", "|").strip().strip("`")
+                for cell in match.groups()
+            )
+            if cells[0].startswith("---") or cells[0] == "the line contains":
+                continue
+            rows.append(cells)
+        return rows
+
+    def test_the_skill_publishes_every_pattern_in_the_order_they_apply(self) -> None:
+        rows = self.table_rows()
+        self.assertTrue(rows, "the substitution table is missing from the skill")
+        published = [(row[0], row[1]) for row in rows]
+        self.assertEqual(
+            published,
+            self.pairs,
+            "the table in test-author/SKILL.md and _counterfactual_patterns disagree; "
+            "the list is ordered and first match wins, so the order is part of it",
+        )
+
+    def test_every_row_names_a_shape_where_the_twin_differs(self) -> None:
+        # A row whose twin is equivalent on every operand is the finding the
+        # register G3 exists for, and it still has to say so rather than leave
+        # the cell blank.
+        for pattern, twin, shape in self.table_rows():
+            self.assertTrue(
+                shape.strip(),
+                f"the row for {pattern!r} -> {twin!r} names no operand shape",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
