@@ -17,6 +17,8 @@ from pathlib import Path
 from unittest import mock
 
 from harness.cli import build_parser, main
+from harness.project import Project
+from harness.registry import Replica
 from harness.rollout import Rollout
 
 REPO = Path(__file__).resolve().parent.parent
@@ -310,6 +312,65 @@ class DoctorCommandTest(CliFixture):
         self.run_cli("sync")
         _, out, _ = self.run_cli("doctor", "--no-replicas")
         self.assertNotIn("no tests/ directory", out)
+
+
+class ReplicationReportTest(CliFixture):
+    """A3 — the report said a copy existed and nothing about what it is.
+
+    Nine replicas were printed on the fleet, and a reader could not tell a stale
+    copy from a site awaiting an adoption from a repository the fleet had never
+    been told about. The line carries the conclusion now — the project's rollout
+    stage, or that the repository is not in the rollout — and this watches it
+    against the same `rollout.toml` the rest of the generator reads.
+    """
+
+    def doctor_with_a_replica(self, rollout: Rollout) -> str:
+        root = self.site / "wp-content/plugins/updatronix"
+        if not root.exists():
+            # One project, because a second `add_project` on the same site is a
+            # directory that is already there, and the point of the last test is
+            # the same report under two rollouts.
+            self.add_project("updatronix")
+            self.run_cli("sync")
+        project = Project.load(root)
+        replicas = {
+            project.root: [
+                Replica(
+                    path=Path("/elsewhere/updatronix"),
+                    remote="git@example.invalid:updatronix.git",
+                    commit="0123456",
+                )
+            ]
+        }
+        with mock.patch("harness.cli.find_replicas", return_value=replicas), \
+                mock.patch("harness.cli.load_rollout", return_value=rollout):
+            _, out, _ = self.run_cli("doctor")
+        return out
+
+    def test_a_project_in_the_rollout_has_its_stage_named(self) -> None:
+        out = self.doctor_with_a_replica(Rollout(current=9, stages={2: ("updatronix",)}))
+        self.assertIn("replicated at /elsewhere/updatronix", out)
+        self.assertIn("(DIVERGED, 0123456)", out)
+        self.assertIn("the generator owns no copy here", out)
+        self.assertIn("`updatronix` is stage 2 of the rollout", out)
+
+    def test_a_project_the_rollout_does_not_list_says_so(self) -> None:
+        out = self.doctor_with_a_replica(Rollout(current=9, stages={}))
+        self.assertIn("replicated at /elsewhere/updatronix", out)
+        self.assertIn("is not in the rollout", out)
+
+    def test_the_two_answers_are_the_same_sentence_about_different_facts(self) -> None:
+        # Both name the same rule: the generator owns the checkout under the
+        # site root and nothing else. A line that only said which stage a
+        # project is on would leave out *whether* the copy is the generator's.
+        for rollout in (
+            Rollout(current=9, stages={2: ("updatronix",)}),
+            Rollout(current=9, stages={}),
+        ):
+            with self.subTest(stages=rollout.stages):
+                self.assertIn(
+                    "the generator owns no copy here", self.doctor_with_a_replica(rollout)
+                )
 
 
 class FleetLintCommandTest(CliFixture):

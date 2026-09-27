@@ -17,6 +17,7 @@ from harness.registry import (
     default_search_roots,
     find_replicas,
     load_projects,
+    replica_standing,
 )
 from harness.render import RenderError
 from harness.rollout import RolloutError, load as load_rollout
@@ -365,8 +366,13 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             findings.append(f"{project.slug}: {found}")
         for replica in replicas.get(project.root, []):
             same = "same commit" if replica.commit == project.commit else "DIVERGED"
+            # What the copy *is*, not only that it exists: the stage comes from
+            # the rollout, and `replica_standing` is the one place the sentence
+            # is written (harness/registry.py, DESIGN.md section 0).
+            standing = replica_standing(project.slug, rollout.stage_of(project.slug))
             findings.append(
-                f"{project.slug}: replicated at {replica.path} ({same}, {replica.commit})"
+                f"{project.slug}: replicated at {replica.path} ({same}, "
+                f"{replica.commit}) — {standing}"
             )
 
     print(

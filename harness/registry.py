@@ -127,3 +127,29 @@ def default_search_roots() -> list[Path]:
     if local_sites.is_dir():
         roots.append(local_sites)
     return roots
+
+
+# What the generator is to a second checkout of a project's repository.
+#
+# The rule is DESIGN.md section 0: the generator writes the checkout under the
+# site root, and every other copy of the same repository on this machine is a
+# *replica* -- read, reported, never written. What the report was missing was not
+# the rule but the conclusion, line by line: a reader could not tell a stale copy
+# to delete from a site awaiting an adoption from a repository the fleet was
+# never told about. The stage is what answers it, and `rollout.toml` is where the
+# stages are written down -- so this is stated here, in the one place both the
+# report and its test read, and it takes the stage rather than loading the
+# rollout so that "not in the rollout" is a value it can be handed.
+def replica_standing(slug: str, stage: int | None) -> str:
+    """Whether the generator owns a copy of `slug`'s repository at a replica."""
+    if stage is None:
+        return (
+            f"the generator owns no copy here: `{slug}` is not in the rollout, so "
+            "this repository has never been declared part of the fleet and the "
+            "copy is only observed"
+        )
+    return (
+        "the generator owns no copy here: it writes the checkout under the site "
+        f"root, and `{slug}` is stage {stage} of the rollout, so this is a second "
+        "checkout of a project it does own"
+    )

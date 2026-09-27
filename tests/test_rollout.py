@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from harness.registry import replica_standing
 from harness.rollout import ROLLOUT_FILE, Rollout, RolloutError, load
 
 
@@ -109,6 +110,51 @@ class SemanticsTest(unittest.TestCase):
         self.assertEqual(self.rollout.stage_of("ready"), 2)
         self.assertEqual(self.rollout.stage_of("much-later"), 4)
         self.assertIsNone(self.rollout.stage_of("brand-new"))
+
+
+class ReplicaStandingTest(unittest.TestCase):
+    """The sentence the replication report prints, against the real rollout.
+
+    A3's Done-when has two halves: every `replicated` line names whether the
+    generator owns the copy, and `rollout.toml` and the report agree on which
+    projects have one. This is the second half — the sentence derives from
+    `stage_of`, the same function `covers` reads, so a project the report calls
+    staged is a project the rollout knows, and one it calls outside the rollout
+    is one `stage_of` answers `None` for.
+    """
+
+    def test_every_project_in_the_rollout_is_named_with_its_stage(self) -> None:
+        rollout = load()
+        for stage, slugs in rollout.stages.items():
+            for slug in slugs:
+                with self.subTest(slug=slug):
+                    self.assertIn(
+                        f"stage {stage} of the rollout",
+                        replica_standing(slug, rollout.stage_of(slug)),
+                    )
+
+    def test_a_repository_the_rollout_does_not_list_is_said_to_be_outside_it(self) -> None:
+        # A replica of a repository the fleet was never told about is the case
+        # with no stage to print, and it has to say so rather than print the
+        # stage of something else.
+        rollout = load()
+        for slug in ("harness", "no-such-project"):
+            with self.subTest(slug=slug):
+                self.assertIsNone(rollout.stage_of(slug))
+                self.assertIn(
+                    "is not in the rollout",
+                    replica_standing(slug, rollout.stage_of(slug)),
+                )
+
+    def test_the_report_never_claims_the_generator_owns_a_replica(self) -> None:
+        # The rule in DESIGN.md section 0: one checkout is the generator's, and
+        # a replica is by construction not it. Both answers have to say that, or
+        # the line states a relationship it cannot promise.
+        for stage in (2, None):
+            with self.subTest(stage=stage):
+                self.assertIn(
+                    "owns no copy here", replica_standing("updatronix", stage)
+                )
 
 
 if __name__ == "__main__":

@@ -53,6 +53,18 @@ Consequences, and they are non-negotiable:
 pattern: a developer who clones `updatronix-pro` alone got a broken pointer. It
 is fixed.
 
+**The generator is answerable for one copy of a repository and observes the
+rest.** `~/_DDEV/_harness/wp-content/{plugins,themes}/<dir>` is the checkout it
+writes. Every other checkout of the same repository on this machine — the
+`~/_DDEV/<site>` installs, and the `~/Local Sites` era — is a **replica**: read,
+reported, never written. A replica is not a defect. It is a site the project
+ships to, or a copy from an earlier stage of the rollout, or one this generator
+has never been told about, and what is not allowed is leaving that unsaid: every
+`replicated` line `doctor` prints names the project's rollout stage, or says the
+repository is not in the rollout at all (`harness/registry.py`,
+`replica_standing`). Measured 2026-09-27: nine replicas, all nine of a project
+the rollout knew, which is the case the sentence has to get right first.
+
 The repository obeys the constraint on itself too. It lives **inside** the site
 it generates (ADR 0007) so that one workspace holds the generator, the site and
 every project, and nothing outside `~/_DDEV/_harness` is needed to work on the
