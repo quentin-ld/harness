@@ -253,6 +253,22 @@ Enforced by tooling, not by prose:
   reviewed, never typed by hand. The integration suite loads real core.
 - **A test that survives a mutation is a finding**, not a warning.
 
+**Both diff-scoped gates judge the push, and the base is the branch's
+upstream.** `mutation` and `counterfactual` do not carry a base each: one helper,
+`_mutation_base`, resolves `git rev-parse --abbrev-ref --symbolic-full-name
+@{upstream}` — the commits a push would send — and hands it to both, so the two
+cannot disagree about which diff they are judging. `HARNESS_MUTATION_BASE`
+overrides it, and a branch with no upstream falls back to `HEAD`, its own
+working tree, saying so.
+
+It used to be `origin/HEAD`, and that is `origin/main` in every project of this
+fleet. Measured on 2026-09-27: a one-line edit was judged against the whole
+`major/harness` migration — `counterfactual` read "94 substitutable changed
+line(s), 12 executed" and hit its cap on the first substitution, and the two
+plugins' pre-push cost 130 s and 421 s mostly for it. `--git-diff-lines` is there
+to judge the change, and a base that makes it judge the migration is the wrong
+base.
+
 ### What the MSI floor is expected to absorb, and where the classification lives
 
 Two decisions, recorded here because both surprise an author and the register

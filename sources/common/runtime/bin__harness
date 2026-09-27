@@ -370,6 +370,44 @@ _phpstan_paths() {
 	_code_paths
 }
 
+# The ref the two diff-scoped gates judge a change against.
+#
+# `--git-diff-lines` is there to judge *the change*, and the base decides what
+# "the change" means. Measured on 2026-09-27: `git rev-parse origin/HEAD` is
+# `origin/main` in every project of this fleet, so `git diff origin/HEAD` was
+# the whole `major/harness` migration rather than the edit someone was making.
+# `counterfactual` reported "94 substitutable changed line(s), 12 executed" for
+# a diff that touched one line and hit its cap immediately, and the two plugins'
+# pre-push cost 130 s and 421 s mostly for it. Judging the branch is the
+# opposite of what the gate is for.
+#
+# The current branch's upstream is the base that means "what this push adds".
+# `HARNESS_MUTATION_BASE` still overrides it, and a branch with no upstream has
+# nothing to compare against, so it falls back to `HEAD` — its own working tree.
+#
+# Shared by `cmd_mutation` and `cmd_counterfactual`, so the two cannot disagree
+# about which diff they are judging.
+_mutation_base() {
+	local base="${HARNESS_MUTATION_BASE:-}"
+	if [[ -z "$base" ]]; then
+		# `@{upstream}` is the branch's configured remote ref, which is exactly
+		# "what the push would send".
+		base="$(run_sh 'git rev-parse --abbrev-ref --symbolic-full-name @{upstream} 2>/dev/null' || true)"
+		base="${base//[[:space:]]/}"
+	fi
+	if [[ -z "$base" ]]; then
+		warn "this branch has no upstream, so the gates judge the working tree (HEAD).
+  Point it at one (git branch --set-upstream-to=origin/<branch>) to judge the
+  push, or set HARNESS_MUTATION_BASE to judge something else."
+		base="HEAD"
+	fi
+	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
+		warn "git ref '${base}' does not resolve here — falling back to HEAD"
+		base="HEAD"
+	fi
+	printf '%s' "$base"
+}
+
 # Paths to hand PHP_CodeSniffer: the code, plus the test tree when there is one.
 # The generated ruleset carries no <file> list on purpose — a project that adds
 # `src/` next year should not also need `.config/phpcs.xml` edited.
@@ -1411,11 +1449,8 @@ cmd_mutation() {
 
 	_coverage_driver
 
-	local base="${HARNESS_MUTATION_BASE:-origin/HEAD}"
-	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
-		warn "git ref '${base}' does not resolve here — falling back to HEAD"
-		base="HEAD"
-	fi
+	local base
+	base="$(_mutation_base)"
 
 	local threads
 	threads="$(run_sh 'nproc' 2>/dev/null | tr -d '[:space:]')"
@@ -1770,11 +1805,8 @@ cmd_counterfactual() {
 
 	_coverage_driver
 
-	local base="${HARNESS_MUTATION_BASE:-origin/HEAD}"
-	if ! run_sh "git rev-parse --verify --quiet ${base@Q} >/dev/null"; then
-		warn "git ref '${base}' does not resolve here — falling back to HEAD"
-		base="HEAD"
-	fi
+	local base
+	base="$(_mutation_base)"
 
 	# Changed lines that are still in the file, as `<file>:<line>`.
 	#

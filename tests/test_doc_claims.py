@@ -17,6 +17,7 @@ import re
 import unittest
 from pathlib import Path
 
+from harness import inspect
 from harness.registry import DEFAULT_SITE, load_projects
 
 REPO = Path(__file__).resolve().parent.parent
@@ -112,3 +113,35 @@ class RaiseProcessFleetCountTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InspectCheckCountTest(unittest.TestCase):
+    """The count in `inspect.py`'s docstring, read back from the checks.
+
+    The same defect as the fleet count this file was written for, one file
+    closer: the docstring said "Fourteen checks" while the module ran fourteen,
+    and a check added without touching the sentence leaves a reader with a
+    number that describes code nobody has. The checks are a tuple in the module
+    now, so the count has a source and the prose can be held to it.
+    """
+
+    def test_the_docstring_counts_the_checks_that_run(self) -> None:
+        source = (REPO / "harness/inspect.py").read_text(encoding="utf-8")
+        docstring = source[: source.index('"""', 3)]
+        match = re.search(
+            r"\b(" + "|".join(NUMBER_WORDS) + r")\s+checks\b", docstring, re.IGNORECASE
+        )
+        self.assertIsNotNone(match, "the docstring states no count of its checks")
+        self.assertEqual(
+            NUMBER_WORDS[match.group(1).lower()],
+            len(inspect.CHECKS),
+            "the docstring's count and the checks it describes have drifted apart",
+        )
+
+    def test_every_check_the_module_defines_is_in_the_tuple(self) -> None:
+        # `inspect()` walks `CHECKS`, so a check defined and left out of it is a
+        # check that never runs — and one no test of its own would notice.
+        source = (REPO / "harness/inspect.py").read_text(encoding="utf-8")
+        defined = set(re.findall(r"^(def _[a-z_]+\(project: Project\))", source, re.MULTILINE))
+        listed = {f"def {check.__name__}(project: Project)" for check in inspect.CHECKS}
+        self.assertEqual(defined, listed)

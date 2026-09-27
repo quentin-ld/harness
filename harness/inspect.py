@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Fourteen checks, each read from files and compared, none of which runs anything.
+Fifteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -11,7 +11,7 @@ version is in a header, a constant and two manifests. The package name is in a
 docblock. The slug is in a directory name and again in `composer.json`. When they
 disagree, nothing anywhere says so.
 
-Nine of the fourteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of the fifteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -21,10 +21,13 @@ reads and that nothing compared to reality, which is how the floor came to
 promise a strictness the code did not have, and how six themes came to advertise
 a PHP version that has never existed.
 
-The fourteenth is not a declaration at all: it is a leftover. A `counterfactual`
-run that was killed leaves its substitution in a project's source file, and the
-gates after it report on a tree nobody edited — a phantom finding, then a
-phantom survivor, which is where the time goes.
+Two are not declarations at all. A `counterfactual` run that was killed leaves
+its substitution in a project's source file, and the gates after it report on a
+tree nobody edited — a phantom finding, then a phantom survivor, which is where
+the time goes. And a project's generated `bin/harness` can still be the runtime
+that resolved the two diff-scoped gates' base from `origin/HEAD`, which is
+`origin/main` in every project here, so those gates judge the whole branch
+rather than the push.
 
 `doctor` reports these. It does not fail on them: a check that fires wrongly in a
 push gate is worse than no check, and these earn the gate by being trusted first.
@@ -132,6 +135,11 @@ _SCRIPT_FILE_REFERENCE = re.compile(r"(?<![\w.-])\.config/([A-Za-z0-9._/-]+)")
 # only evidence of a killed run is a source file that is not what it was.
 COUNTERFACTUAL_JOURNAL = ".cache/counterfactual-journal"
 
+# The generated runtime, which is where the two diff-scoped gates read the ref
+# they judge from. Named here so the check and the message cannot disagree
+# about which file they are talking about.
+RUNTIME = "bin/harness"
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -148,22 +156,7 @@ class Finding:
 def inspect(project: Project) -> list[Finding]:
     """Every check, in order. Returns findings, never raises."""
     found: list[Finding] = []
-    for check in (
-        _phpunit_suite_without_tests,
-        _composer_name_matches_slug,
-        _package_json_version_is_a_string,
-        _text_domain_matches_its_use,
-        _lock_newer_than_manifest,
-        _tests_directory_without_a_config,
-        _phpstan_level_at_or_above_the_floor,
-        _legacy_toolchain_beside_the_wordpress_one,
-        _phpstan_config_carries_the_floor,
-        _phpcs_ruleset_carries_the_floor,
-        _scripts_name_files_that_exist,
-        _front_end_toolchain_agrees_with_the_scripts,
-        _php_floor_declaration_agrees,
-        _counterfactual_journal_left_behind,
-    ):
+    for check in CHECKS:
         found.extend(check(project))
     return found
 
@@ -676,3 +669,65 @@ def _counterfactual_journal_left_behind(project: Project) -> list[Finding]:
             COUNTERFACTUAL_JOURNAL,
         )
     ]
+
+
+# The generated runtime judges a diff, and this one judged the wrong one.
+#
+# `bin/harness mutation` and `bin/harness counterfactual` scope themselves with
+# `--git-diff-lines` and resolve the ref they diff against from the branch's
+# upstream. Before 2026-09-27 they resolved `origin/HEAD`, which is `origin/main`
+# in every project of this fleet, so a one-line edit was judged against the whole
+# `major/harness` migration: `counterfactual` read "94 substitutable changed
+# line(s), 12 executed" for a diff that touched one line, and the two plugins'
+# pre-push cost 130 s and 421 s mostly for it.
+#
+# A project whose generated runtime still carries that default judges the branch
+# rather than the push, and nothing else in the project says so: `sync --check`
+# lives in the generator checkout, and `git diff` cannot say which of two refs a
+# script means. Read rather than resolved, deliberately — this compares the file
+# against the decision and does not ask git anything.
+def _diff_base_comes_from_the_branch_upstream(project: Project) -> list[Finding]:
+    runtime = project.root / RUNTIME
+    if not runtime.is_file():
+        return []
+    try:
+        text = runtime.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    if "HARNESS_MUTATION_BASE:-origin/HEAD" not in text:
+        return []
+    return [
+        Finding(
+            "diff-base",
+            "`bin/harness` here still resolves the diff base from `origin/HEAD`, "
+            "which is `origin/main`, so `mutation` and `counterfactual` judge the "
+            "whole branch rather than the commits a push would send. The runtime "
+            "resolves the branch's upstream now — regenerate this file with "
+            "`harness sync` from the generator checkout (DESIGN.md section 5)",
+            RUNTIME,
+        )
+    ]
+
+
+# Every check, in order, and in one place.
+#
+# `inspect()` walks this, and so does the test that reads the count out of the
+# docstring above: a check added without updating that sentence is a failing
+# test, not a number that drifts away from the code it describes.
+CHECKS = (
+    _phpunit_suite_without_tests,
+    _composer_name_matches_slug,
+    _package_json_version_is_a_string,
+    _text_domain_matches_its_use,
+    _lock_newer_than_manifest,
+    _tests_directory_without_a_config,
+    _phpstan_level_at_or_above_the_floor,
+    _legacy_toolchain_beside_the_wordpress_one,
+    _phpstan_config_carries_the_floor,
+    _phpcs_ruleset_carries_the_floor,
+    _scripts_name_files_that_exist,
+    _front_end_toolchain_agrees_with_the_scripts,
+    _php_floor_declaration_agrees,
+    _counterfactual_journal_left_behind,
+    _diff_base_comes_from_the_branch_upstream,
+)

@@ -1923,3 +1923,96 @@ class PrePushBudgetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MutationBaseTest(unittest.TestCase):
+    """Which diff the two scoped gates judge, and the fact that both agree.
+
+    `origin/HEAD` is `origin/main` in every project of this fleet, so the base
+    the gates resolved before this made a one-line edit read as the whole
+    `major/harness` migration: `counterfactual` reported 94 substitutable
+    changed lines for it and the two plugins' pre-push cost 130 s and 421 s.
+
+    The base is the branch's upstream now, with `HARNESS_MUTATION_BASE` as the
+    override and `HEAD` for a branch that has no upstream. This drives the
+    resolution, including the two ways it can find nothing to compare against.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.lib = Path(cls.tmp.name) / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def base(self, upstream: str = "origin/major/harness", resolves: str = "0", **env: str) -> tuple[str, str]:
+        """What `_mutation_base` answers, and what it said about it.
+
+        `run_sh` is stubbed on the two questions the resolution asks git: what
+        the branch's upstream is, and whether the ref it was answered with
+        resolves. The upstream is the first, because both commands are
+        `git rev-parse …`.
+        """
+        script = """
+source "$LIB"
+run_sh() {
+	if [[ "$1" == *"@{upstream}"* ]]; then
+		printf '%s\\n' "$UPSTREAM"
+		[[ -n "$UPSTREAM" ]] && return 0
+		return 1
+	fi
+	if [[ "$1" == *"rev-parse --verify"* ]]; then return "$RESOLVES"; fi
+	return 0
+}
+printf 'base=[%s]\\n' "$(_mutation_base)"
+"""
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), UPSTREAM=upstream, RESOLVES=resolves, **env),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip(), result.stderr
+
+    def test_the_base_is_the_branch_s_upstream(self) -> None:
+        out, err = self.base()
+        self.assertIn("base=[origin/major/harness]", out)
+        self.assertNotIn("no upstream", err)
+
+    def test_the_override_still_wins(self) -> None:
+        out, err = self.base(HARNESS_MUTATION_BASE="HEAD")
+        self.assertIn("base=[HEAD]", out)
+        self.assertNotIn("no upstream", err)
+
+    def test_a_branch_without_an_upstream_judges_the_working_tree(self) -> None:
+        # Nothing to diff against, so the honest answer is the tree itself — and
+        # it is said out loud, because a gate that changes what it judges when a
+        # branch is created is worth knowing about.
+        out, err = self.base(upstream="")
+        self.assertIn("base=[HEAD]", out)
+        self.assertIn("no upstream", err)
+
+    def test_a_base_that_does_not_resolve_falls_back_to_head_and_says_so(self) -> None:
+        out, err = self.base(upstream="origin/gone", resolves="1")
+        self.assertIn("base=[HEAD]", out)
+        self.assertIn("does not resolve", err)
+
+    def test_both_scoped_gates_resolve_it_through_the_same_helper(self) -> None:
+        # One helper or the two disagree: `mutation` judging one diff and
+        # `counterfactual` another is a pair of gates answering different
+        # questions under one name.
+        for command in ("cmd_mutation", "cmd_counterfactual"):
+            body = self.text[self.text.index(f"{command}() {{"):]
+            body = body[: body.index("\n}\n")]
+            with self.subTest(command=command):
+                self.assertIn('base="$(_mutation_base)"', body)
+        helper = self.text[self.text.index("_mutation_base() {"):]
+        self.assertIn("HARNESS_MUTATION_BASE", helper)
+        self.assertIn("@{upstream}", helper)
+        # And neither command still carries the default this replaced.
+        self.assertNotIn("HARNESS_MUTATION_BASE:-origin/HEAD", self.text)

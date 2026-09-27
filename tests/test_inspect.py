@@ -635,3 +635,51 @@ class CounterfactualJournalTest(InspectFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DiffBaseTest(InspectFixture):
+    """A project whose two diff-scoped gates judge the branch, not the push.
+
+    `origin/HEAD` resolves to `origin/main` in every project of this fleet, so a
+    runtime that defaults to it reads a one-line edit as the whole
+    `major/harness` migration — measured 2026-09-27, 94 substitutable changed
+    lines for one changed line, and 130 s / 421 s of pre-push mostly for it.
+
+    Read rather than resolved, and that is the point: nothing in a project can
+    say which of two refs its own gates mean. `sync --check` needs a generator
+    checkout, and `git diff` answers a question no one asked. The file the gates
+    actually run is the declaration here.
+    """
+
+    OLD = '#!/usr/bin/env bash\nlocal base="${HARNESS_MUTATION_BASE:-origin/HEAD}"\n'
+    NEW = '#!/usr/bin/env bash\nbase="$(_mutation_base)"\n'
+
+    def test_a_runtime_that_still_reads_origin_head_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, I.RUNTIME, self.OLD)
+        (found,) = self.checks(project, "diff-base")
+        self.assertEqual(found.where, I.RUNTIME)
+        self.assertIn("counterfactual", found.detail)
+        self.assertIn("origin/main", found.detail)
+
+    def test_the_current_runtime_is_not_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, I.RUNTIME, self.NEW)
+        self.assertEqual(self.checks(project, "diff-base"), [])
+
+    def test_a_project_with_no_runtime_is_not_reported(self) -> None:
+        self.assertEqual(self.checks(self.plugin(), "diff-base"), [])
+
+    def test_the_needle_is_the_generator_s_own_absent_default(self) -> None:
+        # The check fires on a string the generator no longer writes. If the
+        # runtime ever went back to that default, this check would report every
+        # project in the fleet — so the two are asserted against each other.
+        runtime = (
+            Path(__file__).resolve().parent.parent
+            / "sources/common/runtime/bin__harness"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("HARNESS_MUTATION_BASE:-origin/HEAD", runtime)
+        self.assertIn("@{upstream}", runtime)
+
+
+if __name__ == "__main__":
+    unittest.main()
