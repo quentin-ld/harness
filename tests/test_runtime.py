@@ -1578,6 +1578,96 @@ class CounterfactualSubstitutionSiteTest(unittest.TestCase):
         self.assertIn('sed -i "${line}s|.*|${escaped}|"', body)
 
 
+class CounterfactualClassificationScopeTest(unittest.TestCase):
+    """What a classification covers — S2, by probe.
+
+    The marker is per *line* and the substitution is per *pattern*, so a bare
+    `equivalent` on a line carrying two substitution tokens excused whichever
+    pair the gate happened to apply — including a killable one. A line that
+    offers more than one substitution is therefore classified only by a marker
+    that names the pair it speaks about.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.lib = Path(cls.tmp.name) / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def bash(self, script: str, **env: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c", 'source "$LIB"; ' + script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.tmp.name), **env),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def pairs(self) -> str:
+        return 'printf "p=%s\n" "$(_counterfactual_pairs_on_line "$LINE")"'
+
+    def test_a_bare_marker_covers_a_line_with_one_pair(self) -> None:
+        line = "if ( (bool) $x ) { // counterfactual: equivalent — the operand is an int"
+        out = self.bash(
+            '_counterfactual_covers "$LINE" "(bool)" "(int)" && printf yes || printf no',
+            LINE=line,
+        )
+        self.assertEqual(out, "yes")
+        self.assertEqual(self.bash(self.pairs(), LINE=line).strip(), "p=1")
+
+    def test_a_bare_marker_does_not_cover_a_line_with_two_pairs(self) -> None:
+        # S2's fixture: the line carries a classifiable pair and a killable one,
+        # and the gate applies the killable one (first match wins). The marker
+        # names neither, so it cannot excuse the pair that is applied.
+        line = "$x = (int) $a; $y = (bool) $b; // counterfactual: equivalent — both fine"
+        self.assertEqual(self.bash(self.pairs(), LINE=line).strip(), "p=2")
+        out = self.bash(
+            '_counterfactual_covers "$LINE" "(int)" "(string)" && printf yes || printf no',
+            LINE=line,
+        )
+        self.assertEqual(out, "no")
+
+    def test_a_named_pair_covers_exactly_the_pair_it_names(self) -> None:
+        line = (
+            "$x = (int) $a; $y = (bool) $b; "
+            "// counterfactual: equivalent (bool) -> (int) — the operand is an int"
+        )
+        out = self.bash(
+            'printf "named=%s\n" "$(_counterfactual_marker_pair "$LINE")"; '
+            'printf "killable=%s\n" "$(_counterfactual_covers "$LINE" "(int)" "(string)" && echo yes || echo no)"; '
+            'printf "namedpair=%s\n" "$(_counterfactual_covers "$LINE" "(bool)" "(int)" && echo yes || echo no)"',
+            LINE=line,
+        )
+        self.assertIn("named=(bool) -> (int)", out)
+        self.assertIn("killable=no", out)
+        self.assertIn("namedpair=yes", out)
+
+    def test_the_marker_pair_is_read_from_a_block_comment_too(self) -> None:
+        # R2 made a block comment a marker; the pair has to come out of one the
+        # same way, reason and terminator included.
+        line = (
+            "if ( (bool) $x ) { /* counterfactual: equivalent (bool) -> (int) "
+            "— an int */"
+        )
+        out = self.bash(
+            'printf %s "$(_counterfactual_marker_pair "$LINE")"', LINE=line
+        )
+        self.assertEqual(out, "(bool) -> (int)")
+
+    def test_the_gate_checks_the_pair_it_applies(self) -> None:
+        body = counterfactual_command(self.text)
+        self.assertIn(
+            '_counterfactual_covers "$pre_image" "$pattern" "$replacement"', body
+        )
+        self.assertIn("the classification does not name this pair", body)
+
+
 # A PHPUnit XML coverage report, cut to the two sections that matter. The
 # `<source>` half is the trap: it is a second `<line …>` vocabulary, one element
 # per token of the file, and it closes with the same `</line>`.

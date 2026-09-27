@@ -2092,14 +2092,22 @@ cmd_counterfactual() {
 			status=$?
 		fi
 		if [[ "$status" -eq 0 ]]; then
-			if [[ -n "$classification" ]]; then
-				# A survivor whose line says it is an equivalent mutation. The
-				# finding is real — nothing in the suite depends on the line —
-				# but it is not a weak test, and the gate is not the place to
-				# re-litigate it. Counted apart, and the claim is printed.
+			if [[ -n "$classification" ]] && _counterfactual_covers "$pre_image" "$pattern" "$replacement"; then
+				# A survivor whose line says this substitution is an equivalent
+				# mutation. The finding is real — nothing in the suite depends on
+				# the line — but it is not a weak test, and the gate is not the
+				# place to re-litigate it. Counted apart, and the claim is printed.
 				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "CLASSIFIED equivalent"
 				printf '  %-46s %s\n' "" "— ${class_reason[$target]}"
 				classified=$(( classified + 1 ))
+			elif [[ -n "$classification" ]]; then
+				# The line is classified, and not for *this* substitution — S2.
+				# The marker is per line and the substitution is per pattern, so
+				# a claim about one token cannot excuse another: the line has more
+				# than one substitutable pair and the marker names neither this
+				# one nor a pair at all.
+				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "SURVIVED (the classification does not name this pair)"
+				survived=$(( survived + 1 ))
 			else
 				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "SURVIVED"
 				survived=$(( survived + 1 ))
@@ -2181,7 +2189,12 @@ cmd_counterfactual() {
   If the twin cannot change behaviour for any operand this line can hold it is
   an equivalent mutation, not a weak test: say so on the line with
   \`// counterfactual: equivalent — <reason>\` and this gate will report it as
-  classified instead of failing. And if the finding looks impossible, check for
+  classified instead of failing. A line carrying more than one substitution
+  token has to name the pair the claim is about —
+  \`// counterfactual: equivalent (bool) -> (int) — <reason>\` — because the
+  marker is read per line and the substitution is applied per pattern: a bare
+  \`equivalent\` there would excuse whichever pair this run happened to choose.
+  And if the finding looks impossible, check for
   a journal first: a run killed mid-substitution leaves its edit in the tree at
   ${COUNTERFACTUAL_JOURNAL_REL}, and the next run restores it."
 	fi
@@ -2582,6 +2595,71 @@ _counterfactual_find() {
 		i=$(( i + 1 ))
 	done
 	return 1
+}
+
+# The substitution a classification names, `<pattern> -> <replacement>`, or
+# nothing when the marker names none — S2.
+#
+# The marker is per *line* and the substitution is per *pattern*. A changed line
+# can carry two substitution tokens, and the gate applies one of them, first
+# match wins, so a bare `equivalent` on such a line would excuse whichever pair
+# the gate happened to pick — including a killable one. The marker can therefore
+# name the pair it speaks about: `equivalent (bool) -> (int) — the operand is an
+# int`. A line with a single pair keeps the bare form; there is nothing for the
+# claim to be about but that pair.
+_counterfactual_marker_pair() {
+	local line="$1" rest class pattern replacement
+	[[ "$line" =~ $_COUNTERFACTUAL_MARKER_RE ]] || return 0
+	rest="${line:${#BASH_REMATCH[1]}}"
+	[[ "$rest" == "/*"* ]] && rest="${rest%%\*/*}"
+	rest="${rest#*counterfactual:}"
+	class="${rest#"${rest%%[![:space:]]*}"}"
+	class="${class%%[[:space:]]*}"
+	[[ "$class" == "equivalent" ]] || return 0
+	rest="${rest#"${rest%%[![:space:]]*}"}"
+	rest="${rest#"$class"}"
+	rest="${rest#"${rest%%[![:space:]]*}"}"
+	while IFS= read -r pattern && IFS= read -r replacement; do
+		[[ -n "$pattern" ]] || continue
+		if [[ "$rest" == "$pattern -> $replacement"* ]]; then
+			printf '%s -> %s' "$pattern" "$replacement"
+			return 0
+		fi
+	done < <(_counterfactual_patterns)
+	return 0
+}
+
+# How many distinct substitutions this line offers — S2's question.
+_counterfactual_pairs_on_line() {
+	local line="$1" pattern replacement count=0
+	while IFS= read -r pattern && IFS= read -r replacement; do
+		[[ -n "$pattern" ]] || continue
+		[[ -n "$(_counterfactual_find "$line" "$pattern")" ]] && count=$(( count + 1 ))
+	done < <(_counterfactual_patterns)
+	printf '%s' "$count"
+}
+
+# Whether the classification written on this line covers the substitution the
+# gate is about to apply.
+#
+# A named pair covers exactly that pair. A marker that names none covers the line
+# only when the line offers one substitution, which is the shape the bare form is
+# for. Anything else is the line being classified for one mutation while another
+# is applied, and the gate reports the survivor rather than excusing it.
+#
+# The register offered the other answer — report that a multi-pair marker covers
+# all of them — and it was not taken: said that way the claim still excuses the
+# pair the gate did not apply, which is the whole of S2. Naming the pair makes
+# the claim specific enough to check, which is the first of the register's two
+# options.
+_counterfactual_covers() {
+	local line="$1" pattern="$2" replacement="$3" named
+	named="$(_counterfactual_marker_pair "$line")"
+	if [[ -n "$named" ]]; then
+		[[ "$named" == "$pattern -> $replacement" ]]
+		return
+	fi
+	[[ "$(_counterfactual_pairs_on_line "$line")" -le 1 ]]
 }
 
 # Run the substitution against the tests that cover that line, not the suite.
