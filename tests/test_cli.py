@@ -19,6 +19,8 @@ from unittest import mock
 from harness.cli import build_parser, main
 from harness.rollout import Rollout
 
+REPO = Path(__file__).resolve().parent.parent
+
 PLUGIN_MAIN = """<?php
 /**
  * Plugin Name: Fixture
@@ -308,6 +310,121 @@ class DoctorCommandTest(CliFixture):
         self.run_cli("sync")
         _, out, _ = self.run_cli("doctor", "--no-replicas")
         self.assertNotIn("no tests/ directory", out)
+
+
+class FleetLintCommandTest(CliFixture):
+    """`harness lint` — the step the raise process was missing.
+
+    Step 3 measures every project before a raise; nothing measured after it, so
+    two projects carried 167 and 54 PHPStan findings through a pass that
+    reported itself finished. The command loops the registry and runs each
+    project's own `bin/harness lint`; what matters here is that a broken project
+    makes it *fail*, because a fleet command that reports and exits 0 is a
+    report, not a gate.
+    """
+
+    def add_runtime(self, slug: str, exit_code: int = 0, output: str = "") -> Path:
+        root = self.add_project(slug)
+        runtime = root / "bin/harness"
+        runtime.parent.mkdir(parents=True, exist_ok=True)
+        # Records the arguments it was given, so the test can show the command
+        # the fleet runs is the project's own `lint` and not something else.
+        runtime.write_text(
+            "#!/usr/bin/env bash\n"
+            'printf "%s\\n" "$*" > "$(dirname "$0")/../.lint-args"\n'
+            f'printf "%s\\n" {output!r}\n'
+            f"exit {exit_code}\n",
+            encoding="utf-8",
+        )
+        runtime.chmod(0o755)
+        return root
+
+    def test_every_project_is_linted_with_its_own_runtime(self) -> None:
+        first = self.add_runtime("first")
+        second = self.add_runtime("second")
+        code, out, _ = self.run_cli("lint")
+        self.assertEqual(code, 0, out)
+        for root in (first, second):
+            with self.subTest(project=root.name):
+                self.assertEqual(
+                    (root / ".lint-args").read_text(encoding="utf-8").strip(), "lint"
+                )
+                self.assertIn(root.name, out)
+
+    def test_a_broken_project_makes_the_fleet_command_fail(self) -> None:
+        self.add_runtime("fine")
+        self.add_runtime("broken", exit_code=1, output="phpstan: 3 findings")
+        code, out, err = self.run_cli("lint")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL broken", out)
+        # The finding itself, not just the project's name: a fleet command that
+        # says "broken" and not what is broken sends the reader to thirteen
+        # repositories.
+        self.assertIn("phpstan: 3 findings", out)
+        self.assertIn("broken", err)
+
+    def test_a_project_that_was_never_synced_is_a_finding(self) -> None:
+        self.add_project("unsynced")
+        code, out, _ = self.run_cli("lint")
+        self.assertEqual(code, 1)
+        self.assertIn("MISS unsynced", out)
+
+    def test_the_command_covers_the_whole_registry(self) -> None:
+        # Not the rollout's adopted projects: the projects a raise breaks are
+        # the ones nobody is looking at, and those are the deferred ones.
+        self.add_runtime("a")
+        self.add_runtime("b")
+        code, out, _ = self.run_cli("lint")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 project(s)", out)
+        self.assertIn("a", out)
+        self.assertIn("b", out)
+
+    def test_naming_one_project_restricts_the_run(self) -> None:
+        chosen = self.add_runtime("chosen")
+        self.add_runtime("broken", exit_code=1)
+        code, out, _ = self.run_cli("lint", "--project", "chosen")
+        self.assertEqual(code, 0, out)
+        self.assertIn("1 project(s)", out)
+        self.assertTrue((chosen / ".lint-args").is_file())
+
+    def test_an_empty_fleet_is_an_error_not_a_pass(self) -> None:
+        # Nothing to lint is not "no findings": it means the command was pointed
+        # somewhere wrong, and exiting 0 there is how a raise reports itself
+        # complete having run on nothing.
+        code, _, err = self.run_cli("lint")
+        self.assertEqual(code, 2)
+        self.assertIn("no project to lint", err)
+
+
+class RaiseProcessTest(unittest.TestCase):
+    """The raise process names the command each step is performed with.
+
+    Step 5 exists because the last raise had none, and a step with no command
+    in it is the step that gets skipped. The document and the CLI are two
+    halves of one instruction, so both are read here.
+    """
+
+    RAISE_SECTION = REPO / "docs/TOOLCHAIN.md"
+
+    def raise_section(self) -> str:
+        text = self.RAISE_SECTION.read_text(encoding="utf-8")
+        start = text.index("## Raising the floor")
+        end = text.find("\n## ", start + 1)
+        return text[start:] if end == -1 else text[start:end]
+
+    def test_the_re_measure_step_exists_and_names_the_fleet_command(self) -> None:
+        section = self.raise_section()
+        self.assertIn("Re-measure", section)
+        self.assertIn("./bin/harness lint", section)
+
+    def test_the_fleet_command_the_step_names_is_the_one_that_exists(self) -> None:
+        choices = next(
+            action.choices
+            for action in build_parser()._subparsers._group_actions  # type: ignore[attr-defined]
+            if hasattr(action, "choices")
+        )
+        self.assertIn("lint", choices)
 
 
 if __name__ == "__main__":

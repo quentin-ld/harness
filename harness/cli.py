@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 from harness import HARNESS_VERSION
@@ -217,6 +219,88 @@ def _read_manifest(root: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
+def cmd_lint(args: argparse.Namespace) -> int:
+    """Every project's own `bin/harness lint`, and a non-zero exit on any finding.
+
+    The raise process used to have no step *after* the pass. Step 3 measures
+    before it — on every project, deliberately — and nothing measured after, so
+    two projects sat at 167 and 54 PHPStan findings for a day and only `pre-push`
+    found them, one project at a time, while someone was pushing. This is that
+    step: the same command in every project, in one loop, reporting per project.
+
+    Every project in the registry, not the ones the rollout has reached. The
+    point of the command is to catch a project a raise broke, and the projects
+    the rollout defers are exactly the ones nobody looks at.
+    """
+    site = Path(args.site)
+    projects, skipped = load_projects(site)
+    projects = _select(projects, args.project)
+
+    if not projects:
+        print("no project to lint.", file=sys.stderr)
+        return EXIT_ERROR
+
+    failed: list[str] = []
+    print(f"wp-harness lint — {len(projects)} project(s)")
+    for project in projects:
+        runtime = project.root / "bin/harness"
+        if not runtime.is_file():
+            # A project with no runtime cannot be linted, which is a finding:
+            # it is either unsynced or the file was deleted.
+            failed.append(project.slug)
+            print(f"  MISS {project.slug:<28} no bin/harness — run `harness sync`")
+            continue
+
+        started = time.monotonic()
+        try:
+            result = subprocess.run(
+                [str(runtime), "lint"],
+                cwd=str(project.root),
+                capture_output=True,
+                text=True,
+                timeout=args.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            failed.append(project.slug)
+            print(f"  STUCK {project.slug:<27} over {args.timeout}s")
+            continue
+        except OSError as exc:
+            failed.append(project.slug)
+            print(f"  ERROR {project.slug:<27} {exc}")
+            continue
+        elapsed = time.monotonic() - started
+
+        # The tail rather than the whole run: `lint` prints what it checked and
+        # then the findings, and the findings are what a reader needs. The
+        # per-project elapsed time is the measurement the raise records.
+        status = "ok  " if result.returncode == 0 else "FAIL"
+        print(f"  {status} {project.slug:<28} {elapsed:6.1f}s")
+        if result.returncode != 0:
+            failed.append(project.slug)
+            for line in _tail(result.stdout, args.context):
+                print(f"       {line}")
+            for line in _tail(result.stderr, args.context):
+                print(f"       {line}")
+
+    for line in skipped:
+        print(f"  skipped: {line}")
+
+    if failed:
+        print(
+            f"\n{len(failed)} project(s) with findings: {', '.join(failed)}",
+            file=sys.stderr,
+        )
+        return EXIT_DRIFT
+    print("\nno findings.")
+    return EXIT_OK
+
+
+def _tail(text: str, lines: int) -> list[str]:
+    """The last `lines` non-empty lines of a command's output."""
+    return [line for line in text.splitlines() if line.strip()][-lines:]
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     site = Path(args.site)
     rollout = load_rollout()
@@ -367,6 +451,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sync.add_argument("-v", "--verbose", action="store_true", help="show unchanged")
     p_sync.set_defaults(func=cmd_sync)
+
+    p_lint = sub.add_parser(
+        "lint",
+        help="run every project's own `bin/harness lint`, and fail on any finding",
+    )
+    p_lint.add_argument("--project", nargs="*", help="restrict to these slugs")
+    p_lint.add_argument(
+        "--timeout", type=int, default=900, help="seconds to allow one project"
+    )
+    p_lint.add_argument(
+        "--context", type=int, default=12, help="lines of a failing project's output"
+    )
+    p_lint.set_defaults(func=cmd_lint)
 
     p_doctor = sub.add_parser("doctor", help="report drift, gaps and replicas")
     p_doctor.add_argument("--project", nargs="*", help="restrict to these slugs")

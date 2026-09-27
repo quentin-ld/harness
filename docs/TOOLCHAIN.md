@@ -494,7 +494,27 @@ A raise is a round of its own, in this order:
    put the findings in the commit message.
 4. Change the projects in one pass, with the measurement as the record of what
    it cost.
+5. **Re-measure the fleet after the pass**, with the same command step 3 used by
+   hand:
+
+   ```bash
+   ./bin/harness lint          # in the generator: every project, one loop
+   ```
+
+   It runs each project's own `bin/harness lint`, in the project, and reports
+   per project with the elapsed time. It exits non-zero on any finding, and it
+   covers the whole registry rather than the projects the rollout has reached —
+   the ones a raise breaks are the ones nobody is looking at.
 
 Step 3 is the one that gets skipped and the one that matters. Raising a level
-across seven projects and fixing what it finds tells you nothing about what the
-raise cost, and next time nobody can decide whether the next raise is cheap.
+across seven projects and fixing what it finds tells you nothing about what
+the raise cost, and next time nobody can decide whether the next raise is cheap.
+
+**Step 5 is the one that did not exist, and that is why the last raise reported
+itself finished with two projects unfinished.** Step 3 measured all thirteen
+before the pass, and the cost table above is that measurement: 477 PHPStan
+findings and 65 PHPCS ones. Nothing measured after it. A day later `updatronix`
+still carried 167 of those findings and `anrh-theme` 54; `bin/harness lint` had
+never been run on either, so only `pre-push` found them — one project at a time,
+while someone was pushing. A raise is finished when the command that measures it
+says so, and it has to exist before the pass starts, not after.
