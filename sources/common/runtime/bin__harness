@@ -1740,6 +1740,15 @@ _covered_lines() {
 }
 
 cmd_counterfactual() {
+	# One writer at a time, and the lock comes before the repair: recovery is
+	# an edit to the same file another run may be substituting into.
+	#
+	# The cleanup trap goes on immediately, because everything below can leave
+	# by `fail`, by `return`, or by a signal, and the lock has to leave with it.
+	# It is replaced further down by the one that also puts the file back.
+	_counterfactual_lock
+	trap "_counterfactual_unlock" EXIT INT TERM HUP
+
 	# Before anything else, and before the diff is even read: a journal left by
 	# a killed run means the tree is not what git thinks it is, and every check
 	# below would be reading a substituted line.
@@ -1950,9 +1959,10 @@ cmd_counterfactual() {
 	# behind, and a signal is the other way out of this command. One handler
 	# covers the normal exit, the three catchable signals and the restore; the
 	# journal is what covers the one it cannot (`kill -9`) — the next run
-	# repairs the tree from it before it checks anything.
+	# repairs the tree from it before it checks anything. The lock goes last, so
+	# a run that was waiting on it wakes to a restored tree.
 	# shellcheck disable=SC2064
-	trap "_counterfactual_recover; rm -rf '$work'" EXIT INT TERM HUP
+	trap "_counterfactual_recover; rm -rf '$work'; _counterfactual_unlock" EXIT INT TERM HUP
 
 	while IFS=$'\t' read -r target pattern replacement; do
 		[[ -n "$target" ]] || continue
@@ -2122,6 +2132,84 @@ COUNTERFACTUAL_JOURNAL_REL=".cache/counterfactual-journal"
 # `--filter` it built selected anything. Inside the project, because the path is
 # read by the PHPUnit process in the container and by this script outside it.
 COUNTERFACTUAL_JUNIT_REL=".cache/counterfactual-junit.xml"
+# The one-writer lock, and how long a second run waits for the first: see
+# `_counterfactual_lock`. `.cache/` is gitignored in every project, so neither
+# is a change to anyone's tree, and both names are fixed so `doctor` and
+# `inspect.py` keep finding the journal by name.
+COUNTERFACTUAL_LOCK_REL=".cache/counterfactual-lock"
+COUNTERFACTUAL_LOCK_WAIT="${HARNESS_COUNTERFACTUAL_LOCK_WAIT:-300}"
+
+# The lock that makes the journal's assumption true.
+#
+# The journal is written on the assumption that one run at a time is editing a
+# project, and two runs share more than it: they substitute the same changed
+# lines, so each reads the other's substitution as its pre-image and restores a
+# line it did not write; they share `.cache/counterfactual-junit.xml`, so one
+# run's "the filter selected nothing" is read off the other's log; and they
+# share `.cache/counterfactual-coverage`, which one run deletes while the other
+# is reading it. Both ways in are ordinary: a developer running
+# `bin/harness counterfactual` while a push is in flight, and an agent doing the
+# same, which this fleet's sessions do.
+#
+# Suffixing the two paths with `$$` was the other option and it is not enough:
+# it fixes who owns the journal, not who owns the line. The lock is the honest
+# form of the assumption — one writer at a time, and a second run waits for the
+# first rather than interleaving with it, because the alternative to waiting is
+# two verdicts that are each about a tree the other one was editing.
+#
+# The owner is a pid file inside a `mkdir`ed directory, which is the only
+# primitive here that is atomic without a dependency: `flock` does not exist on
+# every host this runtime supports. A pid that is gone is a run that was killed,
+# and the next one takes the lock from it.
+_counterfactual_lock_path() {
+	printf '%s/%s' "$PROJECT_ROOT" "$COUNTERFACTUAL_LOCK_REL"
+}
+
+_counterfactual_lock() {
+	local dir owner waited=0
+	dir="$(_counterfactual_lock_path)"
+	mkdir -p "$(dirname "$dir")"
+
+	while ! mkdir "$dir" 2>/dev/null; do
+		owner="$(cat "$dir/pid" 2>/dev/null || true)"
+		if [[ -n "$owner" ]] && kill -0 "$owner" 2>/dev/null; then
+			if [[ "$waited" -eq 0 ]]; then
+				warn "another counterfactual run is in progress in this project (pid ${owner}).
+  Waiting for it: two runs in one project substitute the same lines into each
+  other's pre-images, and neither verdict is about the tree it thinks it read."
+			fi
+			if [[ "$waited" -ge "$COUNTERFACTUAL_LOCK_WAIT" ]]; then
+				fail "another counterfactual run (pid ${owner}) still holds ${COUNTERFACTUAL_LOCK_REL} after ${COUNTERFACTUAL_LOCK_WAIT}s.
+  Wait for it, stop it, or — if pid ${owner} is not a counterfactual run — remove
+  ${COUNTERFACTUAL_LOCK_REL} yourself."
+			fi
+			sleep 1
+			waited=$(( waited + 1 ))
+			continue
+		fi
+		if [[ -z "$owner" && "$waited" -lt 5 ]]; then
+			# An empty pid file is the instant between the `mkdir` that won the
+			# lock and the write that names the winner. That is not evidence of
+			# a dead run, and stealing a live run's lock is worse than waiting
+			# a second for it.
+			sleep 1
+			waited=$(( waited + 1 ))
+			continue
+		fi
+		# No live owner at all: the run that held this was killed.
+		rm -rf "$dir"
+	done
+	printf '%s\n' "$$" > "$dir/pid"
+	COUNTERFACTUAL_LOCK_HELD=1
+}
+
+# Released from a trap, so it has to be safe on every path — including the one
+# where this run never got the lock and must not take the other run's.
+_counterfactual_unlock() {
+	[[ "${COUNTERFACTUAL_LOCK_HELD:-0}" == "1" ]] || return 0
+	rm -rf "$(_counterfactual_lock_path)"
+	COUNTERFACTUAL_LOCK_HELD=0
+}
 
 _counterfactual_journal_path() {
 	printf '%s/%s' "$PROJECT_ROOT" "$COUNTERFACTUAL_JOURNAL_REL"

@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -452,11 +453,16 @@ class RuntimeTemplateTest(unittest.TestCase):
     def test_counterfactual_refuses_a_failing_suite(self) -> None:
         # A red suite makes every mutation look killed, which is the one way
         # this gate could report something confidently and wrongly.
+        #
+        # The trap named here is the one that *restores* — the substitution's
+        # safety net — and not simply the first `trap ` in the function: the
+        # lock's own cleanup trap is installed earlier, on the way in, and it
+        # mutates nothing.
         body = self.counterfactual_body()
         self.assertIn("the suite does not pass", body)
         self.assertLess(
             body.index("--coverage-xml="),
-            body.index("trap "),
+            body.index('trap "_counterfactual_recover'),
             "the suite has to be proved green before anything is mutated",
         )
 
@@ -1078,6 +1084,105 @@ class CounterfactualJournalMechanismTest(unittest.TestCase):
         doctor = doctor[: doctor.index("\n}\n")]
         self.assertIn("COUNTERFACTUAL_JOURNAL_REL", doctor)
         self.assertIn("bin/harness counterfactual", doctor)
+
+
+class CounterfactualLockTest(unittest.TestCase):
+    """One writer at a time, because the tree is what two runs share.
+
+    R4. The journal assumes one writer, and so does the file it protects: two
+    runs substitute the same changed lines, so each reads the other's
+    substitution as its pre-image and puts back a line it did not write. They
+    also share `.cache/counterfactual-junit.xml`, so one run's "the filter
+    selected nothing" can be read off the other's log, and they share
+    `.cache/counterfactual-coverage`, which one run deletes while the other is
+    reading it. Suffixing the two paths would fix who owns the journal and not
+    who owns the line, so the lock is the honest form of the assumption.
+
+    These run the two halves of it for real: one process holding the lock and
+    another asking for it.
+    """
+
+    LOCK = ".cache/counterfactual-lock"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.lib = cls.root / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def env(self) -> dict[str, str]:
+        return dict(os.environ, LIB=str(self.lib), ROOT=str(self.root))
+
+    def take(self, body: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["bash", "-c", f'source "$LIB"; PROJECT_ROOT="$ROOT"; {body}'],
+            capture_output=True,
+            text=True,
+            env=self.env(),
+            timeout=60,
+        )
+
+    def test_a_second_run_waits_for_the_first_and_then_has_the_lock(self) -> None:
+        first = subprocess.Popen(
+            ["bash", "-c",
+             'source "$LIB"; PROJECT_ROOT="$ROOT"; _counterfactual_lock; '
+             'touch "$ROOT/held"; sleep 3; _counterfactual_unlock; echo FIRST-DONE'],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=self.env(),
+        )
+        self.addCleanup(first.wait)
+        lock = self.root / self.LOCK
+        held = self.root / "held"
+        # Poll for the state rather than sleeping a fixed time: this asserts the
+        # lock is really held when the second run asks for it.
+        for _ in range(200):
+            if lock.exists() and held.exists():
+                break
+            time.sleep(0.05)
+        self.assertTrue(lock.exists() and held.exists(), "the first run never took the lock")
+
+        second = self.take('_counterfactual_lock; echo SECOND-GOT-IT; _counterfactual_unlock')
+        # `communicate` rather than `wait`: it closes the pipes, and a test that
+        # leaks a file descriptor per run is noise in the next session's output.
+        first_out, first_err = first.communicate(timeout=60)
+        self.assertIn("FIRST-DONE", first_out, first_err)
+        self.assertIn("SECOND-GOT-IT", second.stdout)
+        self.assertIn("another counterfactual run is in progress", second.stderr)
+        self.assertFalse(lock.exists(), "the lock outlived the runs that held it")
+
+    def test_a_lock_left_by_a_killed_run_is_taken_over(self) -> None:
+        # `kill -9` cannot be trapped, so the state a killed run leaves is one
+        # the next run has to recognise rather than wait on: the pid it names is
+        # gone. Waited on, a project whose run was killed would be wedged.
+        lock = self.root / self.LOCK
+        lock.mkdir(parents=True, exist_ok=True)
+        (lock / "pid").write_text("99999999\n", encoding="utf-8")
+        result = self.take('_counterfactual_lock; echo GOT-IT; _counterfactual_unlock')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("GOT-IT", result.stdout)
+        self.assertNotIn("Waiting for it", result.stderr)
+        self.assertFalse(lock.exists())
+
+    def test_the_command_takes_the_lock_before_it_repairs_or_reads_anything(self) -> None:
+        command = self.text[self.text.index("cmd_counterfactual() {"):]
+        command = command[: command.index("\n}\n")]
+        self.assertLess(
+            command.index("_counterfactual_lock"),
+            command.index("_counterfactual_recover"),
+            "recovery is an edit to the same file the other run may be substituting",
+        )
+        self.assertIn('trap "_counterfactual_unlock" EXIT INT TERM HUP', command)
+        # And the trap that restores the file releases it too, and last, so a run
+        # that was waiting wakes to a restored tree rather than to a mutation.
+        restore = self.text[self.text.index('trap "_counterfactual_recover'):]
+        self.assertIn("_counterfactual_unlock", restore[: restore.index("\n")])
 
 
 if __name__ == "__main__":
