@@ -491,15 +491,31 @@ class ToolchainFloorSourcesTest(FixtureMixin):
         )
 
     def test_the_generated_phpstan_config_names_the_floor(self) -> None:
+        # Read from `harness/inspect.py`'s constants rather than copied here.
+        # The register that produced this test measured the floor declared in
+        # four places — the template, the two literals that used to be here, the
+        # constants, and `test_inspect.py`'s fixtures built *from* the constants
+        # — with only the literals compared to the template. The constants are
+        # the declaration and this template is its use; deriving the tuple from
+        # the template instead was the other answer the register offered, and it
+        # is not taken: it would leave the check unable to disagree with the
+        # template, which is the self-agreement ADR 0017 was written about.
         rendered = self.render(".config/phpstan.neon", self.make_project("plugin"))
-        for include in (
-            "szepeviktor/phpstan-wordpress/extension.neon",
-            "phpstan/phpstan-strict-rules/rules.neon",
-            "phpstan/phpstan-deprecation-rules/rules.neon",
-        ):
+        for include in inspect.PHPSTAN_FLOOR_INCLUDES:
             with self.subTest(include=include):
-                self.assertIn(include, rendered)
-        self.assertIn("level: 8", rendered)
+                self.assertIn(
+                    include,
+                    rendered,
+                    f"sources/php/phpstan.neon no longer includes {include!r}, "
+                    "which harness/inspect.py's PHPSTAN_FLOOR_INCLUDES declares "
+                    "the floor",
+                )
+        self.assertIn(
+            f"level: {inspect.PHPSTAN_LEVEL_FLOOR}",
+            rendered,
+            "sources/php/phpstan.neon's level is not "
+            "harness/inspect.py's PHPSTAN_LEVEL_FLOOR",
+        )
 
     def test_a_plugin_gets_its_analysis_bootstrap_named(self) -> None:
         project = self.make_project_with("plugin", ".config/phpstan-bootstrap.php")
@@ -532,10 +548,18 @@ class ToolchainFloorSourcesTest(FixtureMixin):
                 )
 
     def test_the_generated_phpcs_ruleset_names_the_floor(self) -> None:
+        # The same reading as the PHPStan config above, from the other constant:
+        # a package the floor installs and the ruleset does not reference is a
+        # package nothing runs, which is the ADR 0017 defect itself.
         rendered = self.render(".config/phpcs.xml", self.make_project("plugin"))
-        for rule in ("WordPress", "PHPCompatibilityWP", "VariableAnalysis"):
+        for rule in inspect.PHPCS_FLOOR_RULES:
             with self.subTest(rule=rule):
-                self.assertIn(f'<rule ref="{rule}"/>', rendered)
+                self.assertIn(
+                    f'<rule ref="{rule}"/>',
+                    rendered,
+                    f"sources/php/config__phpcs.xml no longer references {rule!r}, "
+                    "which harness/inspect.py's PHPCS_FLOOR_RULES declares the floor",
+                )
 
     def test_the_package_merge_declares_what_it_supersedes(self) -> None:
         # `split_harness_directives` also refuses a template that writes and
