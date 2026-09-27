@@ -9,6 +9,13 @@ published maximum"), `docs/MANIFEST.md` §3 and §4, and
 
 The work order that runs this register is `docs/GATES-PROMPT.md`.
 
+**Round two is `docs/GATES-ROUND-2-TASKS.md`, run by
+`docs/GATES-ROUND-2-PROMPT.md`.** This register is closed; its §0 verdict and
+§1 evidence are what round two is measured against, and one claim in it (§2, G2's
+"seventeen pattern/twin pairs") is wrong — the list has sixteen, and
+`tests/test_runtime.py` is now the authority. Its line references are against the
+file as it stood in `7da9977`.
+
 ---
 
 ## 0. The question
