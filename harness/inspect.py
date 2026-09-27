@@ -945,9 +945,14 @@ MANIFEST = ".harness/manifest.json"
 
 
 def _generated_files_match_the_manifest(project: Project) -> list[Finding]:
-    """Every file the harness owns, against the hash the manifest recorded.
+    """Every file the harness owns in a project, against the manifest's hashes."""
+    return generated_files_disagree_with_the_manifest(project.root)
 
-    `sync` records a `sha256` per generated file in the project's own
+
+def generated_files_disagree_with_the_manifest(root: Path) -> list[Finding]:
+    """Every file the harness owns under `root`, against the hash the manifest recorded.
+
+    `sync` records a `sha256` per generated file in the target's own
     `.harness/manifest.json`, and nothing *in the project* compared the two:
     `sync --check` does, and it lives in the generator checkout. So a project
     whose `bin/harness` was hand-edited, half-written, or left behind by an
@@ -955,10 +960,24 @@ def _generated_files_match_the_manifest(project: Project) -> list[Finding]:
     out of that file rather than its identity, so a runtime from two rounds ago
     is invisible unless it happens to carry the string that check names.
 
+    `root` rather than a `Project`, because the site root has a manifest too and
+    is not a project: `load_projects` reads `wp-content/`, so the one target
+    whose files a session loads first was the one the walk never reached. Asked
+    the other way round, it is the same question the drift pass asks — disk
+    against the *record* rather than disk against the template — and it is the
+    record the generator has when the sources are not at hand.
+
+    Measured before writing it, so the claim is the one that holds: a hand-edit
+    to `../.reasonix/skills/fleet/SKILL.md` was *already* reported, by name, as
+    `site root: .reasonix/skills/fleet/SKILL.md is drift` (`sync --check`'s
+    pass, which `doctor` runs). This is not a new class of defect. What was
+    missing is the half that reads the manifest, which is what the site root
+    shares with a project and nothing had compared.
+
     Reported rather than failing, like every check here, and silent without a
-    manifest: a project nobody has synced has nothing to compare.
+    manifest: a target nobody has synced has nothing to compare.
     """
-    manifest = project.root / MANIFEST
+    manifest = root / MANIFEST
     if not manifest.is_file():
         return []
     data = _read_json(manifest)
@@ -987,7 +1006,7 @@ def _generated_files_match_the_manifest(project: Project) -> list[Finding]:
         if not isinstance(recorded, str) or not recorded:
             continue
         try:
-            actual = sha256((project.root / relative).read_bytes())
+            actual = sha256((root / relative).read_bytes())
         except OSError:
             missing.append(relative)
             continue

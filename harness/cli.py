@@ -21,7 +21,10 @@ from harness.registry import (
 )
 from harness.render import RenderError
 from harness.rollout import RolloutError, load as load_rollout
-from harness.inspect import inspect as inspect_project
+from harness.inspect import (
+    generated_files_disagree_with_the_manifest,
+    inspect as inspect_project,
+)
 from harness.sources import audit_skills
 from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
 from harness import skills as skills_pkg
@@ -333,6 +336,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         site_result = _check_site(site)
         for action in site_result.problems:
             findings.append(f"site root: {action.dest} is {action.status}")
+        # The site root's *manifest*, which is the half nothing read: the drift
+        # pass above asks the disk against the template, and this asks it
+        # against what `sync` recorded writing. `load_projects` reads
+        # `wp-content/`, so the site root is the one target whose generated
+        # files the per-project walk never reaches -- and `AGENTS.md` there is
+        # the first file a session reads.
+        for found in generated_files_disagree_with_the_manifest(site):
+            findings.append(f"site root: {found}")
 
     for project in projects:
         manifest = project.root / ".harness/manifest.json"

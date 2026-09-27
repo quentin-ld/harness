@@ -373,6 +373,79 @@ class ReplicationReportTest(CliFixture):
                 )
 
 
+class SiteRootManifestTest(CliFixture):
+    """B2 — the site root's manifest, which no walk reached.
+
+    `load_projects` reads `wp-content/`, so the site root is not a project and
+    the per-project manifest check never saw it, while `AGENTS.md` there is the
+    first file a session reads. The measured half: a *hand edit* to a site skill
+    was already reported, by name — `site root: … is drift`, `sync --check`'s
+    pass — so this is not a new class of defect, it is the same question asked
+    against the record instead of against the template. These tests fail if the
+    manifest reading is removed; the drift one would still pass.
+    """
+
+    SKILL = ".reasonix/skills/fleet/SKILL.md"
+
+    def write_site(self, files: dict, present: dict) -> None:
+        manifest = self.site / ".harness/manifest.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"kind": "site", "files": files}), encoding="utf-8")
+        for relative, text in present.items():
+            path = self.site / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+    def test_a_site_file_that_is_not_what_the_manifest_records_is_reported(self) -> None:
+        self.write_site(
+            {self.SKILL: {"class": "owned", "sha256": "0" * 64}},
+            {self.SKILL: "# a skill, hand written\n"},
+        )
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("site root: generated-file:", out)
+        self.assertIn(self.SKILL, out)
+
+    def test_the_check_is_silent_on_a_site_root_with_no_manifest(self) -> None:
+        # A target nobody has synced has nothing to compare, and a check that
+        # fires when it cannot read is one that cries wolf.
+        (self.site / self.SKILL).parent.mkdir(parents=True)
+        (self.site / self.SKILL).write_text("# anything\n", encoding="utf-8")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertNotIn("generated-file", out)
+
+    def test_a_block_class_entry_is_not_compared(self) -> None:
+        # At the site root, `AGENTS.md` is a `block`: the region is the
+        # harness's and the rest is the owner's, so comparing the whole file to
+        # a hash would report every session that wrote a paragraph.
+        self.write_site(
+            {"AGENTS.md": {"class": "block", "sha256": "0" * 64}},
+            {"AGENTS.md": "# the owner's own notes\n"},
+        )
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertNotIn("generated-file", out)
+
+    def test_a_hand_edit_to_a_site_skill_is_reported_by_name(self) -> None:
+        # The register's acceptance case, measured: the drift pass catches it
+        # first (`sync --check` renders the template and compares), and the
+        # manifest pass catches it too, because the file is neither what the
+        # template renders nor what the manifest records.
+        manifest = self.site / ".harness/manifest.json"
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps({"kind": "site", "files": {}}), encoding="utf-8")
+        self.run_cli("sync", "--site-only")
+        target = self.site / self.SKILL
+        self.assertTrue(target.is_file(), "the site sync wrote no skill to edit")
+        target.write_text(
+            target.read_text(encoding="utf-8") + "\n<!-- a session's own note -->\n",
+            encoding="utf-8",
+        )
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn(self.SKILL, out)
+        # Both readings name it: the drift pass and the manifest pass.
+        self.assertIn(f"site root: {self.SKILL} is drift", out)
+        self.assertIn("site root: generated-file:", out)
+
+
 class FleetLintCommandTest(CliFixture):
     """`harness lint` — the step the raise process was missing.
 
