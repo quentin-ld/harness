@@ -63,6 +63,23 @@ bin/harness antipatterns      # structural bans, instant
 bin/harness mutation          # the automated version of step 5
 ```
 
+## The line has to be killable before the test can kill it
+
+Step five above cannot succeed on a line whose fix is observationally identical
+to its own twin, and the strict rules push you toward exactly such a line. When
+a condition's operand is an `int`, a `string`, an `array` or a nullable, the fix
+is an **explicit comparison** — `0 !== $x`, `'' !== $x`, `count( $x ) > 0`,
+`null !== $v` — and never a bare `(bool)`: on those types `(bool) $x` and
+`(int) $x` have the same truthiness, so `bin/harness mutation` (Infection's
+`CastBool`) and `bin/harness counterfactual` (`(bool)` → `(int)`) both produce a
+mutant no honest test can kill. The cast is right only on a `mixed` operand, and
+only where a test can reach a **non-numeric string**.
+
+The table, the reason, and the four lines the last raise reformed are in
+`docs/TOOLCHAIN.md`, "How to write a condition, and why the cast is the wrong
+default" — read it before deciding what a line's fix should be, and before
+concluding that a survivor is your test's fault.
+
 ## Step five, worked
 
 Four mutations applied by hand to `zenpress`, one at a time, against ten new

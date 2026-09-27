@@ -90,6 +90,68 @@ reports one that comes back.
 | Container | DDEV, PHP 8.4, MariaDB 11.8, WP-CLI 2.12.0 |
 | Composer plugins answered | `dealerdirect/phpcodesniffer-composer-installer: true` · `infection/extension-installer: false` |
 
+### How to write a condition, and why the cast is the wrong default
+
+`phpstan-strict-rules` reports a non-boolean operand in `if`, `elseif`, `?:`,
+`while`, `do-while`, `!`, `&&` and `||` — eight rules that all say the same
+thing: a value being truthy is not the value being `true`, and the code should
+say which one it means. Two spellings satisfy every one of them. **Only one of
+the two can be tested**, and that is the whole rule.
+
+> **When the operand's type is known and is not string-like, the fix is the
+> explicit comparison, never a bare `(bool)` cast. The cast is for a `mixed` or
+> unknown operand — and even there, only where a test can reach a non-numeric
+> string.**
+
+| the operand is | write | and not |
+|---|---|---|
+| `int`, or anything numeric | `0 !== $x` | `(bool) $x` |
+| `string` | `'' !== $x` | `(bool) $x` |
+| nullable | `null !== $x` | `(bool) $x` |
+| `array` | `count( $x ) > 0`, or `array() === $x` when the narrowing is the point | `(bool) $x` |
+| `mixed` — a WordPress getter, an option, a superglobal | `(bool) $x`, or `isset( $x ) && '' !== $x` when the key may be absent | — |
+
+**The reason is not style, it is that a cast has no twin.** On an `int`, a
+`bool`, an `array`, `null` and a numeric string, `(bool) $x` and `(int) $x` have
+exactly the same truthiness. `bin/harness counterfactual` substitutes the one
+for the other — `(bool)` → `(int)` is the first pattern an affected line matches
+— and Infection's `CastBool` deletes the cast outright. Both are **equivalent
+mutations** on those operands: no test can kill either without asserting
+something untrue about the type. So the cast is not a weaker fix than the
+comparison, it is an *unsatisfiable* one: the line can never go green, and the
+person who wrote it will look for the fault in their test.
+
+An explicit comparison does not have this property. `0 !== $days` and
+`0 === $days` take different branches, `'' !== $clean` and `'' === $clean` take
+different branches, `count( $x ) > 0` and `array() === $x` are not the same
+question — so a test that reaches the operand kills the twin, and the gate means
+something. `(bool) preg_match( … )` has its own canonical spelling, `1 ===
+preg_match( … )`, for the same reason.
+
+**Where the cast is right, and it is a narrow place.** A cast is killable when
+the operand can hold a **non-numeric string**, because `(bool) 'v1'` is `true`
+while `(int) 'v1'` is `0`. That is the only shape where the twin differs, and it
+is the shape a faithful test can supply. It is why `updatronix`'s
+`sanitize_version()` keeps its cast — see the fourth line below — and why the
+fixture feeding it has to carry a letter-leading version rather than a numeric
+one.
+
+Four lines were reformed in the round that raised the floor, one per shape, and
+they are the worked example:
+
+| shape | the line, as it now reads |
+|---|---|
+| `int` | `updatronix` `class-updatronix-autoupdatedelay.php:123` — `max( 1, min( 365, 0 !== $days ? $days : 1 ) )`, not `(bool) $days` |
+| `string` | `updatronix` `class-updatronix-security.php:147` — `mb_substr( (bool) $clean ? $clean : '', 0, 64 )`, where the fixture carries `v1.2.3`, so the cast is killable |
+| `array` | `updatronix-pro` `class-updatronix-pro-license-handler.php:117` — `! is_array( $raw_option )` and then `count( $raw_option ) < 1`, two returns, because `! (bool) ( $x ?? null ) \|\| ! is_array( $x )` sends both cases down one silent exit |
+| `mixed` | `updatronix-pro` `class-updatronix-pro-license-storage.php:125` — `! (bool) ( $data ?? null ) \|\| ! is_array( $data )`, which is the cast doing the job it is for: the first narrowing of a `get_site_option()` result |
+
+`docs/MANIFEST.md` section 3 carries the same table from the other side — what
+to write once PHPStan has named the finding — and
+`.agents/skills/test-author/SKILL.md` links here from the step where you write
+the test that has to kill it. The two are one rule: the comparison is what makes
+a test possible, and the test is what makes the floor worth having.
+
 ---
 
 ## What is not on the floor, and why
