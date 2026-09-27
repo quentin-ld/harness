@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Sixteen checks, each read from files and compared, none of which runs anything.
+Seventeen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -12,7 +12,7 @@ docblock. The slug is in a directory name and again in `composer.json`. The igno
 rules in `.gitignore` say a mirror is local and the index says it is committed.
 When they disagree, nothing anywhere says so.
 
-Nine of the sixteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of the seventeen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -22,13 +22,16 @@ reads and that nothing compared to reality, which is how the floor came to
 promise a strictness the code did not have, and how six themes came to advertise
 a PHP version that has never existed.
 
-Two are not declarations at all. A `counterfactual` run that was killed leaves
+Three are not declarations at all. A `counterfactual` run that was killed leaves
 its substitution in a project's source file, and the gates after it report on a
 tree nobody edited — a phantom finding, then a phantom survivor, which is where
-the time goes. And a project's generated `bin/harness` can still be the runtime
-that resolved the two diff-scoped gates' base from `origin/HEAD`, which is
+the time goes. A project's generated `bin/harness` can be the runtime that
+resolved the two diff-scoped gates' base from `origin/HEAD`, which is
 `origin/main` in every project here, so those gates judge the whole branch
-rather than the push.
+rather than the push. And the manifest beside that runtime records what each
+generated file hashed to when `sync` wrote it, which nothing *in the project*
+compared — a hand-edited, half-written or older-round `bin/harness` is a gate
+running code no round describes.
 
 `doctor` reports these. It does not fail on them: a check that fires wrongly in a
 push gate is worse than no check, and these earn the gate by being trusted first.
@@ -42,6 +45,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.project import Project
+# The same hash `sync` records, imported rather than re-implemented: this check
+# compares a file to the manifest's entry, and two spellings of the algorithm
+# would be a second declaration to keep in agreement with the first.
+from harness.sync import sha256
 
 
 def _has_uncommitted(root: Path, relative: str) -> bool:
@@ -733,6 +740,102 @@ def _git(project: Project, *args: str, stdin: str | None = None) -> str:
     return result.stdout
 
 
+# The classes whose whole content the harness owns, so the manifest's `sha256`
+# is the hash of the file itself and a disagreement means the file is not what
+# `sync` wrote. `seed` is the project's after its first write; `merge`, `lines`
+# and `block` files are half the project's, and their manifest entry hashes the
+# part the template contributed — comparing those to the file on disk would
+# report every project that made a decision, which is a check that cries wolf.
+#
+# `owned` is where the expensive instance lives: `bin/harness` is a gate's own
+# runtime, and a copy left behind by an older round, hand-edited or half-written
+# runs a different gate than the one the round describes.
+_MANIFEST_WHOLE_FILE_CLASSES = ("owned", "mirror")
+
+# The manifest `sync` writes into every project, and the only thing that knows
+# which generated files a project has and what they hashed to when they were
+# written.
+MANIFEST = ".harness/manifest.json"
+
+
+def _generated_files_match_the_manifest(project: Project) -> list[Finding]:
+    """Every file the harness owns, against the hash the manifest recorded.
+
+    `sync` records a `sha256` per generated file in the project's own
+    `.harness/manifest.json`, and nothing *in the project* compared the two:
+    `sync --check` does, and it lives in the generator checkout. So a project
+    whose `bin/harness` was hand-edited, half-written, or left behind by an
+    older round reported nothing — and the `diff-base` check reads one string
+    out of that file rather than its identity, so a runtime from two rounds ago
+    is invisible unless it happens to carry the string that check names.
+
+    Reported rather than failing, like every check here, and silent without a
+    manifest: a project nobody has synced has nothing to compare.
+    """
+    manifest = project.root / MANIFEST
+    if not manifest.is_file():
+        return []
+    data = _read_json(manifest)
+    if data is None:
+        return [
+            Finding(
+                "generated-file",
+                "does not parse, so no generated file here can be compared "
+                "against what it records",
+                MANIFEST,
+            )
+        ]
+    files = data.get("files")
+    if not isinstance(files, dict):
+        return []
+
+    differed: list[str] = []
+    missing: list[str] = []
+    for relative in sorted(files):
+        entry = files[relative]
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("class") not in _MANIFEST_WHOLE_FILE_CLASSES:
+            continue
+        recorded = entry.get("sha256")
+        if not isinstance(recorded, str) or not recorded:
+            continue
+        try:
+            actual = sha256((project.root / relative).read_bytes())
+        except OSError:
+            missing.append(relative)
+            continue
+        if actual != recorded:
+            differed.append(relative)
+
+    if not differed and not missing:
+        return []
+
+    groups: list[str] = []
+    if differed:
+        groups.append(f"{len(differed)} differ from it ({_named(differed)})")
+    if missing:
+        groups.append(f"{len(missing)} are not on disk ({_named(missing)})")
+    return [
+        Finding(
+            "generated-file",
+            f"{' and '.join(groups)} — the file the harness owns is not the one "
+            "this manifest records, so a gate in this project may be running "
+            "something no round describes. Regenerate it with `harness sync` "
+            "from the generator checkout",
+            (differed or missing)[0],
+        )
+    ]
+
+
+def _named(paths: list[str]) -> str:
+    """`a`, `b` and N more — enough to start, bounded so the line stays readable."""
+    shown = ", ".join(paths[:3])
+    if len(paths) > 3:
+        shown += f" and {len(paths) - 3} more"
+    return shown
+
+
 # A file in version control that the repository's own ignore rules exclude.
 #
 # Ten of the thirteen projects carried `.reasonix/` — twelve files each — while
@@ -824,4 +927,5 @@ CHECKS = (
     _counterfactual_journal_left_behind,
     _diff_base_comes_from_the_branch_upstream,
     _tracked_files_the_ignore_rules_exclude,
+    _generated_files_match_the_manifest,
 )

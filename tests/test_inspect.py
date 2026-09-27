@@ -18,6 +18,7 @@ from pathlib import Path
 
 from harness import inspect as I
 from harness.project import Project
+from harness.sync import sha256
 
 PLUGIN_MAIN = """<?php
 /**
@@ -765,6 +766,92 @@ class TrackedButIgnoredTest(InspectFixture):
         (found,) = self.checks(project, "tracked-but-ignored")
         self.assertIn("4 file(s)", found.detail)
         self.assertIn("and 1 more", found.detail)
+
+
+class GeneratedFileManifestTest(InspectFixture):
+    """A generated file that is not the one the project's own manifest records.
+
+    `sync` writes a `sha256` per generated file into `.harness/manifest.json`,
+    and the only reader was `sync --check` — which lives in the generator
+    checkout. So a project whose `bin/harness` was hand-edited, half-written or
+    left behind by an older round reported nothing, and the `diff-base` check
+    reads one string out of that file rather than its identity: a runtime from
+    two rounds ago is invisible unless it carries the string the check names.
+    """
+
+    RUNTIME = "bin/harness"
+
+    def manifest(self, project: Project, files: dict) -> None:
+        self.write(
+            project,
+            ".harness/manifest.json",
+            json.dumps(
+                {
+                    "files": files,
+                    "harness_version": "0.1.0",
+                    "kind": project.kind,
+                    "slug": project.slug,
+                }
+            ),
+        )
+
+    def entry(self, text: str, klass: str = "owned") -> dict:
+        return {"class": klass, "sha256": sha256(text)}
+
+    def test_a_hand_edited_generated_file_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, self.RUNTIME, "#!/usr/bin/env bash\n# generated\n")
+        self.manifest(project, {self.RUNTIME: self.entry("#!/usr/bin/env bash\n# generated\n")})
+        # The hand edit the check exists for.
+        self.write(project, self.RUNTIME, "#!/usr/bin/env bash\n# edited by hand\n")
+        (found,) = self.checks(project, "generated-file")
+        self.assertEqual(found.where, self.RUNTIME)
+        self.assertIn("differ from it", found.detail)
+        self.assertIn(self.RUNTIME, found.detail)
+
+    def test_a_generated_file_that_matches_is_not_reported(self) -> None:
+        project = self.plugin()
+        text = "#!/usr/bin/env bash\n# generated\n"
+        self.write(project, self.RUNTIME, text)
+        self.manifest(project, {self.RUNTIME: self.entry(text)})
+        self.assertEqual(self.checks(project, "generated-file"), [])
+
+    def test_a_directory_with_no_manifest_is_silent(self) -> None:
+        # A project nobody has synced has nothing to compare against.
+        self.assertEqual(self.checks(self.plugin(), "generated-file"), [])
+
+    def test_a_seed_the_project_edited_is_not_reported(self) -> None:
+        # A seed is written once and then the project's, so a disagreement is a
+        # decision. Comparing it would report every project with a decision.
+        project = self.plugin()
+        self.write(project, ".config/phpstan-project.neon", "parameters:\n  level: 9\n")
+        self.manifest(
+            project,
+            {
+                ".config/phpstan-project.neon": self.entry(
+                    "parameters:\n  level: 9\n", klass="seed"
+                )
+            },
+        )
+        self.assertEqual(self.checks(project, "generated-file"), [])
+
+    def test_a_generated_file_that_is_gone_is_reported(self) -> None:
+        project = self.plugin()
+        self.manifest(project, {self.RUNTIME: self.entry("#!/usr/bin/env bash\n")})
+        (found,) = self.checks(project, "generated-file")
+        self.assertIn("not on disk", found.detail)
+        self.assertIn(self.RUNTIME, found.detail)
+
+    def test_a_manifest_that_does_not_parse_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, ".harness/manifest.json", "{ not json")
+        (found,) = self.checks(project, "generated-file")
+        self.assertIn("does not parse", found.detail)
+
+    def test_the_check_uses_the_hash_sync_records(self) -> None:
+        # Two spellings of the algorithm would be a second declaration to keep
+        # in agreement with the first — so this reads its answer from `sync`.
+        self.assertIs(I.sha256, sha256)
 
 
 if __name__ == "__main__":
