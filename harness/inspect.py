@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Eighteen checks, each read from files and compared, none of which runs anything.
+Nineteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -1089,6 +1089,69 @@ def _tracked_files_the_ignore_rules_exclude(project: Project) -> list[Finding]:
     ]
 
 
+# --- 19 · a WordPress shim that answers more eagerly than Core --------------
+#
+# The oracle problem, in the one file the harness never looked at. `sources/
+# skills/test-author/SKILL.md` already carries the rule — "a stub for a
+# WordPress function must answer, the way core does, the input shapes the code
+# under test guards against" — and nothing read a project's bootstrap to see
+# whether it holds.
+#
+# Measured while sweeping `updatronix-pro`: seven survivors sat on
+# `is_object( $t ) && isset( $t->last_checked )` guards and the three-fold
+# conjunction that follows, and the suite could not see them, because the shim
+# writes `last_checked` unconditionally where Core returns early on a recent
+# one. Making the check visible needed the transient seeded in the legacy single
+# slot the keyed store does not hold — work a report would have named.
+#
+# What is asked is the shape, not the semantics: the body mentions
+# `last_checked` and **every** mention is a write. A shim that reads it first —
+# `isset( $current->last_checked )`, `time() - $current->last_checked < …` — is
+# a shim that answers the guard, and is not reported.
+_WORDPRESS_SHIMS = ("wp_update_plugins", "wp_update_themes", "wp_version_check")
+_BOOTSTRAP = "tests/bootstrap.php"
+_SHIM_WRITE = re.compile(r"last_checked\s*=")
+
+
+def _shim_body(text: str, name: str) -> str:
+    """The body of `function name(...)`, up to the closing brace in column 0."""
+    match = re.search(rf"function\s+{name}\s*\([^)]*\)[^{{]*\{{", text)
+    if not match:
+        return ""
+    rest = text[match.end():]
+    end = re.search(r"^\}", rest, re.MULTILINE)
+    return rest[: end.start()] if end else rest
+
+
+def _wordpress_shim_writes_last_checked_unconditionally(project: Project) -> list[Finding]:
+    bootstrap = project.root / _BOOTSTRAP
+    if not bootstrap.is_file():
+        return []
+    try:
+        text = bootstrap.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found: list[Finding] = []
+    for name in _WORDPRESS_SHIMS:
+        body = _shim_body(text, name)
+        if not body:
+            continue
+        mentions = len(re.findall(r"last_checked", body))
+        if mentions and len(_SHIM_WRITE.findall(body)) == mentions:
+            found.append(
+                Finding(
+                    "wordpress-shim",
+                    f"{name}() writes `last_checked` and never reads it, so no "
+                    "test can see a branch that depends on a recent one — Core "
+                    "returns early on a fresh `last_checked` and this shim never "
+                    "does. A stub answers the input shapes the code under test "
+                    "guards against (.agents/skills/test-author/SKILL.md)",
+                    _BOOTSTRAP,
+                )
+            )
+    return found
+
+
 # The checks that read the toolchain the floor installs, which
 # `docs/TOOLCHAIN.md` lists under "What the checks do with this".
 #
@@ -1134,4 +1197,5 @@ CHECKS = (
     _tracked_files_the_ignore_rules_exclude,
     _generated_files_match_the_manifest,
     _counterfactual_lock_left_behind,
+    _wordpress_shim_writes_last_checked_unconditionally,
 )

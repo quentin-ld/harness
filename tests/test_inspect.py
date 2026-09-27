@@ -1009,3 +1009,75 @@ class CounterfactualLockReportTest(InspectFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WordPressShimTest(InspectFixture):
+    """C3 — a stub that answers more eagerly than Core.
+
+    The shape measured while sweeping `updatronix-pro`: seven survivors on
+    `is_object( $t ) && isset( $t->last_checked )` guards, invisible to the
+    suite because the shim writes `last_checked` unconditionally where Core
+    returns early on a recent one. The rule is already in
+    `test-author/SKILL.md`; nothing read a bootstrap to see whether it held.
+    """
+
+    WRITES = """<?php
+function wp_update_plugins(): bool {
+	global $t;
+	if ( isset( $t['update_plugins'] ) && is_object( $t['update_plugins'] ) ) {
+		$t['update_plugins']->last_checked = time();
+	}
+	return true;
+}
+"""
+
+    READS_FIRST = """<?php
+function wp_update_plugins(): bool {
+	$current = get_site_transient( 'update_plugins' );
+	if ( isset( $current->last_checked ) && ( time() - $current->last_checked ) < 3600 ) {
+		return false;
+	}
+	$current->last_checked = time();
+	set_site_transient( 'update_plugins', $current );
+	return true;
+}
+"""
+
+    def test_a_shim_that_only_writes_last_checked_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, "tests/bootstrap.php", self.WRITES)
+        (found,) = self.checks(project, "wordpress-shim")
+        self.assertEqual(found.where, "tests/bootstrap.php")
+        self.assertIn("wp_update_plugins()", found.detail)
+        self.assertIn("test-author/SKILL.md", found.detail)
+
+    def test_a_shim_that_reads_it_first_is_not_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, "tests/bootstrap.php", self.READS_FIRST)
+        self.assertEqual(self.checks(project, "wordpress-shim"), [])
+
+    def test_a_project_with_no_bootstrap_is_not_reported(self) -> None:
+        self.assertEqual(self.checks(self.plugin(), "wordpress-shim"), [])
+
+    def test_a_bootstrap_with_no_such_shim_is_not_reported(self) -> None:
+        project = self.plugin()
+        self.write(project, "tests/bootstrap.php", "<?php\nfunction wp_foo(): bool { return true; }\n")
+        self.assertEqual(self.checks(project, "wordpress-shim"), [])
+
+    def test_each_of_the_three_shims_is_named_separately(self) -> None:
+        for name in I._WORDPRESS_SHIMS:
+            with self.subTest(name=name):
+                project = self.plugin()
+                self.write(
+                    project,
+                    "tests/bootstrap.php",
+                    self.WRITES.replace("wp_update_plugins", name),
+                )
+                (found,) = self.checks(project, "wordpress-shim")
+                self.assertIn(f"{name}()", found.detail)
+
+    def test_the_check_reads_a_read_of_last_checked_as_a_read(self) -> None:
+        # The predicate, not the wording: one mention, one write. A second
+        # mention that is not a write is the shim answering the guard.
+        self.assertTrue(I._SHIM_WRITE.search("$t->last_checked = time();"))
+        self.assertIsNone(I._SHIM_WRITE.search("isset( $t->last_checked )"))
