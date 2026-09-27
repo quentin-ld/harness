@@ -13,9 +13,15 @@ to a function that does not exist.
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+from harness.project import Project
+from harness.sync import sync_project
 
 SOURCES_DIR = Path(__file__).resolve().parent.parent / "sources"
 RUNTIME = SOURCES_DIR / "common/runtime/bin__harness"
@@ -345,11 +351,15 @@ class RuntimeTemplateTest(unittest.TestCase):
     def test_counterfactual_restores_the_file_however_it_exits(self) -> None:
         # This command edits source files. `set -e` means any early exit would
         # leave a mutated file behind, so the restore cannot be a normal step.
+        #
+        # `trap "` and not `trap `: the three characters after the word are what
+        # separate the statement from the prose that describes it, and a
+        # comment explaining the trap sits above the substitution.
         body = self.counterfactual_body()
-        self.assertIn("trap ", body)
+        self.assertIn('trap "', body)
         self.assertIn("cp ", body)
         self.assertLess(
-            body.index("trap "),
+            body.index('trap "'),
             body.index("sed -i"),
             "the safety net has to be in place before anything is mutated",
         )
@@ -845,6 +855,210 @@ class CounterfactualPatternTableTest(unittest.TestCase):
                 shape.strip(),
                 f"the row for {pattern!r} -> {twin!r} names no operand shape",
             )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
+    """The rendered runtime, run for real, against a seeded journal.
+
+    Structural tests cannot show that the recovery works: it edits a file, and
+    the only way to know is to let it. These render the runtime into a fixture
+    project — no PHP, no PHPUnit, no WordPress — seed the state a killed run
+    leaves behind, and run `bin/harness doctor` and `bin/harness counterfactual`
+    as a subprocess. The counterfactual stops at "no PHPUnit config" long after
+    the recovery it does first, which is the point: the repair cannot depend on
+    the suite the killed run never finished.
+    """
+
+    PRE_IMAGE = "$x = ( (bool) $value ? 1 : 0 );"
+    SUBSTITUTED = "$x = ( (int) $value ? 1 : 0 );"
+    JOURNAL = ".cache/counterfactual-journal"
+    SOURCE = "inc/core.php"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        root = site / "wp-content/plugins/fixture"
+        (root / "inc").mkdir(parents=True)
+        (root / "fixture.php").write_text(
+            "<?php\n/**\n * Plugin Name: Fixture\n * Requires PHP: 8.1\n"
+            " * Text Domain: fixture\n */\n",
+            encoding="utf-8",
+        )
+        self.root = root
+        sync_project(Project.load(root))
+        self.run_harness("doctor")  # a synced tree first, so the fixture is sane
+
+    def run_harness(self, *args: str) -> subprocess.CompletedProcess:
+        env = dict(os.environ, HARNESS_BACKEND="host")
+        return subprocess.run(
+            [str(self.root / "bin/harness"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=env,
+        )
+
+    def seed(self, *, current: str, mutated: str, original: str, path: str | None = None) -> None:
+        """A tree, and a journal, as a run killed mid-substitution leaves them."""
+        source = self.root / (path or self.SOURCE)
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(current + "\n", encoding="utf-8")
+        journal = self.root / self.JOURNAL
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        journal.write_text(
+            f"{path or self.SOURCE}\n1\n{mutated}\n{original}\n", encoding="utf-8"
+        )
+
+    def read(self, path: str | None = None) -> str:
+        return (self.root / (path or self.SOURCE)).read_text(encoding="utf-8")
+
+    def test_the_next_run_restores_what_a_killed_run_left(self) -> None:
+        self.seed(
+            current=self.SUBSTITUTED, mutated=self.SUBSTITUTED, original=self.PRE_IMAGE
+        )
+        result = self.run_harness("counterfactual")
+        self.assertIn("restored", result.stdout + result.stderr)
+        self.assertEqual(self.read(), self.PRE_IMAGE + "\n")
+        self.assertFalse((self.root / self.JOURNAL).exists())
+
+    def test_the_repair_is_idempotent(self) -> None:
+        self.seed(
+            current=self.SUBSTITUTED, mutated=self.SUBSTITUTED, original=self.PRE_IMAGE
+        )
+        self.run_harness("counterfactual")
+        again = self.run_harness("counterfactual")
+        self.assertNotIn("restored", again.stdout + again.stderr)
+        self.assertEqual(self.read(), self.PRE_IMAGE + "\n")
+        self.assertFalse((self.root / self.JOURNAL).exists())
+
+    def test_a_run_that_put_the_line_back_is_not_an_alarm(self) -> None:
+        # Killed after the restore and before the journal was removed — the
+        # window the trap cannot close, because the trap is what was killed.
+        self.seed(
+            current=self.PRE_IMAGE, mutated=self.SUBSTITUTED, original=self.PRE_IMAGE
+        )
+        result = self.run_harness("counterfactual")
+        self.assertIn("already the pre-image", result.stdout + result.stderr)
+        self.assertEqual(self.read(), self.PRE_IMAGE + "\n")
+        self.assertFalse((self.root / self.JOURNAL).exists())
+
+    def test_a_line_edited_since_is_left_alone(self) -> None:
+        # Guessing here would throw away someone's work, so it refuses and says
+        # which file, which line, and where the pre-image is.
+        self.seed(
+            current="$x = 'someone edited this';",
+            mutated=self.SUBSTITUTED,
+            original=self.PRE_IMAGE,
+        )
+        result = self.run_harness("counterfactual")
+        self.assertIn("neither the journal's pre-image nor its substitution", result.stderr)
+        self.assertEqual(self.read(), "$x = 'someone edited this';\n")
+        self.assertTrue((self.root / self.JOURNAL).exists())
+
+    def test_a_journal_for_a_file_that_is_gone_is_dropped(self) -> None:
+        self.seed(
+            current=self.SUBSTITUTED,
+            mutated=self.SUBSTITUTED,
+            original=self.PRE_IMAGE,
+            path="inc/gone.php",
+        )
+        (self.root / "inc/gone.php").unlink()
+        result = self.run_harness("counterfactual")
+        self.assertIn("not in this project any more", result.stderr)
+        self.assertFalse((self.root / self.JOURNAL).exists())
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+def counterfactual_command(text: str) -> str:
+    """`cmd_counterfactual` and the helpers it is the only caller of."""
+    start = text.index("_counterfactual_patterns()")
+    return text[start:text.index("\ncmd_build()", start)]
+
+
+class CounterfactualJournalMechanismTest(unittest.TestCase):
+    """The half of the crash safety a seeded journal cannot exercise.
+
+    The behaviour tests above show the repair working; they cannot show that a
+    journal is written *before* the project's file changes, or that the trap
+    covers the three catchable signals. Those are the difference between
+    "recoverable" and "recoverable only in the window the author happened to
+    think about", and they are asserted here.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+        cls.body = counterfactual_command(cls.text)
+
+    def test_the_trap_covers_the_signals_and_the_restore(self) -> None:
+        self.assertIn('trap "_counterfactual_recover; rm -rf', self.body)
+        self.assertIn("EXIT INT TERM HUP", self.body)
+
+    def test_the_journal_is_written_before_the_project_file_changes(self) -> None:
+        # The whole difference between a recoverable kill and an unrecoverable
+        # one. `kill -9` cannot be trapped, so the pre-image has to be on disk
+        # before the substitution is.
+        self.assertLess(
+            self.body.index("_counterfactual_journal_write"),
+            self.body.index('sed -i "${line}s|${escaped_pat}|${escaped}|"'),
+            "the pre-image must reach the journal before the line is substituted",
+        )
+
+    def test_the_journal_carries_both_halves_of_the_substitution(self) -> None:
+        # The next run has to tell its own edit from someone else's, which
+        # needs the substituted line as well as the pre-image — and it cannot
+        # be read back after the fact without leaving a window with no journal.
+        loop = self.loop_body()
+        self.assertIn('substituted="$(printf', loop)
+        self.assertLess(
+            loop.index('substituted="$(printf'),
+            loop.index("_counterfactual_journal_write"),
+        )
+
+    def loop_body(self) -> str:
+        """The substitution loop only — the helpers above it are not the loop."""
+        start = self.body.index("while IFS=$'\\t' read -r target pattern replacement")
+        return self.body[start: self.body.index('done <<< "$covered_candidates"', start)]
+
+    def test_the_journal_is_cleared_after_the_line_is_put_back(self) -> None:
+        loop = self.loop_body()
+        # Three paths finish a substitution and every one clears the journal:
+        # the `sed` that failed, the `php -l` that rejected the result, and the
+        # restore at the end of the iteration. A journal left behind by a run
+        # that ended normally is a false alarm on the next one.
+        self.assertEqual(loop.count("_counterfactual_journal_clear"), 3)
+        self.assertLess(
+            loop.index('cp "$work/current" "$PROJECT_ROOT/$file"'),
+            loop.rindex("_counterfactual_journal_clear"),
+            "the journal outlives the restore, so a kill between the two still repairs",
+        )
+
+    def test_the_repair_runs_before_the_diff_is_read(self) -> None:
+        command = self.text[self.text.index("cmd_counterfactual() {"):]
+        command = command[: command.index("\n}\n")]
+        self.assertLess(
+            command.index("_counterfactual_recover"),
+            command.index("_covered_lines") if "_covered_lines" in command else command.index("step "),
+            "a substituted tree makes every check below it meaningless",
+        )
+
+    def test_the_failure_output_names_the_journal_and_the_marker(self) -> None:
+        failure = self.body[self.body.index('if [[ "$survived" -gt 0 ]]'):]
+        self.assertIn("COUNTERFACTUAL_JOURNAL_REL", failure)
+        self.assertIn("counterfactual: equivalent", failure)
+
 
 
 if __name__ == "__main__":
