@@ -15,6 +15,7 @@ from pathlib import Path
 from harness import render as R
 from harness import inspect
 from harness.project import Project
+from harness.registry import DEFAULT_SITE, load_projects
 from harness.site import SITE_AGENTS_BLOCK, site_facts, site_sources
 from harness.skilldoc import SkillDoc
 from harness.sources import (
@@ -644,6 +645,85 @@ class ToolchainFloorSourcesTest(FixtureMixin):
         for name in ("test", "test:js", "test:e2e", "test:integration"):
             with self.subTest(name=name):
                 self.assertIn(name, remove["scripts"])
+
+
+class SourceShipsSomewhereTest(unittest.TestCase):
+    """B3 — a `sources/` template that ships nowhere.
+
+    `sources.py` validates that a template exists, renders for both kinds and
+    leaves no `{{` behind, and every one of those can pass for a source whose
+    `condition` can never hold: a false condition is a *legal* source, and its
+    template then stops shipping with nothing to notice. It is `script-target`
+    one level up -- that check catches a `package.json` naming a file the
+    project does not have, and this catches a source naming a destination no
+    project has.
+
+    Read from the registry rather than from a list, because a list is the copy
+    that drifts; the fleet count in `test_doc_claims.py` is read the same way.
+    Measured on 2026-09-27, which is why this is a **guard and not a repair**:
+    all 24 destinations reach at least one project and appear in at least one
+    project's manifest.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.projects, _ = load_projects(DEFAULT_SITE)
+
+    def fleet_manifests(self) -> list[dict]:
+        manifests = []
+        for project in self.projects:
+            path = project.root / ".harness/manifest.json"
+            if not path.is_file():
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError:
+                continue
+            files = data.get("files")
+            manifests.append(files if isinstance(files, dict) else {})
+        return manifests
+
+    def test_every_source_is_selected_by_at_least_one_project(self) -> None:
+        if not self.projects:
+            self.skipTest(
+                f"no git repository under {DEFAULT_SITE}/wp-content -- the "
+                "guard is about a fleet that is not on this machine"
+            )
+        reached: set[str] = set()
+        for project in self.projects:
+            reached.update(source.dest for source in for_project(project))
+        missing = sorted(
+            f"{source.src} -> {source.dest}"
+            for source in SOURCES
+            if source.dest not in reached
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "no project in the registry receives these templates, so they ship "
+            "nowhere -- and no validation in sources.py would say so: a source "
+            "with a false condition is a legal source",
+        )
+
+    def test_every_source_appears_in_at_least_one_manifest(self) -> None:
+        if not self.projects:
+            self.skipTest(
+                f"no git repository under {DEFAULT_SITE}/wp-content -- the "
+                "guard is about a fleet that is not on this machine"
+            )
+        manifests = self.fleet_manifests()
+        self.assertTrue(manifests, "no project carries a .harness/manifest.json")
+        missing = sorted(
+            f"{source.src} -> {source.dest}"
+            for source in SOURCES
+            if not any(source.dest in manifest for manifest in manifests)
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "these templates are declared in sources.py and no project's "
+            "manifest records ever writing where they go",
+        )
 
 
 if __name__ == "__main__":
