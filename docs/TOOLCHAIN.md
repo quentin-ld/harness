@@ -271,8 +271,13 @@ Nine of its eighteen checks are floor-related or become so:
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
   which stop `@wordpress/scripts` working.
-- **`stale-lock`** — a lock older than the manifest it locks, while that manifest
-  is settled.
+- **`stale-lock`** — a lock that does not record the manifest beside it:
+  Composer's `content-hash` is not the hash of `composer.json`, or an npm lock's
+  root dependency maps disagree with `package.json`. It compared mtimes until
+  2026-09-27, when the fleet showed a clock is wrong in both directions at once
+  — nine themes reported for a `sync` that had changed nothing a lock records,
+  and `anrh-theme` stale and unreported because its two files share an mtime to
+  the second.
 - **`legacy-toolchain`** — a private ESLint, Stylelint or Prettier config, a
   gulp or esbuild file, PHP-CS-Fixer, or a `webpack.config.js`, sitting beside
   the WordPress tooling. Added when the front-end scripts moved under the merge

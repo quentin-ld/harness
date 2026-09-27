@@ -39,10 +39,12 @@ push gate is worse than no check, and these earn the gate by being trusted first
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from harness.project import Project
 # The same hash `sync` records, imported rather than re-implemented: this check
@@ -50,19 +52,6 @@ from harness.project import Project
 # would be a second declaration to keep in agreement with the first.
 from harness.sync import sha256
 
-
-def _has_uncommitted(root: Path, relative: str) -> bool:
-    """Whether git reports the file as modified. Cheap, and no git is a no."""
-    import subprocess
-
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(root), "status", "--porcelain", "--", relative],
-            capture_output=True, text=True, timeout=10, check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return True
-    return bool(result.stdout.strip())
 
 # PHPUnit configs, in the order a project is likely to name them.
 _PHPUNIT_CONFIGS = (
@@ -335,36 +324,157 @@ def _text_domain_matches_its_use(project: Project) -> list[Finding]:
     return found
 
 
-# --- 5 · a lock older than the manifest it locks ----------------------------
+# --- 5 · a lock that does not record the manifest it locks ------------------
 # updatronix's `composer.lock` was stale and nothing read it until
-# `composer install` warned.
-def _lock_newer_than_manifest(project: Project) -> list[Finding]:
+# `composer install` warned -- and the check built for that compared **mtimes**,
+# which by 2026-09-27 was answering a different question than it claimed.
+#
+# Measured on the fleet: `sync` had last written `composer.json` at 21:05:33 and
+# the lock beside it at 19:26:06 in nine themes, so the check reported a clock;
+# and `anrh-theme`'s two files share an mtime to the second (09:13:14), which is
+# the direction a clock is worst at -- a lock can be stale with a *newer* mtime
+# and current with an older one. Measured with Composer's own
+# `Locker::getContentHash` over the thirteen projects: three match, ten differ;
+# the ten are exactly the projects whose `composer.json` requires `php: >=8.1`
+# while the lock records, in `platform`, the `>=7.4` it was resolved for -- the
+# ADR 0017 floor raise with no `composer update --lock` after it.
+#
+# The decision, and the two answers considered and not taken:
+#
+# - **Content, not a clock.** A lock carries its own statement that it records
+#   this manifest -- Composer's `content-hash`, which is what `composer install`
+#   compares before it warns. That is what this reads now. npm has no such hash,
+#   so its half compares the dependency maps the lock's root entry mirrors,
+#   which is what `npm ci` refuses on.
+# - **Not "skip a file the merge owns".** The merge owns three `scripts` keys of
+#   `composer.json`, and the hash covers the whole manifest including the
+#   `require` the harness itself raised. Skipping the file would have been the
+#   one answer that cannot see the defect it was built for.
+# - **Not `composer update --lock` inside this check.** `composer` here is a
+#   project command that needs the project's backend, and a check that writes is
+#   not a check. It reports; the project runs `bin/harness exec composer update
+#   --lock`, which on `holdmywp-theme` changed exactly two lines of the lock --
+#   `content-hash` and `platform.php`.
+def _lock_records_the_manifest(project: Project) -> list[Finding]:
     found: list[Finding] = []
-    for manifest_name, lock_name in (
-        ("composer.json", "composer.lock"),
-        ("package.json", "package-lock.json"),
+    for manifest_name, lock_name, repair in (
+        ("composer.json", "composer.lock", "bin/harness exec composer update --lock"),
+        ("package.json", "package-lock.json", "npm install --package-lock-only"),
     ):
         manifest = project.root / manifest_name
         lock = project.root / lock_name
         if not manifest.is_file() or not lock.is_file():
             continue
-        # Only while the manifest is settled. The merge rewrites composer.json
-        # on every sync, so mtime alone would fire permanently and teach
-        # everyone to ignore this line.
-        if _has_uncommitted(project.root, manifest_name):
+        data = _read_json(manifest)
+        recorded = _read_json(lock)
+        if data is None or recorded is None:
             continue
-        try:
-            if manifest.stat().st_mtime > lock.stat().st_mtime:
-                found.append(
-                    Finding(
-                        "stale-lock",
-                        f"{lock_name} is older than {manifest_name}",
-                        manifest_name,
-                    )
+        if manifest_name == "composer.json":
+            expected, kind = _composer_content_hash(data), "`content-hash`"
+            actual = recorded.get("content-hash")
+            # A lock older than `content-hash` itself has nothing to compare, and
+            # a check that fires on a shape it cannot read is a check that cries
+            # wolf.
+            if not isinstance(actual, str) or not actual:
+                continue
+        else:
+            expected, kind = _npm_dependency_maps(data), "the dependency maps at its root"
+            if recorded.get("lockfileVersion") is None:
+                # Lock format 1 carries no root entry to compare against.
+                continue
+            root_entry = (recorded.get("packages") or {}).get("")
+            if not isinstance(root_entry, dict):
+                continue
+            actual = _npm_dependency_maps(root_entry)
+        if actual != expected:
+            found.append(
+                Finding(
+                    "stale-lock",
+                    f"{lock_name} does not record this {manifest_name}: its {kind} "
+                    f"is not what {manifest_name} declares, so the tool that reads "
+                    f"it refuses or warns. Refresh it in the project: `{repair}`",
+                    manifest_name,
                 )
-        except OSError:
-            continue
+            )
     return found
+
+
+# Composer's `Locker::getContentHash`, which is the definition of "this lock
+# records this manifest" rather than a second opinion about it. Verified against
+# Composer 2.10.1 on 2026-09-27: it agrees with the hash in all thirteen locks
+# that carry one, and `composer update --lock` in `holdmywp-theme` wrote exactly
+# the hash this function computes. Re-derive it with
+# `php -r 'require "<a project>/vendor/autoload.php"; echo
+# Composer\Package\Locker::getContentHash(file_get_contents("composer.json"));'`.
+_COMPOSER_CONTENT_KEYS = (
+    "name",
+    "version",
+    "require",
+    "require-dev",
+    "conflict",
+    "replace",
+    "provide",
+    "minimum-stability",
+    "prefer-stable",
+    "repositories",
+    "extra",
+)
+
+
+def _composer_content_hash(manifest: dict) -> str:
+    """`md5(json_encode($relevant, 0))` over the keys a lock records."""
+    relevant = {
+        key: manifest[key] for key in _COMPOSER_CONTENT_KEYS if key in manifest
+    }
+    platform = manifest.get("config")
+    platform = platform.get("platform") if isinstance(platform, dict) else None
+    if platform is not None:
+        relevant.setdefault("config", {})["platform"] = platform
+    # `ksort()` is the top level only, and it happens before the encoding.
+    encoded = json.dumps(
+        _php_json(dict(sorted(relevant.items()))), separators=(",", ":")
+    )
+    # PHP's compact encoding escapes `/`; `ensure_ascii` (the default) is the
+    # other half of it, `\uXXXX` for every non-ASCII character.
+    return hashlib.md5(encoded.replace("/", "\\/").encode("utf-8")).hexdigest()
+
+
+def _php_json(value: Any) -> Any:
+    """A decoded JSON value in the shape `json_encode(..., 0)` would print.
+
+    The one difference that matters: Composer reads `composer.json` with
+    `json_decode($json, true)`, so an empty JSON *object* becomes a PHP array and
+    encodes as `[]` rather than `{}`.
+    """
+    if isinstance(value, dict):
+        if not value:
+            return []
+        return {key: _php_json(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_php_json(item) for item in value]
+    return value
+
+
+# The dependency maps an npm lock's root entry mirrors, in the order npm writes
+# them. `npm ci` fails when any of the four disagrees with `package.json`, which
+# is the same statement Composer's hash makes -- measured on the fleet before
+# this check was written: all thirteen pairs agree, and the merge's
+# `devDependencies` are the keys that would make them disagree.
+_NPM_DEPENDENCY_MAPS = (
+    "dependencies",
+    "devDependencies",
+    "peerDependencies",
+    "optionalDependencies",
+)
+
+
+def _npm_dependency_maps(manifest: dict) -> dict[str, dict]:
+    """The four maps, present or empty, so a missing key and an empty one compare."""
+    maps = {}
+    for name in _NPM_DEPENDENCY_MAPS:
+        declared = manifest.get(name)
+        maps[name] = declared if isinstance(declared, dict) else {}
+    return maps
 
 
 # --- 6 · tests that no config points at -------------------------------------
@@ -971,7 +1081,7 @@ def _tracked_files_the_ignore_rules_exclude(project: Project) -> list[Finding]:
 FLOOR_CHECKS = (
     _phpstan_level_at_or_above_the_floor,
     _package_json_version_is_a_string,
-    _lock_newer_than_manifest,
+    _lock_records_the_manifest,
     _legacy_toolchain_beside_the_wordpress_one,
     _phpstan_config_carries_the_floor,
     _phpcs_ruleset_carries_the_floor,
@@ -991,7 +1101,7 @@ CHECKS = (
     _composer_name_matches_slug,
     _package_json_version_is_a_string,
     _text_domain_matches_its_use,
-    _lock_newer_than_manifest,
+    _lock_records_the_manifest,
     _tests_directory_without_a_config,
     _phpstan_level_at_or_above_the_floor,
     _legacy_toolchain_beside_the_wordpress_one,

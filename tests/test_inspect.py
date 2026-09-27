@@ -272,20 +272,129 @@ class TestsWithoutConfigTest(InspectFixture):
 
 
 class StaleLockTest(InspectFixture):
-    """A lock is only a finding while the manifest beside it is settled."""
+    """The lock's own statement that it records the manifest beside it.
 
-    def test_a_settled_manifest_with_an_older_lock_is_reported(self) -> None:
+    The check compared mtimes until 2026-09-27, when the fleet measured the two
+    ways a clock is wrong at once: nine themes were reported for a clock (a
+    `sync` had written the manifest later than the lock without changing
+    anything the lock records) and `anrh-theme`, whose files share an mtime to
+    the second, was stale and unreported. The vectors below are Composer
+    2.10.1's own `Locker::getContentHash` output for the manifest beside them,
+    not this module's arithmetic: a test that derives the expected hash the way
+    the code does agrees with a wrong implementation.
+    """
+
+    VECTORS = (
+        # A manifest with one requirement.
+        ({"name": "updatronix/updatronix", "require": {"php": ">=8.1"}},
+         "719f5c893229edd26db38c37fc3a84bc"),
+        # An empty object is a PHP empty array: it encodes as `[]`, not `{}`.
+        ({"name": "basecoat-theme/basecoat-theme", "require": {"php": ">=8.1"},
+          "require-dev": {}, "extra": {}},
+         "78051fad336efb278f718667cc1abdf5"),
+        # `config.platform` is part of the hash, and PHP's compact encoding
+        # escapes the slashes in a repository URL.
+        ({"name": "updatronix/updatronix",
+          "config": {"platform": {"php": ">=8.1"}},
+          "repositories": [{"type": "composer", "url": "https://example.com/x"}]},
+         "be33f3377f8c44bd29d708675cc0bc21"),
+    )
+
+    def lock(self, project: Project, manifest: dict, recorded: str) -> None:
+        self.write(project, "composer.json", json.dumps(manifest))
+        self.write(project, "composer.lock", json.dumps({"content-hash": recorded}))
+
+    def test_the_hash_is_composers_own(self) -> None:
+        for manifest, want in self.VECTORS:
+            with self.subTest(manifest=manifest):
+                self.assertEqual(I._composer_content_hash(manifest), want)
+
+    def test_a_lock_that_does_not_record_the_manifest_is_reported(self) -> None:
         project = self.plugin()
-        self.write(project, "composer.json", json.dumps({"name": "updatronix/updatronix"}))
-        self.write(project, "composer.lock", json.dumps({"content-hash": "abc"}))
-        # git is absent in the fixture, so `_has_uncommitted` answers True and
-        # the check stays quiet -- assert that explicitly rather than pretend.
+        manifest = {"name": "updatronix/updatronix", "require": {"php": ">=8.1"}}
+        self.lock(project, manifest, "0" * 32)
+        found = self.checks(project, "stale-lock")
+        self.assertEqual(len(found), 1)
+        self.assertIn("content-hash", found[0].detail)
+        self.assertIn("composer update --lock", found[0].detail)
+
+    def test_a_lock_that_records_the_manifest_is_not_reported(self) -> None:
+        project = self.plugin()
+        manifest, expected = self.VECTORS[0]
+        self.lock(project, manifest, expected)
         self.assertEqual(self.checks(project, "stale-lock"), [])
 
-    def test_the_check_is_silent_without_git(self) -> None:
+    def test_a_newer_manifest_that_changed_nothing_the_lock_records_is_silent(self) -> None:
+        # The measured false positive: a `sync` rewrites the manifest, the lock
+        # is older from that second on, and nothing the lock records changed.
+        import os
+        import time
+
+        project = self.plugin()
+        manifest, expected = self.VECTORS[0]
+        self.lock(project, manifest, expected)
+        older = time.time() - 3600
+        os.utime(project.root / "composer.lock", (older, older))
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+    def test_a_stale_lock_with_a_newer_mtime_is_reported(self) -> None:
+        # The measured false negative: `anrh-theme`'s two files share an mtime
+        # to the second, and its lock does not record its manifest.
+        import os
+        import time
+
+        project = self.plugin()
+        manifest, _ = self.VECTORS[0]
+        self.lock(project, manifest, "0" * 32)
+        newer = time.time() + 3600
+        os.utime(project.root / "composer.lock", (newer, newer))
+        self.assertEqual(len(self.checks(project, "stale-lock")), 1)
+
+    def test_a_lock_without_a_content_hash_is_left_alone(self) -> None:
+        # The format that predates `content-hash` has nothing to compare, and a
+        # check that fires on a shape it cannot read is one that cries wolf.
+        project = self.plugin()
+        self.write(project, "composer.json", json.dumps({"name": "updatronix/updatronix"}))
+        self.write(project, "composer.lock", json.dumps({"packages": []}))
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+    def test_a_manifest_with_no_lock_is_not_this_checks_business(self) -> None:
+        project = self.plugin()
+        self.write(project, "composer.json", json.dumps({"name": "updatronix/updatronix"}))
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+    def test_an_npm_lock_whose_root_maps_agree_is_not_reported(self) -> None:
+        project = self.plugin()
+        maps = {"devDependencies": {"@wordpress/scripts": "^30"}}
+        self.write(project, "package.json", json.dumps({"version": "1.0.0", **maps}))
+        self.write(
+            project,
+            "package-lock.json",
+            json.dumps({"lockfileVersion": 3, "packages": {"": maps}}),
+        )
+        self.assertEqual(self.checks(project, "stale-lock"), [])
+
+    def test_an_npm_lock_that_lost_a_dependency_is_reported(self) -> None:
+        project = self.plugin()
+        self.write(
+            project,
+            "package.json",
+            json.dumps({"version": "1.0.0", "devDependencies": {"@wordpress/scripts": "^30"}}),
+        )
+        self.write(
+            project,
+            "package-lock.json",
+            json.dumps({"lockfileVersion": 3, "packages": {"": {"devDependencies": {}}}}),
+        )
+        found = self.checks(project, "stale-lock")
+        self.assertEqual(len(found), 1)
+        self.assertIn("package-lock.json", found[0].detail)
+        self.assertIn("npm install --package-lock-only", found[0].detail)
+
+    def test_an_npm_lock_in_the_old_format_is_left_alone(self) -> None:
         project = self.plugin()
         self.write(project, "package.json", json.dumps({"version": "1.0.0"}))
-        self.write(project, "package-lock.json", json.dumps({"name": "x"}))
+        self.write(project, "package-lock.json", json.dumps({"name": "x", "version": "1.0.0"}))
         self.assertEqual(self.checks(project, "stale-lock"), [])
 
 
