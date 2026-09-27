@@ -1291,3 +1291,148 @@ class PlaceholderModifierTest(InspectFixture):
             self.PATTERN,
         )
         self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    # The four below are the shapes Sass reads as a *list* and the check used to
+    # read as a single name, plus the one nesting the walk must still stop at.
+    # Each was measured with the project's own `sass` before it was written
+    # down: the compiled stylesheet keeps nothing of the modifier in any of them.
+
+    def test_a_selector_list_names_a_placeholder_per_item(self) -> None:
+        # `&--cta, &--special` is two compounds, and Sass gives each its own
+        # placeholder. Extending the first one says nothing about the second, so
+        # a reader that stops at the front of the string reports the list only
+        # when *neither* is extended — the silent half is the one that matters.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_card.scss",
+            """%card {
+	color: red;
+
+	&--cta, &--special {
+		color: blue;
+	}
+}
+
+.card {
+	@extend %card;
+	@extend %card--cta;
+}
+""",
+        )
+        (found,) = self.checks(project, "placeholder-modifier")
+        self.assertIn("%card--special", found.detail)
+
+    def test_an_item_that_keeps_the_compound_does_not_hide_the_rest(self) -> None:
+        # `&:hover` keeps `%card`, so its own item is not this check's business
+        # — but it is the *first* item here, and stopping at it hid `&--no-tag`,
+        # which compiles away: measured, the extender of `%card` produced
+        # `.card`, `.card:hover` and no `.card--no-tag` rule at all.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_card.scss",
+            """%card {
+	color: red;
+
+	&:hover, &--no-tag {
+		color: blue;
+	}
+}
+
+.card {
+	@extend %card;
+}
+""",
+        )
+        (found,) = self.checks(project, "placeholder-modifier")
+        self.assertIn("&--no-tag", found.detail)
+        self.assertIn("%card--no-tag", found.detail)
+
+    def test_a_list_of_placeholders_gives_every_name_the_block(self) -> None:
+        # `%pink,\n%white { … }` declares two placeholders with one block, and
+        # the brace sits on the second name's line. Measured: with only `%pink`
+        # extended, the nested `&--cta` reaches neither — the output is the
+        # bare `%pink` declarations and nothing else. `peashup-theme` carries
+        # this shape, which is where the reading comes from.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_buttons.scss",
+            """%pink,
+%white {
+	color: red;
+
+	&--cta {
+		color: blue;
+	}
+}
+
+.a {
+	@extend %pink;
+}
+""",
+        )
+        found = self.checks(project, "placeholder-modifier")
+        self.assertEqual(len(found), 2)
+        self.assertIn("%pink--cta", found[0].detail)
+        self.assertIn("%white--cta", found[1].detail)
+
+    def test_a_modifier_nested_in_an_at_rule_is_reported(self) -> None:
+        # An at-rule carries no selector, so `&` inside it still resolves
+        # against the placeholder: `%grid { @include bp-up { &--wide { … } } }`
+        # compiles to `%grid--wide`. Measured with the mixin in this test: the
+        # extender of `%grid` produced `.x` and nothing under the media query.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_grid.scss",
+            """@mixin bp-up {
+	@media (min-width: 1px) {
+		@content;
+	}
+}
+
+%grid {
+	color: red;
+
+	@include bp-up {
+		&--wide {
+			color: blue;
+		}
+	}
+}
+
+.x {
+	@extend %grid;
+}
+""",
+        )
+        (found,) = self.checks(project, "placeholder-modifier")
+        self.assertIn("%grid--wide", found.detail)
+
+    def test_a_rule_nested_in_a_rule_is_still_left_alone(self) -> None:
+        # The walk stops at a nested *rule* and not at an at-rule: here `&` is
+        # `.child`, so the selector is `%card .child--x`, which still contains
+        # the placeholder and is reached by an extender of it. Reporting this
+        # would be the false positive the check cannot afford.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_card.scss",
+            """%card {
+	color: red;
+
+	.child {
+		&--x {
+			color: blue;
+		}
+	}
+}
+
+.card {
+	@extend %card;
+}
+""",
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])

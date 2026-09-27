@@ -265,7 +265,7 @@ include fails a commit without anyone running `doctor`. It is deliberately not
 `doctor` in `pre-commit`: `doctor` reports and never fails, which is the
 judgement the fleet's trust in it rests on, and it carries the replication scan.
 The suite test cannot be skipped by a `--no-verify` on a project, and it costs
-**15.3 s** against a **28 s** suite — most of it the two git calls per project
+**13.8 s** against a **38 s** suite — most of it the two git calls per project
 that `tracked-but-ignored` makes.
 
 `placeholder-modifier` is the only gate that reads a stylesheet (ADR 0023), and
@@ -275,6 +275,15 @@ and Sass emits nothing for one no rule extends. The adoption converted `.card`
 into `%card` for `scss/at-extend-no-missing-placeholder`, so `&--cta` became
 `%card--cta`, and five classes the site's pages wear left a bundle that stylelint,
 the build and WPCS had all passed.
+
+It reads the three things it compares the way Sass reads them, which is as
+**lists**: a nested selector is a selector list, so `&--cta, &--special` names two
+placeholders and an item that keeps the compound does not hide the items after
+it; a placeholder definition is a selector list, so `%pink,\n%white { … }` declares
+both names whatever line the brace sits on; and the walk is transparent through an
+at-rule while it stops at a nested rule — a `&` inside `@media` or `@include` still
+resolves against the placeholder, whereas inside `.child { … }` it is `.child`, and
+that rule keeps the placeholder as an ancestor.
 
 ---
 

@@ -28,6 +28,22 @@ thirteen projects — one in `holdmywp-theme` (`%card`, five nested modifiers) a
 four in `peashup-theme`, none of them with a nested modifier. The defect has one
 instance in the fleet, and it is the one that shipped.
 
+The gate shipped reading a placeholder definition as the single name on the line
+its brace sits on and a nested rule as the single selector in front of it. Sass
+reads both as **lists**, and four shapes came out of the difference. Each was
+compiled with the project's own `sass` before it was written down, and each is
+the defect this ADR exists for:
+
+| shape | what Sass compiled | what the gate said |
+|---|---|---|
+| `&--cta, &--special { … }`, only `%card--cta` extended | `.card` and `.card--cta`, and no `%card--special` rule | nothing: the first item was found among the extenders and the list was skipped |
+| `&:hover, &--no-tag { … }` | `.card--no-tag` absent | nothing: the *first* item keeps the compound, and the whole string was dropped with it |
+| `%pink,\n%white { &--cta { … } }`, only `%pink` extended | neither `%pink--cta` nor `%white--cta` reached the output | one name read, so one modifier compared, and `%pink--cta` was never looked for |
+| `%grid { @include bp-up { &--wide { … } } }` | `%grid--wide` kept nothing | nothing: the walk stopped at the `@include` |
+
+`peashup-theme` carries the third shape — `%button-pink,\n%button-white { … }` —
+which is where that one came from.
+
 ## Decision
 
 **`harness/inspect.py` gains `placeholder-modifier`, and it is a gate.** For every
@@ -36,7 +52,24 @@ is `&` followed by anything other than `:`, `.`, `,`, `[`, `>`, `+`, `~`, `#`,
 `%` or a space names a placeholder of its own. If no `@extend %<placeholder><suffix>`
 exists anywhere in the project, the check reports it.
 
-- The nesting rule is the whole check. `&:hover`, `&::before`, `&.is-open`,
+**And it reads each of those three things the way Sass reads it, which is as a
+list.**
+
+- A nested selector is a **selector list**: `&--cta, &--special` nests two
+  compounds and names two placeholders. Each item is judged on its own, so an
+  item that keeps the compound (`&:hover`) no longer hides the items after it.
+- A placeholder definition is a **selector list** too: `%pink,\n%white { … }`
+  declares two placeholders sharing one block, and the brace sitting on the
+  second name's line says nothing about the first. Every name in the head is read.
+- The walk is transparent through an **at-rule** and stops at a **rule**. An
+  at-rule carries no selector, so `&` inside it still resolves against the
+  placeholder: `%card { @media (…) { &--cta {} } }` compiles to `%card--cta`, and
+  `@include`, `@each`, `@if` and `@supports` carry their contents the same way. A
+  nested rule *does* become the parent: inside `.child { &--x {} }` the `&` is
+  `.child`, so the selector is `%card .child--x`, which still contains the
+  placeholder and is reached by an extender of it.
+
+- The rest of the nesting rule is unchanged. `&:hover`, `&::before`, `&.is-open`,
   `& > .child` and `& .child` all resolve to selectors that still contain the
   placeholder, so its extenders do reach them and nothing is lost. Only a new
   compound is a placeholder of its own, which is the mechanism that lost the
@@ -76,6 +109,12 @@ loop, and the generator does not build projects — `doctor` and the fleet suite
 read files and run nothing. The static rule needs neither, and it names the cause
 rather than the missing class.
 
+**Reading every nested block, at-rule and rule alike.** It is one condition less
+to write, and it cries wolf: inside `%card { .child { &--x { … } } }` the `&` is
+`.child`, so Sass compiles `%card .child--x` — a selector that still contains the
+placeholder and that an extender of `%card` reaches. The walk stops where Sass
+stops, and the test for it is `test_a_rule_nested_in_a_rule_is_still_left_alone`.
+
 ## Consequences
 
 - `CHECKS` is twenty, `GATE_CHECKS` eighteen, `REPORT_CHECKS` two. The counts
@@ -91,6 +130,8 @@ rather than the missing class.
   so the next migration that converts a class into a placeholder without
   converting the modifiers under it fails a generator commit instead of a site.
   The gate reads sources, so it fires whether or not the bundle was rebuilt.
+- Five tests pin the four shapes and the boundary the walk must keep:
+  `PlaceholderModifierTest` is thirteen tests now, and the suite 630.
 - `docs/MANIFEST.md` section 5 gains the row, which is where the next migration
   reads it, and section 6's list of encoded checks gains the name.
 - The ADR 0022 change and this one come from the same adoption commit; neither
@@ -101,12 +142,26 @@ rather than the missing class.
 
 ```bash
 $ python3 -m unittest tests.test_inspect.PlaceholderModifierTest -v
-Ran 8 tests in 0.126s
+Ran 13 tests in 0.164s
 OK
 
 $ python3 -m unittest discover -s tests -t .
-Ran 625 tests in 40.103s
+Ran 630 tests in 38.460s
 OK
+```
+
+The four shapes, against the pre-change `inspect.py` loaded beside this one from
+the working tree (`git show <the revision before>:harness/inspect.py`), each on a
+temporary project of its own:
+
+```
+&--cta, &--special, only %card--cta extended   before 0  after 1  (%card--special)
+&:hover, &--no-tag, nothing extends the modifier
+                                              before 0  after 1  (%card--no-tag)
+%pink,\n%white { &--cta }, only %pink extended before 1  after 2  (both names)
+@include bp-up { &--wide }, nothing extends it before 0  after 1  (%grid--wide)
+%card { .child { &--x } }  (must stay silent)  before 0  after 0
+the pre-fix %card, five modifiers              before 5  after 5
 ```
 
 The check against the real files, before and after the fix, on a temporary
@@ -128,6 +183,7 @@ no missing extender.
 
 Measured, so "cheap" is not a claim: the check costs **0.06 s** over the thirteen
 projects — 193 `.scss` files, with `node_modules` and `vendor` pruned during the
-walk rather than filtered afterwards. The eighteen gates together cost **14.2 s**,
-which is the figure DESIGN.md section 4 quotes and mostly the two `git` calls per
-project that `tracked-but-ignored` makes.
+walk rather than filtered afterwards. The widened read did not move it: 0.061 s
+re-measured after it. The eighteen gates together cost **14 to 15 s**, which is
+the figure DESIGN.md section 4 quotes and mostly the two `git` calls per project
+that `tracked-but-ignored` makes; re-measured at 13.6 s.

@@ -1218,6 +1218,12 @@ _SCSS_SKIP_DIRS = frozenset(
 _SCSS_KEEPS_THE_COMPOUND = ":.,[>+~ #%"
 
 _SCSS_PLACEHOLDER_BLOCK = re.compile(r"(?:^|\n)[\t ]*(%[A-Za-z0-9_-]+)[\t ]*\{")
+# One placeholder name, wherever a selector writes it. A selector *list* names
+# as many placeholders as it holds, and Sass gives every one of them the same
+# block: `%button-pink,\n%button-white { … }` compiles to nothing at all when
+# nothing extends either. A reader that stops at the name on the brace's own
+# line reads half of what Sass read.
+_SCSS_PLACEHOLDER_NAME = re.compile(r"%[A-Za-z0-9_-]+")
 _SCSS_EXTEND = re.compile(r"@extend\s+(%[A-Za-z0-9_-]+)")
 _SCSS_EXTEND_BY_INTERPOLATION = re.compile(r"@extend\s+%[^\s;]*#\{")
 _SCSS_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
@@ -1245,28 +1251,78 @@ def _scss_block(text: str, brace_at: int) -> str:
 def _scss_nested_selectors(body: str) -> list[str]:
     """Selector text of every rule nested directly in a block body.
 
-    Only the placeholder's own level is read: a rule inside a nested rule
-    (`.child { &--x {} }`) resolves against that rule's selector list and keeps
-    the placeholder as an ancestor, so extenders reach it either way.
+    A nested **rule** ends the walk: inside `.child { &--x {} }` the `&` is
+    `.child`, so the rule keeps the placeholder as an ancestor and an extender of
+    the placeholder reaches it either way.
+
+    A nested **at-rule** does not end it: an at-rule carries no selector of its
+    own, and a `&` inside one still resolves against the placeholder, so
+    `%card { @media (…) { &--cta {} } }` compiles to `%card--cta` — measured, it
+    compiles to no rule at all under an extender of `%card`, the same loss as the
+    direct nesting. `@include`, `@each`, `@if` and `@supports` carry their
+    contents the same way.
     """
-    depth, index, buffer, selectors = 0, 0, "", []
+    selectors: list[str] = []
+    index, buffer = 0, ""
     while index < len(body):
         char = body[index]
         if char == "{":
-            if depth == 0:
-                selectors.append(buffer.strip())
-                buffer = ""
-            depth += 1
-        elif char == "}":
-            depth = max(0, depth - 1)
-            if depth == 0:
-                buffer = ""
-        elif char == ";" and depth == 0:
+            head = buffer.strip()
             buffer = ""
-        elif depth == 0:
+            block = _scss_block(body, index)
+            if head.startswith("@"):
+                selectors.extend(_scss_nested_selectors(block))
+            else:
+                selectors.append(head)
+            index += len(block) + 2
+            continue
+        if char in ";}":
+            buffer = ""
+        else:
             buffer += char
         index += 1
     return selectors
+
+
+def _scss_selector_items(selector: str) -> list[str]:
+    """One entry per complex selector in a comma-separated selector list.
+
+    Split at the commas that separate selectors rather than at the ones inside
+    `:is(:hover, :focus)` or `[attr="a,b"]`, which belong to the selector they
+    sit in. Each item is judged on its own: `&--cta, &--special` nests two
+    compounds and therefore names two placeholders, and a list whose *first*
+    item keeps the compound (`&:hover, &--no-tag`) hides the rest from a reader
+    that only looks at the front of the string.
+    """
+    items: list[str] = []
+    depth, buffer = 0, ""
+    for char in selector:
+        if char in "([":
+            depth += 1
+            buffer += char
+        elif char in ")]":
+            depth = max(0, depth - 1)
+            buffer += char
+        elif char == "," and depth == 0:
+            items.append(buffer.strip())
+            buffer = ""
+        else:
+            buffer += char
+    if buffer.strip():
+        items.append(buffer.strip())
+    return items
+
+
+def _scss_placeholder_names(text: str, brace_at: int) -> tuple[str, ...]:
+    """The placeholders the selector list ending at `brace_at` declares.
+
+    Read back to the start of the list — the previous `;`, `{` or `}` — rather
+    than off the line the brace happens to sit on, because a list of five
+    placeholders puts the brace on the fifth line and only that one is visible
+    from there.
+    """
+    start = max(0, max(text.rfind(char, 0, brace_at) for char in ";{}"))
+    return tuple(_SCSS_PLACEHOLDER_NAME.findall(text[start:brace_at]))
 
 
 def _scss_sources(root: Path) -> list[Path]:
@@ -1310,27 +1366,33 @@ def _placeholder_modifiers_have_an_extender(project: Project) -> list[Finding]:
     found: list[Finding] = []
     for path, text in texts.items():
         for match in _SCSS_PLACEHOLDER_BLOCK.finditer(text):
-            placeholder = match.group(1)
-            for selector in _scss_nested_selectors(_scss_block(text, match.end() - 1)):
-                if not selector.startswith("&"):
-                    continue
-                suffix = selector[1:].strip()
-                if not suffix or suffix[0] in _SCSS_KEEPS_THE_COMPOUND:
-                    continue
-                modifier = placeholder + suffix.split(",")[0].split()[0]
-                if modifier in extended:
-                    continue
-                found.append(
-                    Finding(
-                        "placeholder-modifier",
-                        f"`{placeholder}` nests `{selector}`, which Sass compiles "
-                        f"to `{modifier}` — a placeholder of its own, and no rule "
-                        f"extends it, so none of its declarations reach the "
-                        f"stylesheet. Extend it from the class that wears it, or "
-                        f"move the rule out of `{placeholder}`",
-                        path.relative_to(project.root).as_posix(),
-                    )
-                )
+            brace_at = match.end() - 1
+            placeholders = _scss_placeholder_names(text, brace_at) or (
+                match.group(1),
+            )
+            for selector in _scss_nested_selectors(_scss_block(text, brace_at)):
+                for item in _scss_selector_items(selector):
+                    if not item.startswith("&"):
+                        continue
+                    suffix = item[1:].strip()
+                    if not suffix or suffix[0] in _SCSS_KEEPS_THE_COMPOUND:
+                        continue
+                    for placeholder in placeholders:
+                        modifier = placeholder + suffix.split()[0]
+                        if modifier in extended:
+                            continue
+                        found.append(
+                            Finding(
+                                "placeholder-modifier",
+                                f"`{placeholder}` nests `{item}`, which Sass "
+                                f"compiles to `{modifier}` — a placeholder of its "
+                                f"own, and no rule extends it, so none of its "
+                                f"declarations reach the stylesheet. Extend it "
+                                f"from the class that wears it, or move the rule "
+                                f"out of `{placeholder}`",
+                                path.relative_to(project.root).as_posix(),
+                            )
+                        )
     return found
 
 
