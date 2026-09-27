@@ -323,7 +323,7 @@ runs them, and check names in its output match the list:
 2. `composer.json` `name` not matching the project's own slug.
 3. `package.json` `version` not a string, or `type` present.
 4. `load_theme_textdomain()`'s domain not matching `style.css`'s `Text Domain:`.
-5. A `composer.lock` older than its `composer.json`.
+5. A `composer.lock` that does not record its `composer.json`.
 6. `phpunit_dir` detected but no test config anywhere.
 
 They are cheap, they are all readable without running anything, and each one
