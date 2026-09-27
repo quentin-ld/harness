@@ -1086,7 +1086,7 @@ class CounterfactualJournalMechanismTest(unittest.TestCase):
         # before the substitution is.
         self.assertLess(
             self.body.index("_counterfactual_journal_write"),
-            self.body.index('sed -i "${line}s|${escaped_pat}|${escaped}|"'),
+            self.body.index('sed -i "${line}s|.*|${escaped}|"'),
             "the pre-image must reach the journal before the line is substituted",
         )
 
@@ -1095,9 +1095,9 @@ class CounterfactualJournalMechanismTest(unittest.TestCase):
         # needs the substituted line as well as the pre-image — and it cannot
         # be read back after the fact without leaving a window with no journal.
         loop = self.loop_body()
-        self.assertIn('substituted="$(printf', loop)
+        self.assertIn('substituted="${pre_image:0:offset}', loop)
         self.assertLess(
-            loop.index('substituted="$(printf'),
+            loop.index('substituted="${pre_image:0:offset}'),
             loop.index("_counterfactual_journal_write"),
         )
 
@@ -1469,6 +1469,113 @@ class CounterfactualMarkerBehaviourTest(unittest.TestCase):
 
     def test_an_unmarked_line_is_not_counted(self) -> None:
         self.assertEqual(self.comment_only("if ( false === $x ) {"), "")
+
+
+class CounterfactualSubstitutionSiteTest(unittest.TestCase):
+    """Where the substitution lands — S1, by probe.
+
+    `sed s|pattern|twin|` substitutes the **first** occurrence on the line,
+    wherever it is, so a token carried by a string literal before the real one
+    was mutated inside the quotes — a change no assertion can observe, reported
+    as a survivor, with the token the diff was about never asked. `$s =
+    '(bool) is not it'; $x = (bool) $v;` is the measured case.
+
+    The functions under test are sourced from the template with the dispatcher
+    removed, the way the marker tests above do.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.lib = Path(cls.tmp.name) / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def bash(self, script: str, **env: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c", 'source "$LIB"; ' + script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.tmp.name), **env),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def substitute(self, line: str, pattern: str, replacement: str) -> str:
+        """The line a substitution would produce, or `NO-MATCH` when there is none."""
+        return self.bash(
+            'off="$(_counterfactual_find "$LINE" "$PAT" || true)"; '
+            'if [[ -z "$off" ]]; then printf %s "NO-MATCH"; '
+            'else printf %s "${LINE:0:off}${REP}${LINE:off+${#PAT}}"; fi',
+            LINE=line,
+            PAT=pattern,
+            REP=replacement,
+        )
+
+    def test_a_token_inside_a_string_is_passed_over_and_the_real_one_is_substituted(self) -> None:
+        # S1, by probe. Before the fix this produced `$s = '(int) is not it'; …`
+        # — the token inside the quotes — and reported the line as a survivor.
+        line = "$s = '(bool) is not it'; $x = (bool) $v;"
+        self.assertEqual(
+            self.substitute(line, "(bool)", "(int)"),
+            "$s = '(bool) is not it'; $x = (int) $v;",
+        )
+
+    def test_a_token_only_inside_a_string_has_nowhere_to_substitute(self) -> None:
+        line = "$s = '(bool) is not it';"
+        self.assertEqual(self.substitute(line, "(bool)", "(int)"), "NO-MATCH")
+
+    def test_a_line_whose_only_token_is_inside_a_string_is_counted(self) -> None:
+        # The other half of S1's done-when: a line the gate did not ask about
+        # has to be a number in the report, not an absence.
+        out = self.bash(
+            'printf "x=%s\n" "$(_counterfactual_outside_code "$LINE")"',
+            LINE="$s = '(bool) is not it';",
+        )
+        self.assertEqual(out.strip(), "x=(bool)")
+
+    def test_a_line_the_gate_can_substitute_is_not_counted(self) -> None:
+        out = self.bash(
+            'printf "x=%s\n" "$(_counterfactual_outside_code "$LINE")"',
+            LINE="$x = (bool) $v;",
+        )
+        self.assertEqual(out.strip(), "x=")
+
+    def test_an_escaped_quote_does_not_end_the_string(self) -> None:
+        # `\'` inside a single-quoted PHP string is an escape: a scan that ended
+        # the string at the backslash would read `(bool)` outside it and mutate
+        # the wrong thing.
+        line = r"$s = 'it\'s (bool)'; $x = (bool) $v;"
+        self.assertEqual(
+            self.substitute(line, "(bool)", "(int)"),
+            r"$s = 'it\'s (bool)'; $x = (int) $v;",
+        )
+
+    def test_an_apostrophe_in_a_double_quoted_string_is_not_a_string(self) -> None:
+        line = """$s = "it's (bool)"; $x = (bool) $v;"""
+        self.assertEqual(
+            self.substitute(line, "(bool)", "(int)"),
+            """$s = "it's (bool)"; $x = (int) $v;""",
+        )
+
+    def test_a_token_the_line_comment_carries_is_not_substituted(self) -> None:
+        line = "$x = (bool) $v; // was (bool)"
+        self.assertEqual(
+            self.substitute(line, "(bool)", "(int)"),
+            "$x = (int) $v; // was (bool)",
+        )
+
+    def test_the_substitution_is_made_where_the_pattern_was_found(self) -> None:
+        # The candidate pass and the substitution ask the same function, so the
+        # location the pair was chosen at and the location it is replaced at
+        # cannot drift. This is the structural half of the probe above.
+        body = counterfactual_command(self.text)
+        self.assertIn('offset="$(_counterfactual_find "$pre_image" "$pattern" || true)"', body)
+        self.assertIn('sed -i "${line}s|.*|${escaped}|"', body)
 
 
 # A PHPUnit XML coverage report, cut to the two sections that matter. The
