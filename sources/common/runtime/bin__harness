@@ -1424,18 +1424,29 @@ cmd_coverage() {
 		--configuration=${config@Q} --coverage-text"
 }
 
+# The Infection config this project has, or nothing.
+#
+# One function because two commands ask the question now: `cmd_mutation` to run
+# the gate, and the counterfactual's classification report to say whether the
+# other gate is there to be run at all. Two spellings of the list would be a
+# second declaration of the same fact.
+_infection_config() {
+	local candidate
+	for candidate in infection.json5 infection.json infection.json5.dist infection.json.dist; do
+		if [[ -f "$PROJECT_ROOT/$candidate" ]]; then
+			printf '%s' "$candidate"
+			return 0
+		fi
+	done
+	return 0
+}
+
 cmd_mutation() {
 	_require_test_layer || return 0
 	step "Mutation testing on the diff (anti-tautology)"
 
 	local config=""
-	local candidate
-	for candidate in infection.json5 infection.json infection.json5.dist infection.json.dist; do
-		if [[ -f "$PROJECT_ROOT/$candidate" ]]; then
-			config="$candidate"
-			break
-		fi
-	done
+	config="$(_infection_config)"
 	if [[ -z "$config" ]]; then
 		fail "no infection config. The harness owns this file: run \`harness sync\`
   from the generator repository.
@@ -2120,6 +2131,13 @@ cmd_counterfactual() {
 				# place to re-litigate it. Counted apart, and the claim is printed.
 				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "CLASSIFIED equivalent"
 				printf '  %-46s %s\n' "" "— ${class_reason[$target]}"
+				# C2: and the other gate, named where the claim is printed. A
+				# report, not a failure — `mutation` is the gate that decides.
+				local other_gate
+				other_gate="$(_counterfactual_other_gate_note "$pre_image" || true)"
+				if [[ -n "$other_gate" ]]; then
+					printf '  %-46s %s\n' "" "$other_gate"
+				fi
 				classified=$(( classified + 1 ))
 			elif [[ -n "$classification" ]]; then
 				# The line is classified, and not for *this* substitution — S2.
@@ -2606,6 +2624,26 @@ _counterfactual_spaceship_only() {
 		[[ -z "$first" && "$code" == *"$pattern"* ]] && first="$pattern"
 	done < <(_counterfactual_patterns)
 	printf '%s' "$first"
+}
+
+# The other gate's claim, said where a classification is printed — C2.
+#
+# The `// counterfactual: equivalent` marker and `@infection-ignore-all` are two
+# gates' claims. This command reads the first; Infection reads the second, at
+# statement granularity, which is the granularity Infection works at. A line
+# classified for one is not classified for the other, and a sweep runs both:
+# measured when S3 was first pushed, `mutation` put the covered MSI at 69 %
+# against a 70 % floor — 36 mutants, 25 killed, 11 escaped — and every escaped
+# mutant was a `TrueValue`, `CastString`, `Coalesce` or `Foreach_` twin on a line
+# the counterfactual had just classified.
+#
+# Prints nothing when the project has no Infection config — the other gate is not
+# there to run — or when the line already carries the annotation.
+_counterfactual_other_gate_note() {
+	local line="$1"
+	[[ -n "$(_infection_config)" ]] || return 0
+	[[ "$line" == *"@infection-ignore-all"* ]] && return 0
+	printf '%s' "— the other gate: \`mutation\` reads \`@infection-ignore-all\` on the statement, and this line does not carry it, so Infection may still judge it. Run \`bin/harness mutation\` too (DESIGN.md section 5)"
 }
 
 # Where, on this line, the substitution list's `$2` first occurs **in the code**:

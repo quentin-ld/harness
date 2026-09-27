@@ -317,6 +317,17 @@ classified rather than survived. A mutant Infection skips needs no such marker;
 a substitution that survives on a shape `docs/TOOLCHAIN.md` calls the wrong
 default does, and it fails until someone says which it is.
 
+**The marker and `@infection-ignore-all` are two gates' claims, and a sweep runs
+both.** The marker is what `counterfactual` reads on the line;
+`@infection-ignore-all` is what Infection reads, statement-granular, which is the
+granularity Infection works at. A line classified for one is not classified for
+the other, and S3's first push is the measurement: `mutation` put the covered MSI
+at 69 % against a 70 % floor — 36 mutants, 25 killed, 11 escaped — and every
+escaped mutant was a `TrueValue`, `CastString`, `Coalesce` or `Foreach_` twin on a
+line `counterfactual` had just classified. The run says so now: a `CLASSIFIED
+equivalent` line that carries no `@infection-ignore-all`, in a project that has an
+Infection config, prints one line naming the gate that was not run. A report and
+not a failure, because the gate that can decide is `mutation`.
 
 ### What the reader accepts on a changed line
 

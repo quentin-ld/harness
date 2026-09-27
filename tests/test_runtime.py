@@ -2424,3 +2424,87 @@ class CounterfactualSpaceshipTest(unittest.TestCase):
         self.assertIn('if [[ "$spaceship_only" -gt 0 ]]', command)
         self.assertIn("the spaceship operator, not a comparison", command)
 
+
+class CounterfactualOtherGateTest(unittest.TestCase):
+    """The two classifications, and the run that only ran one — C2, by fixture.
+
+    The `// counterfactual: equivalent` marker is this gate's claim and
+    `@infection-ignore-all` is Infection's. Measured when S3 was first pushed:
+    `mutation` had 11 escaped mutants, every one a twin on a line the
+    counterfactual had just classified. The run names the other gate now, and
+    the three answers are a fixture apiece: a line with the annotation, a line
+    without it in a project that has an Infection config, and a project that has
+    none.
+    """
+
+    LINE = "if ( (bool) $x ) {"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.lib = cls.root / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def note(self, line: str) -> str:
+        result = subprocess.run(
+            # `PROJECT_ROOT` is set *after* the source: the runtime derives it
+            # from its own location, which here is the temporary library.
+            ["bash", "-c",
+             'source "$LIB"; PROJECT_ROOT="$ROOT"; '
+             'printf %s "$(_counterfactual_other_gate_note "$LINE")"'],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.root), LINE=line),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def with_infection(self, present: bool) -> None:
+        config = self.root / "infection.json5"
+        if present:
+            config.write_text("{}\n", encoding="utf-8")
+        elif config.exists():
+            config.unlink()
+
+    def test_a_classified_line_without_the_annotation_names_the_other_gate(self) -> None:
+        self.with_infection(True)
+        note = self.note(self.LINE + " // counterfactual: equivalent — the operand is an int")
+        self.assertIn("@infection-ignore-all", note)
+        self.assertIn("bin/harness mutation", note)
+        self.assertIn("DESIGN.md section 5", note)
+
+    def test_a_line_carrying_the_annotation_gets_no_note(self) -> None:
+        self.with_infection(True)
+        annotated = self.LINE + " // @infection-ignore-all. counterfactual: equivalent — the operand is an int"
+        self.assertEqual(self.note(annotated), "")
+
+    def test_a_project_with_no_infection_config_gets_no_note(self) -> None:
+        # The other gate is not there to run, so naming it would be noise.
+        self.with_infection(False)
+        self.assertEqual(self.note(self.LINE), "")
+
+    def test_the_command_prints_the_note_only_where_it_prints_a_classification(self) -> None:
+        command = self.text[self.text.index("cmd_counterfactual() {"):]
+        command = command[: command.index("\n}\n")]
+        self.assertIn("_counterfactual_other_gate_note", command)
+        # On the classification branch, not on the survivor branch: the note is
+        # about a claim, and a plain survivor has not made one.
+        self.assertLess(
+            command.index('"CLASSIFIED equivalent"'),
+            command.index("_counterfactual_other_gate_note"),
+        )
+
+    def test_one_answer_for_whether_the_project_has_an_infection_config(self) -> None:
+        # `cmd_mutation` needs the file to run and the report needs to know
+        # whether it is there: two spellings of the list would be two
+        # declarations to keep in agreement.
+        self.assertEqual(self.text.count("infection.json5.dist"), 1)
+        mutation = self.text[self.text.index("cmd_mutation() {"):]
+        mutation = mutation[: mutation.index("\n}\n")]
+        self.assertIn('config="$(_infection_config)"', mutation)

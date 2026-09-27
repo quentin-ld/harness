@@ -281,3 +281,40 @@ class CounterfactualCapTest(unittest.TestCase):
         for measured in ("93 s", "98 s", "8.2 s", "191 s", "317 s"):
             with self.subTest(measured=measured):
                 self.assertIn(measured, section)
+
+
+class TwoClassificationsTest(unittest.TestCase):
+    """C2 — the pairing the author has to be able to find.
+
+    The `// counterfactual: equivalent` marker and `@infection-ignore-all` are
+    two gates' claims, with different mutator sets and different granularity, and
+    the round that produced this register ran one of them and pushed. The
+    sentence lives where the author reads it — `DESIGN.md` section 5 and the
+    `test-author` skill — and it is checked here rather than trusted, because
+    prose is what failed twice.
+    """
+
+    def flat(self, path: Path) -> str:
+        return " ".join(path.read_text(encoding="utf-8").split())
+
+    def test_section_5_says_which_mechanism_owns_which_claim(self) -> None:
+        design = (REPO / "DESIGN.md").read_text(encoding="utf-8")
+        five = " ".join(section(design, "## 5. Anti-tautology").split())
+        self.assertIn("two gates' claims, and a sweep runs both", five)
+        self.assertIn("The marker is what `counterfactual` reads", five)
+        self.assertIn("`@infection-ignore-all` is what Infection reads", five)
+
+    def test_the_test_author_skill_says_a_sweep_runs_both(self) -> None:
+        skill = self.flat(REPO / "sources/skills/test-author/SKILL.md")
+        self.assertIn("A classification is one gate's claim, and there are two gates", skill)
+        self.assertIn("`@infection-ignore-all`", skill)
+        self.assertIn("`bin/harness mutation`", skill)
+
+    def test_the_run_names_the_gate_it_did_not_run(self) -> None:
+        # The report and the prose are two halves of one item: a reader who has
+        # just read `CLASSIFIED equivalent` is the reader the sentence is for.
+        runtime = (REPO / "sources/common/runtime/bin__harness").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("_counterfactual_other_gate_note", runtime)
+        self.assertIn("Run \\`bin/harness mutation\\` too (DESIGN.md section 5)", runtime)
