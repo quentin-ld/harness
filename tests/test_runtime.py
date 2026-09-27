@@ -1082,3 +1082,143 @@ class CounterfactualJournalMechanismTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CounterfactualMarkerBehaviourTest(unittest.TestCase):
+    """The classification marker, executed rather than read.
+
+    `test-author` requires every survivor to be classified, and until now
+    recording the classification changed nothing: the gate failed on a
+    correctly classified equivalent and the classification went nowhere. What
+    the gate reads is now a marker on the line, and the two parts of reading it
+    are worth running rather than grepping for:
+
+    - the pattern is chosen from the **code**, so a reason containing a token
+      the substitution list knows ("false in the reason") cannot decide which
+      substitution is applied;
+    - the `//` has to sit immediately before `counterfactual:`, so a
+      `https://` in a string is not read as the comment.
+
+    The functions are sourced from the template with the dispatcher removed:
+    the last line is what makes it a program, and this is not running it.
+    """
+
+    MARKED = "if ( (bool) $x ) { // counterfactual: equivalent — the operand is an int"
+    GAP = "if ( false === $x ) { // counterfactual: a gap — nothing reaches this"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        assert body, "the runtime no longer ends with main \"$@\""
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.lib = Path(cls.tmp.name) / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def parse(self, line: str) -> tuple[str, str]:
+        script = 'source "$LIB"; ' \
+                 'printf "code:%s\\n" "$(_counterfactual_code "$LINE")"; ' \
+                 'printf "marker:%s\\n" "$(_counterfactual_marker "$LINE" || true)"'
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), LINE=line),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = dict(
+            line.split(":", 1) for line in result.stdout.splitlines() if ":" in line
+        )
+        return out["code"], out["marker"]
+
+    def test_a_marked_line_reports_equivalent_and_the_reason(self) -> None:
+        code, marker = self.parse(self.MARKED)
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertIn("the operand is an int", marker)
+        # The comment is not code: the pattern has to be chosen without it.
+        self.assertEqual(code, "if ( (bool) $x ) { ")
+        self.assertNotIn("counterfactual", code)
+
+    def test_an_unmarked_line_has_no_marker(self) -> None:
+        code, marker = self.parse("if ( (bool) $x ) {")
+        self.assertEqual(marker, "")
+        self.assertEqual(code, "if ( (bool) $x ) {")
+
+    def test_only_equivalent_is_accepted(self) -> None:
+        # A `gap` is a missing test and must keep failing; `unreachable` is what
+        # the coverage filter already answers for. Anything else is prose.
+        for line in (self.GAP, "if ( (bool) $x ) { // counterfactual: unreachable — dead"):
+            with self.subTest(line=line):
+                _, marker = self.parse(line)
+                self.assertEqual(marker, "")
+
+    def test_a_reason_cannot_decide_the_substitution(self) -> None:
+        # `false` is in the substitution list before `(bool)`. If the comment
+        # were part of the code the gate read, this line would be mutated at
+        # `false` — a different mutation from the one it is classified for.
+        _, marker = self.parse(
+            "if ( (bool) $x ) { // counterfactual: equivalent — false in the reason"
+        )
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        code, _ = self.parse(
+            "if ( (bool) $x ) { // counterfactual: equivalent — false in the reason"
+        )
+        self.assertIn("(bool)", code)
+        self.assertNotIn("false", code)
+
+    def test_a_url_in_the_line_is_not_read_as_the_comment(self) -> None:
+        code, marker = self.parse(
+            "$u = 'https://example.com/a'; // counterfactual: equivalent — a URL"
+        )
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertIn("https://example.com/a", code)
+
+    def test_the_dash_is_optional_and_not_part_of_the_reason(self) -> None:
+        for line, reason in (
+            ("if ( $a ) { // counterfactual: equivalent — why", "why"),
+            ("if ( $a ) { // counterfactual: equivalent - why", "why"),
+            ("if ( $a ) { // counterfactual: equivalent why", "why"),
+            ("if ( $a ) { // counterfactual:equivalent  why", "why"),
+        ):
+            with self.subTest(line=line):
+                _, marker = self.parse(line)
+                self.assertEqual(marker, f"equivalent\t{reason}")
+
+    def test_a_marker_on_its_own_line_has_nothing_to_substitute(self) -> None:
+        # Documented, and worth pinning: the substitution happens on the changed
+        # line, so the marker has to be on that same line.
+        code, marker = self.parse("// counterfactual: equivalent — a whole-line marker")
+        self.assertEqual(code, "")
+        self.assertTrue(marker.startswith("equivalent\t"))
+
+    def test_the_gate_fails_on_survivors_and_not_on_classifications(self) -> None:
+        # The two halves of the rule: an unclassified survivor is still the
+        # finding the gate exists to produce, and a classified one is not a
+        # failure. The condition names `survived` alone — the message below it
+        # tells the reader about the marker, and that is prose, not the test.
+        body = counterfactual_command(self.text)
+        tail = body[body.index('if [[ "$survived" -gt 0 ]]'):]
+        self.assertEqual(
+            tail.split("\n", 1)[0].strip(), 'if [[ "$survived" -gt 0 ]]; then'
+        )
+
+    def test_the_summary_counts_classifications_apart(self) -> None:
+        body = counterfactual_command(self.text)
+        self.assertIn("classified equivalent", body)
+        self.assertIn('[[ "$classified" -gt 0 ]]', body)
+        # The count is initialised, or the comparison would be against nothing.
+        self.assertIn("classified=0", body)
+
+    def test_a_classified_line_is_not_printed_as_a_survivor(self) -> None:
+        body = counterfactual_command(self.text)
+        self.assertIn('"CLASSIFIED equivalent"', body)
+        # And a marker the suite contradicted is reported, not silently dropped:
+        # a classification the next reader will believe is worth a line.
+        self.assertIn("the marker claims equivalent", body)
+
+
+if __name__ == "__main__":
+    unittest.main()

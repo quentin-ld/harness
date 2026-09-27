@@ -1684,7 +1684,6 @@ cmd_counterfactual() {
 	_counterfactual_recover
 	_require_test_layer || return 0
 	step "Counterfactual check on the diff (for code Infection cannot reach)"
-
 	local config
 	config="$(_tests_config || true)"
 	if [[ -z "$config" ]]; then
@@ -1732,16 +1731,26 @@ cmd_counterfactual() {
 	# made the cap message read "12 checked of 2310" on a diff that was almost
 	# entirely comments, which is a report about nothing.
 	local candidates=""
-	local target file line original pattern replacement
+	local -A is_classified=() class_reason=()
+	local target file line original pattern replacement marker class
 	while read -r target; do
 		[[ -n "$target" ]] || continue
 		file="${target%:*}"
 		line="${target##*:}"
 		original="$(sed -n "${line}p" "$PROJECT_ROOT/$file" 2>/dev/null || true)"
 		[[ -n "$original" ]] || continue
+		# The classification, read from the line, and the code the pattern is
+		# chosen from — see `_counterfactual_marker` and `_counterfactual_code`
+		# for why the reason is not allowed to pick the substitution.
+		marker="$(_counterfactual_marker "$original" || true)"
+		if [[ -n "$marker" ]]; then
+			class="${marker%%$'\t'*}"
+			is_classified["${file}:${line}"]="$class"
+			class_reason["${file}:${line}"]="${marker#*$'\t'}"
+		fi
 		while IFS= read -r pattern && IFS= read -r replacement; do
 			[[ -n "$pattern" ]] || continue
-			if [[ "$original" == *"$pattern"* ]]; then
+			if [[ "$(_counterfactual_code "$original")" == *"$pattern"* ]]; then
 				candidates="${candidates}${file}:${line}"$'\t'"${pattern}"$'\t'"${replacement}"$'\n'
 				break
 			fi
@@ -1832,7 +1841,7 @@ cmd_counterfactual() {
 
 	local limit="${HARNESS_COUNTERFACTUAL_MAX:-12}"
 	local total="$covered_total"
-	local checked=0 killed=0 survived=0 skipped=0
+	local checked=0 killed=0 survived=0 skipped=0 classified=0
 
 	local work
 	work="$(mktemp -d)"
@@ -1898,11 +1907,29 @@ cmd_counterfactual() {
 		# inside a `while read` loop reading from a here-string, and a child
 		# that reads stdin consumes the loop's remaining input: the first
 		# version checked exactly one line and reported it as the whole run.
+		local classification="${is_classified[$target]:-}"
 		if "cmd_${suite}" </dev/null >/dev/null 2>&1; then
-			printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "SURVIVED"
-			survived=$(( survived + 1 ))
+			if [[ -n "$classification" ]]; then
+				# A survivor whose line says it is an equivalent mutation. The
+				# finding is real — nothing in the suite depends on the line —
+				# but it is not a weak test, and the gate is not the place to
+				# re-litigate it. Counted apart, and the claim is printed.
+				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "CLASSIFIED equivalent"
+				printf '  %-46s %s\n' "" "— ${class_reason[$target]}"
+				classified=$(( classified + 1 ))
+			else
+				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "SURVIVED"
+				survived=$(( survived + 1 ))
+			fi
 		else
 			killed=$(( killed + 1 ))
+			if [[ -n "$classification" ]]; then
+				# The marker claims the twin is unobservable and the suite just
+				# killed it. Not a failure — a kill is the gate working — but a
+				# classification that is wrong is worth the line, because the
+				# next reader will believe it.
+				printf '  %-46s %s  %s\n' "${file}:${line}" "$pattern -> $replacement" "KILLED (the marker claims equivalent — it is stale)"
+			fi
 		fi
 
 		cp "$work/current" "$PROJECT_ROOT/$file"
@@ -1911,6 +1938,7 @@ cmd_counterfactual() {
 
 	printf '\n  %s checked of %s executed changed line(s): %s killed, %s survived' \
 		"$checked" "$total" "$killed" "$survived"
+	[[ "$classified" -gt 0 ]] && printf ', %s classified equivalent' "$classified"
 	[[ "$skipped" -gt 0 ]] && printf ', %s not valid PHP' "$skipped"
 	printf '\n'
 
@@ -2028,6 +2056,51 @@ _counterfactual_recover() {
 		warn "Remove the journal once the tree is known good: rm -f ${COUNTERFACTUAL_JOURNAL_REL}"
 	fi
 	return 0
+}
+
+# The classification marker: `// counterfactual: equivalent — <reason>`.
+#
+# `test-author` requires every survivor to be classified as equivalent,
+# unreachable or a gap, and to write the classification where the next person
+# finds it. The gate offered no such place, so a correctly classified
+# equivalent failed the gate and the classification went nowhere. Sixteen of
+# the substitution patterns have a shape where the twin differs; the rest are
+# observationally identical on the operand the strict rules push you toward,
+# and no test can kill them.
+#
+# Only `equivalent` is accepted. A `gap` is a missing test and has to fail; an
+# `unreachable` line is what the coverage filter already answers for. The
+# marker is a claim, so the reason is echoed — a reviewer sees it or fails to.
+#
+# It has to be on the changed line itself: the substitution happens there, and
+# a marker on its own line above has nothing to substitute.
+_counterfactual_marker() {
+	local line="$1" rest class reason
+	[[ "$line" == *counterfactual:* ]] || return 0
+	rest="${line#*counterfactual:}"
+	class="${rest#"${rest%%[![:space:]]*}"}"
+	class="${class%%[[:space:]]*}"
+	[[ "$class" == "equivalent" ]] || return 0
+	reason="${rest#"${rest%%[![:space:]]*}"}"
+	reason="${reason#"$class"}"
+	reason="${reason#"${reason%%[![:space:]]*}"}"
+	reason="${reason#—}"
+	reason="${reason#--}"
+	reason="${reason#-}"
+	reason="${reason#"${reason%%[![:space:]]*}"}"
+	printf '%s\t%s' "$class" "$reason"
+}
+
+# The line without its classification comment.
+#
+# The reason is prose and may contain any token the substitution list knows —
+# "false in the reason" would match the `false` → `true` pattern ahead of the
+# `(bool)` the line actually carries. So the pattern is chosen from the code,
+# and the reason is not allowed to decide what is mutated. The `//` is required
+# to sit immediately before `counterfactual:` so a `https://` in a string
+# cannot be mistaken for the comment's start.
+_counterfactual_code() {
+	printf '%s' "${1%%//[[:space:]]*counterfactual:*}"
 }
 
 cmd_build() {
