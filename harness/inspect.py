@@ -1199,3 +1199,38 @@ CHECKS = (
     _counterfactual_lock_left_behind,
     _wordpress_shim_writes_last_checked_unconditionally,
 )
+
+
+# Which checks the fleet's own gate runs, and which only report — C5.
+#
+# `doctor` reports all nineteen and fails on none of them, deliberately: a check
+# that fires wrongly in front of thirteen repositories costs more than it
+# catches. But nothing *ran* those checks either -- `doctor` was typed by hand,
+# the generator's `pre-commit` ran a suite that cannot see a project at all, and
+# that is what A1's twenty-one findings cost. The generator's suite now runs the
+# sixteen below over every project in the registry (`tests/test_fleet_state.py`),
+# so a declaration that disagrees with reality is a failing commit rather than a
+# line nobody read.
+#
+# Three are not gates, for two different reasons:
+#
+# - `counterfactual-journal` and `counterfactual-lock` report a *moment* rather
+#   than a state: a killed run's substitution still in the tree, a run in
+#   progress, a lock the next run takes over without a word. Each is repaired by
+#   the next `counterfactual` run, and none is a defect in a file -- a gate over
+#   them would fail a fleet that is doing the right thing.
+# - `wordpress-shim` reports the test layer, which DESIGN.md section 5 makes the
+#   project's decision. C3 asks for the report and says in as many words: report
+#   it, do not fail the project's push. A fleet-wide gate over it would ask the
+#   generator to rewrite a project's oracle, which is not the generator's call.
+#
+# The two tuples and `CHECKS` are read together: a check is one or the other, and
+# `tests/test_fleet_state.py` asserts that rather than leaving the reader to
+# infer it.
+REPORT_CHECKS = (
+    _counterfactual_journal_left_behind,
+    _counterfactual_lock_left_behind,
+    _wordpress_shim_writes_last_checked_unconditionally,
+)
+
+GATE_CHECKS = tuple(check for check in CHECKS if check not in REPORT_CHECKS)
