@@ -13,6 +13,37 @@ Run it with `docs/AUDIT-PROMPT.md`, which carries the machine facts and the
 commit discipline; the two files are a pair, the way the gate registers and
 their prompts are.
 
+**This register is closed.** Run 2026-09-27, it left the generator at `7cea7a4`
+with every item done — `A1`–`A3`, `B1`–`B4`, `C1`–`C5` — and the fleet carrying
+the round. Three of its claims are wrong, and they are wrong in the direction
+that matters: each would send a reader to fix something that is not broken. Do
+not act on them; the module and the ADR are the authority.
+
+- **`A1`'s explanation of `stale-lock` is wrong.** "`composer.json` is rewritten
+  by every `sync`" is false: `sync._write_generated` and `sync._apply_merge`
+  return `UNCHANGED` without writing when the render matches. The clock was still
+  the wrong question, and worse than the register says: measured with Composer's
+  own `Locker::getContentHash`, **ten** of the thirteen locks did not record their
+  manifest, not nine — `anrh-theme` was stale and unreported, because its two
+  files share an mtime to the second. The ten were refreshed in their own
+  projects (`bin/harness exec composer update --lock`, two lines each), and the
+  check reads the lock's `content-hash` now (ADR 0021).
+- **`B1`'s "delete an include and the suite stays green" is wrong.** Measured:
+  `level: 8` → `level: 6` and an include removed both failed the suite already,
+  through literals copied into `tests/test_sources.py`. The real defect is the one
+  the register's *Why* names: `harness/inspect.py`'s constants were compared to
+  nothing, so the two declarations could drift. The template tests read the
+  constants now, and the file they check is named in the failure.
+- **`B2`'s "nothing says so" is wrong.** Measured: a hand edit to
+  `../.reasonix/skills/fleet/SKILL.md` was already reported, by name, as
+  `site root: … is drift` — `sync --check`'s pass, which `doctor` runs. What was
+  missing is the manifest reading, and it is the second half of that check now.
+
+One more thing a reader should not expect: `git show HEAD:.githooks/pre-commit |
+grep -c doctor` is still `0` after `C5`. The check subset rides in the generator's
+suite (`tests/test_fleet_state.py`) rather than in the hook, which is the
+register's second option and the one a project's `--no-verify` cannot skip.
+
 **Every item's *Done when* is the acceptance test.** Do not mark one done from
 reading the code. Seven of the items below are guards, which means their subject
 is currently clean and their terminal proof is *deliberately breaking it and
