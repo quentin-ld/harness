@@ -360,6 +360,30 @@ The one thing it still fails on, and it is not a threshold anyone invented: the
 diff changes substitutable lines and the suite executes **none** of them. That is
 a coverage finding, and it exits 1 rather than passing quietly.
 
+**The cap, and why it is twelve.** `HARNESS_COUNTERFACTUAL_MAX` bounds how many
+substitutions one run performs, because each is a run of the covering tests and
+the command cannot go below the coverage run that decides which lines are worth
+asking about at all. Measured on `updatronix-pro` on 2026-09-27: the coverage run
+is 93 s, twelve substitutions are 98 s (8.2 s each), and the whole command is
+191 s. The pre-push of a push that touches twelve covered lines in that project
+measured 317 s, against a 360 s target.
+
+So the cap is a cost decision rather than a coverage one, and it is old enough to
+have outlived its cost: it was set when a substitution cost a whole suite — 31 s
+on that project, so twelve of them were 372 s on their own. The covering tests
+made a substitution cheap and the cap stayed where it was, which is the shape of
+decision this document exists to record rather than to leave implicit. It stays
+at twelve: the coverage run is now the floor of the command, the remaining
+seconds buy the *first* twelve lines rather than all of them, and raising the
+default puts the fleet's slowest push over its own budget instead of in it — 12 ×
+8.2 s is 98 s of a 360 s target that is already spent on the project's own suite.
+
+What was missing was not a bigger cap, it was the report. The command said how
+many lines it had not asked about and nothing about which, which is a number
+nobody can act on: twelve of thirty-two does not say whether to raise the cap for
+this run or to go and read the code. It names them now — up to ten, then how many
+more — and names the cap that would cover the whole diff.
+
 Version constraints verified, not assumed: Infection `>= 0.32.7` for PHP 8.4,
 supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 `pcntl`/`posix` in the container.

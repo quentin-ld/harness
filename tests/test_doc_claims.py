@@ -241,3 +241,42 @@ class DocumentedCountsTest(unittest.TestCase):
             len([p for p in (REPO / "sources/skills").iterdir() if p.is_dir()]),
             match.group(0),
         )
+
+
+class CounterfactualCapTest(unittest.TestCase):
+    """The cap the gate applies, and the policy the document states.
+
+    How much of a diff gets checked is a decision about how long a push may
+    take, so it is recorded in `DESIGN.md` section 5 with the cost it was taken
+    under — and the runtime is where it is applied. A document that says twelve
+    while the runtime defaults to something else is the drift this file exists
+    for, one number further along.
+    """
+
+    def test_the_documented_cap_is_the_one_the_runtime_applies(self) -> None:
+        design = (REPO / "DESIGN.md").read_text(encoding="utf-8")
+        documented = re.search(
+            r"\*\*The cap, and why it is (\w+(?:-\w+)?)\.\*\*", design
+        )
+        self.assertIsNotNone(documented, "DESIGN.md no longer states the cap")
+        runtime = (REPO / "sources/common/runtime/bin__harness").read_text(
+            encoding="utf-8"
+        )
+        applied = re.search(r"HARNESS_COUNTERFACTUAL_MAX:-(\d+)", runtime)
+        self.assertIsNotNone(applied, "the runtime no longer defaults the cap")
+        self.assertEqual(
+            count_word(documented.group(1)),
+            int(applied.group(1)),
+            "the cap in DESIGN.md and the cap in the runtime have drifted apart",
+        )
+
+    def test_the_document_states_the_cost_the_cap_was_chosen_under(self) -> None:
+        # The number is only defensible with the seconds beside it: this is the
+        # one decision in the round that trades coverage for time, and the
+        # register that asked for it asked for the measurement with it.
+        design = (REPO / "DESIGN.md").read_text(encoding="utf-8")
+        section = design[design.index("**The cap, and why it is"):]
+        section = section[: section.index("\n\n## ")] if "\n\n## " in section else section
+        for measured in ("93 s", "98 s", "8.2 s", "191 s", "317 s"):
+            with self.subTest(measured=measured):
+                self.assertIn(measured, section)

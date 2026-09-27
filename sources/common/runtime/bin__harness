@@ -1979,7 +1979,7 @@ cmd_counterfactual() {
 
 	local limit="${HARNESS_COUNTERFACTUAL_MAX:-12}"
 	local total="$covered_total"
-	local checked=0 killed=0 survived=0 skipped=0 classified=0
+	local checked=0 killed=0 survived=0 skipped=0 classified=0 seen=0
 	local narrow=0 wide=0 fallbacks=0 ungreen=0
 	# Which subsets have been proved green on their own, keyed by the `--filter`
 	# string that names them: see `_prove_covering_subset`.
@@ -1998,7 +1998,10 @@ cmd_counterfactual() {
 
 	while IFS=$'\t' read -r target pattern replacement; do
 		[[ -n "$target" ]] || continue
+		# How many of the covered candidates this run reached. The cap ends the
+		# loop, and the report below needs to say which ones it did not reach.
 		[[ "$checked" -lt "$limit" ]] || break
+		seen=$(( seen + 1 ))
 
 		file="${target%:*}"
 		line="${target##*:}"
@@ -2124,9 +2127,28 @@ cmd_counterfactual() {
 
 	# A cap that quietly leaves work undone is the same trap as a skipped test,
 	# and it has to be said before the failure or it is never read.
+	#
+	# It names the lines it did not reach, not only how many there were. The cap
+	# is a cost decision — twelve substitutions cost 8.2 s each on the fleet's
+	# slowest project, measured, on top of a 93 s coverage run the command cannot
+	# go below, and DESIGN.md section 5 is where that decision is written — and
+	# "12 of 32" is a number a reader can do nothing with. Which twelve lines
+	# they are is what says whether to raise the cap for this run or to look at
+	# the code.
 	if [[ "$checked" -lt "$total" ]]; then
-		warn "only ${checked} of the ${total} executed changed line(s) were checked.
-  Re-run with HARNESS_COUNTERFACTUAL_MAX=${total} to cover the whole diff."
+		warn "only ${checked} of the ${total} executed changed line(s) were checked."
+		local reached=0
+		while IFS=$'\t' read -r target pattern replacement; do
+			[[ -n "$target" ]] || continue
+			reached=$(( reached + 1 ))
+			[[ "$reached" -gt "$seen" ]] || continue
+			[[ "$reached" -le "$(( seen + 10 ))" ]] || break
+			warn "    not asked about ${target}  (${pattern} -> ${replacement})"
+		done <<< "$covered_candidates"
+		if [[ "$total" -gt "$(( seen + 10 ))" ]]; then
+			warn "    … and $(( total - seen - 10 )) more"
+		fi
+		warn "  Re-run with HARNESS_COUNTERFACTUAL_MAX=${total} to cover the whole diff."
 	fi
 
 	if [[ "$survived" -gt 0 ]]; then

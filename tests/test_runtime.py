@@ -385,6 +385,19 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the cap warning must precede the failure, not follow it",
         )
 
+    def test_counterfactual_names_the_lines_the_cap_did_not_reach(self) -> None:
+        # The cap is a cost decision — see DESIGN.md section 5 — and "12 of 32"
+        # is a number nobody can act on: which lines it did not reach is what
+        # says whether to raise it for this run or to go and read the code. The
+        # warning names them, and names the cap that would cover the whole diff.
+        body = self.counterfactual_body()
+        self.assertIn("not asked about", body)
+        self.assertIn("HARNESS_COUNTERFACTUAL_MAX=${total}", body)
+        # It reads them out of the covered candidates the loop was given, past
+        # the ones it reached — not out of the counters, which say how many.
+        self.assertIn('done <<< "$covered_candidates"', body)
+        self.assertIn("seen=$(( seen + 1 ))", body)
+
     def test_counterfactual_discards_mutations_that_do_not_parse(self) -> None:
         # A syntax error would make the suite fail for a reason unrelated to
         # any assertion, and would be reported as a kill — the opposite of the
