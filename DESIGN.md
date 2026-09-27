@@ -305,6 +305,62 @@ classified rather than survived. A mutant Infection skips needs no such marker;
 a substitution that survives on a shape `docs/TOOLCHAIN.md` calls the wrong
 default does, and it fails until someone says which it is.
 
+### What the reader accepts on a changed line
+
+The substitution command reads a line of source, so where the token is replaced
+and what a classification covers are its two decisions, and both have a shape
+worth writing down — round two changed several of them and round three changed
+the rest. The reader accepts:
+
+- **The pattern is chosen from the code, outside the classification comment.**
+  A reason is prose and may name a token the substitution list knows, so the
+  comment is stripped before the first match is taken: otherwise the gate
+  mutates the sentence rather than the line, and `false in the reason` decides
+  a substitution the line never carried.
+- **A `//` or a `/* … */` inside a string literal is not a comment, and a
+  `// counterfactual:` inside one is not a marker.** The scan steps over a quoted
+  region whole, with `\` escaping the next character as it does in PHP. Read
+  without that, `$s = '// counterfactual: equivalent'; if ( (bool) $x ) {` was
+  cut at the `//` and the `(bool)` — the token the line had been changed for —
+  was thrown away, so the line was silently not substituted. A substitution
+  expected and not seen reads exactly like a mutation that was killed.
+- **A block comment is a marker like any other**, and what follows its `*/` is
+  code rather than comment; dropping the tail was the same defect one turn
+  along.
+- **The token is replaced where it is code.** The substitution is made at the
+  offset of the first occurrence outside the string literals and outside the
+  comment, not at the first occurrence on the line. `sed s|pattern|twin|`
+  replaces wherever the text is, and `$s = '(bool) is not it'; $x = (bool) $v;`
+  was mutated inside the quotes — a change no assertion can observe, reported as
+  a survivor, with the `(bool)` the change was about never asked.
+- **A line the gate did not ask about is a number, not an absence.** A token
+  carried only by the classification comment is counted (`comment_only`), and so
+  is one carried only by a string literal or a comment (`outside_code`). An
+  absence reads exactly like a line that was asked about and answered.
+- **A classification covers a substitution, and a line can carry two.** The
+  marker is per line and the substitution is per pattern, so a line with more
+  than one substitution token is classified only by a marker that names the pair
+  it speaks about — `// counterfactual: equivalent (bool) -> (int) — <reason>`. A
+  line with a single pair keeps the bare form. Without that, first match wins and
+  a claim about one token excuses whichever pair the gate applied, which is how
+  `updatronix`'s delay line kept a real gap classified for two rounds.
+
+### What a run reports
+
+The numbers a reader needs to decide whether to trust the run, and whether the
+optimisation is still paying for itself:
+
+| line | what it says |
+|---|---|
+| `N substitutable changed line(s), M of them executed by the suite` | what the diff holds, before the cap |
+| `C of them carry the token only inside their classification comment …` | lines the gate could not ask about (`comment_only`) |
+| `C of them carry the token only inside a string literal or a comment …` | the same for a quoted string or a comment (`outside_code`) |
+| `X ran the covering tests alone, Y ran the whole suite` | which suite answered each substitution |
+| `P covering subset(s) proved green on their own, Q answered from the cache — Q run(s) saved` | what the proof that precedes a substitution cost, and what the cache saved |
+| `W substitution(s) fell back to the whole suite` | the coverage report named no test PHPUnit could select for the line |
+| `U covering subset(s) do not pass on their own` + `fell back for: <filter>` | red subsets, named rather than only counted |
+| `only C of the T executed changed line(s) were checked` + the lines + the cap that would cover the diff | the cap, named the way the red subsets are |
+
 **The gate has a structural limit, measured on 2026-09-24.** Infection builds
 mutants only for **class methods**: its `ReflectionVisitor` returns early when no
 class is in scope ("No need to traverse outside of classes"), so a plain
