@@ -299,6 +299,7 @@ passing. None was visible to a gate. They are the reason to read this file.
 | a `.gitignore` with duplicate entries across 400 lines | several | nobody reads a gitignore | step 9 |
 | `Requires PHP: 5.7` in `style.css`, beside `"php": ">=7.4"` in `composer.json` | six themes | PHP 5.7 has never existed, so nothing could be incompatible with it, and nothing compared the header to `composer.json`. It reported 63 findings the moment the generated ruleset referenced PHPCompatibilityWP — every one of them a construct the code legitimately uses on 7.4 | step 6, and `php-floor` in `harness/inspect.py` |
 | JS formatted by a plain `prettier`, not WordPress's fork | four projects | the project resolved a bare `prettier`, so the files matched what the project had and the linter agreed with itself. The moment `wp-prettier` won, `prettier/prettier` reported 105 problems in one project alone — the WordPress space-inside-parentheses style the linter had been claiming to enforce all along | step 4, `npm run format` |
+| a `wp_parse_args()` stub answering a non-array with `$defaults` | plugin, unit bootstrap (`updatronix-pro`) | core runs `parse_str()` over a non-array and merges the result, so the stub made a malformed license option look harmless — the branch two guards exist for was unreachable *through the stub*, and `counterfactual` reported the guard's own line as a survivor, which reads exactly like a weak test | step 7, and the stub rule in `.agents/skills/test-author/SKILL.md` |
 
 Two of these are general lessons rather than one-off mistakes:
 

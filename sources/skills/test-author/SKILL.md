@@ -44,6 +44,43 @@ Choose the suite by the oracle, not by speed:
 When in doubt pick integration. A unit suite that stubs WordPress is cheap and
 is often measuring the stubs.
 
+**A stub has to mirror core for the input shapes the code guards against.** A
+stub is a claim about what WordPress does, and it is only as good as the inputs
+it was given. `updatronix-pro`'s unit bootstrap stubbed `wp_parse_args( $args,
+$defaults )` so that anything that was not an array came back as `$defaults` —
+one line, and sensible-looking. WordPress does not do that: for a non-array,
+non-object argument it runs `parse_str()` over the string and merges what falls
+out. The stub therefore made a malformed license option look harmless, and the
+two guards that exist for exactly that option could not be reached *through the
+stub* — so the counterfactual reported the guard's line as a survivor, and the
+finding looked like a weak test.
+
+The rule: **a stub for a WordPress function must answer, the way core does, the
+input shapes the code under test guards against.** A stub that turns a malformed
+input into a sane default is not a simplification — it is a branch deleted from
+the code under test, and it will be reported as a test's fault. Where the honest
+answer is hard to write, that case belongs in the integration suite, where core
+answers it for you.
+
+```php
+// The stub that hid the branch: a non-array came back as $defaults.
+function wp_parse_args( $args, array $defaults ): array {
+    return is_array( $args ) ? array_merge( $defaults, $args ) : $defaults;
+}
+
+// The stub that mirrors core, so the guard's input can be produced.
+function wp_parse_args( $args, array $defaults ): array {
+    if ( is_object( $args ) ) {
+        $args = get_object_vars( $args );
+    } elseif ( ! is_array( $args ) ) {
+        $parsed = array();
+        parse_str( (string) $args, $parsed );
+        $args = $parsed;
+    }
+    return array_merge( $defaults, $args );
+}
+```
+
 ## Procedure
 
 1. **Read the code you are about to test, and find its decisions.** Not its
