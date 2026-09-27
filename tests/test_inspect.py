@@ -854,5 +854,49 @@ class GeneratedFileManifestTest(InspectFixture):
         self.assertIs(I.sha256, sha256)
 
 
+class CounterfactualLockReportTest(InspectFixture):
+    """The lock around the journal, held or stale.
+
+    R4 chose the lock and left the other half of its sentence unbuilt — "or to
+    report that a run is in progress". So a held lock read as nothing and the
+    silent takeover of a stale one passed unreported. Neither fails anything.
+    """
+
+    def lock(self, project: Project, pid: str | None) -> None:
+        directory = project.root / I.COUNTERFACTUAL_LOCK
+        directory.mkdir(parents=True, exist_ok=True)
+        if pid is not None:
+            (directory / "pid").write_text(pid + "\n", encoding="utf-8")
+
+    def test_a_held_lock_is_reported_as_a_run_in_progress(self) -> None:
+        import os
+
+        project = self.plugin()
+        self.lock(project, str(os.getpid()))
+        (found,) = self.checks(project, "counterfactual-lock")
+        self.assertEqual(found.where, I.COUNTERFACTUAL_LOCK)
+        self.assertIn("is in progress", found.detail)
+        self.assertIn(str(os.getpid()), found.detail)
+
+    def test_a_stale_lock_names_the_takeover(self) -> None:
+        project = self.plugin()
+        self.lock(project, "99999999")
+        (found,) = self.checks(project, "counterfactual-lock")
+        self.assertIn("killed run left its lock", found.detail)
+        self.assertIn("99999999", found.detail)
+        self.assertIn("takes the lock over", found.detail)
+
+    def test_a_lock_with_no_pid_is_still_reported(self) -> None:
+        # The instant between the `mkdir` that won the lock and the write that
+        # names the winner — left behind by a kill.
+        project = self.plugin()
+        self.lock(project, None)
+        (found,) = self.checks(project, "counterfactual-lock")
+        self.assertIn("no pid", found.detail)
+
+    def test_no_lock_is_silent(self) -> None:
+        self.assertEqual(self.checks(self.plugin(), "counterfactual-lock"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

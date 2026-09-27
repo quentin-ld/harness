@@ -3214,6 +3214,33 @@ cmd_doctor() {
 		printf '  Repair: bin/harness counterfactual — it restores the pre-image from the\n'
 		printf '  journal before it reads the diff.\n'
 	fi
+	# The lock the journal's one-writer assumption rests on, and the two states
+	# it can be in. Reported because neither is visible otherwise: a *held* lock
+	# is another run in progress, and a *stale* one is what a `kill -9` left —
+	# the next run takes it over without a word, so the fact that a run died
+	# here is never said out loud. Neither is an error; this is what a project's
+	# own session sees, and `inspect.py` is the fleet's reader.
+	if [[ -d "$(_counterfactual_lock_path)" ]]; then
+		local lock_pid
+		lock_pid="$(cat "$(_counterfactual_lock_path)/pid" 2>/dev/null || true)"
+		step "counterfactual lock"
+		if [[ -n "$lock_pid" ]] && kill -0 "$lock_pid" 2>/dev/null; then
+			printf '  HELD  %s\n' "$COUNTERFACTUAL_LOCK_REL"
+			printf '  a counterfactual run is in progress, pid %s — another run waits for it.\n' \
+				"$lock_pid"
+			printf '  Nothing to repair.\n'
+		else
+			printf '  STALE %s\n' "$COUNTERFACTUAL_LOCK_REL"
+			if [[ -n "$lock_pid" ]]; then
+				printf '  a killed run (pid %s) left its lock; the next counterfactual run\n' \
+					"$lock_pid"
+			else
+				printf '  the lock names no pid — a run that died between taking the lock and\n'
+				printf '  writing the pid it belongs to. The next counterfactual run\n'
+			fi
+			printf '  takes it over without a word.\n'
+		fi
+	fi
 	# Reported because nothing else does. `composer install` prints advisories
 	# while it works and then scrolls them away, and no gate reads them: a
 	# project can carry a known-vulnerable dependency through every green run.

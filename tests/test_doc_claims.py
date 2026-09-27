@@ -45,6 +45,7 @@ NUMBER_WORDS = {
     "fifteen": 15,
     "sixteen": 16,
     "seventeen": 17,
+    "eighteen": 18,
 }
 
 # `<quantifier> <word> project(s)` — the shape a fleet-count claim has.

@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Seventeen checks, each read from files and compared, none of which runs anything.
+Eighteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -12,7 +12,7 @@ docblock. The slug is in a directory name and again in `composer.json`. The igno
 rules in `.gitignore` say a mirror is local and the index says it is committed.
 When they disagree, nothing anywhere says so.
 
-Nine of the seventeen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of the eighteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -142,6 +142,11 @@ _SCRIPT_FILE_REFERENCE = re.compile(r"(?<![\w.-])\.config/([A-Za-z0-9._/-]+)")
 # also why nothing else reports it: it never shows up in `git status`, and the
 # only evidence of a killed run is a source file that is not what it was.
 COUNTERFACTUAL_JOURNAL = ".cache/counterfactual-journal"
+
+# The one-writer lock that guards the journal, its JUnit log and the coverage
+# directory a run deletes and recreates. A directory holding a `pid` — the only
+# atomic primitive available without `flock`, which not every supported host has.
+COUNTERFACTUAL_LOCK = ".cache/counterfactual-lock"
 
 # The generated runtime, which is where the two diff-scoped gates read the ref
 # they judge from. Named here so the check and the message cannot disagree
@@ -679,6 +684,77 @@ def _counterfactual_journal_left_behind(project: Project) -> list[Finding]:
     ]
 
 
+# The lock that guards the journal, in either of the two states it can hold.
+#
+# R4 chose the lock over suffixing the journal's two paths, and with it the other
+# half of the sentence — "or to report that a run is in progress" — went unbuilt.
+# `doctor` reports the journal a killed run leaves and said nothing about the
+# lock around it, so a *held* lock (a run in progress, the next one waiting) read
+# as nothing, and the silent takeover of a *stale* one — what a `kill -9` leaves,
+# which the next run takes over without a word — passed unreported too. The lock
+# is what the journal's one-writer assumption rests on, so a reader that cannot
+# see it cannot tell "a run is in progress" from "a run died here".
+#
+# Neither state fails anything: the first is the mechanism working and the second
+# is one the next run repairs by taking the lock. `doctor` reports and never
+# fails, and these checks report by design — a check that fires wrongly in a push
+# gate is worse than no check.
+def _counterfactual_lock_left_behind(project: Project) -> list[Finding]:
+    lock = project.root / COUNTERFACTUAL_LOCK
+    if not lock.is_dir():
+        return []
+    try:
+        pid = (lock / "pid").read_text(encoding="utf-8").strip()
+    except OSError:
+        pid = ""
+
+    if pid and _pid_is_alive(pid):
+        return [
+            Finding(
+                "counterfactual-lock",
+                f"a counterfactual run is in progress, pid {pid} — another run "
+                "waits for it and nothing is wrong. If it is not a "
+                "counterfactual run, stop it or remove the lock",
+                COUNTERFACTUAL_LOCK,
+            )
+        ]
+    owner = f"pid {pid} " if pid else "no pid "
+    return [
+        Finding(
+            "counterfactual-lock",
+            f"a killed run left its lock ({owner}is gone), so a counterfactual "
+            "run died here — the next run takes the lock over without a word. "
+            "Nothing to repair",
+            COUNTERFACTUAL_LOCK,
+        )
+    ]
+
+
+def _pid_is_alive(pid: str) -> bool:
+    """Whether a process with that pid is still running.
+
+    `os.kill(pid, 0)` is the probe, and a permission error is a live process
+    this one cannot signal — which is the honest answer for "is it running".
+    A pid that is not a number is not a running process either.
+    """
+    import errno
+    import os
+
+    try:
+        target = int(pid)
+    except ValueError:
+        return False
+    try:
+        os.kill(target, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError as exc:
+        return getattr(exc, "errno", None) != errno.ESRCH
+    return True
+
+
 # The generated runtime judges a diff, and this one judged the wrong one.
 #
 # `bin/harness mutation` and `bin/harness counterfactual` scope themselves with
@@ -928,4 +1004,5 @@ CHECKS = (
     _diff_base_comes_from_the_branch_upstream,
     _tracked_files_the_ignore_rules_exclude,
     _generated_files_match_the_manifest,
+    _counterfactual_lock_left_behind,
 )

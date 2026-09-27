@@ -1050,6 +1050,52 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
         result = self.run_harness("doctor")
         self.assertNotIn("STALE", result.stdout + result.stderr)
 
+    LOCK = ".cache/counterfactual-lock"
+
+    def lock(self, pid: str) -> None:
+        directory = self.root / self.LOCK
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "pid").write_text(pid + "\n", encoding="utf-8")
+
+    def test_doctor_reports_a_held_lock(self) -> None:
+        # S6. A *held* lock is another run in progress, and it read as nothing:
+        # the journal is reported and the lock that guards it was not.
+        self.lock(str(os.getpid()))
+        result = self.run_harness("doctor")
+        output = result.stdout + result.stderr
+        self.assertIn("HELD", output)
+        self.assertIn(self.LOCK, output)
+        self.assertIn("is in progress", output)
+        self.assertIn(str(os.getpid()), output)
+
+    def test_doctor_reports_a_stale_lock_and_names_the_takeover(self) -> None:
+        # And a *stale* one is what `kill -9` leaves: the next run takes it over
+        # without a word, so the fact that a run died here was never said.
+        self.lock("99999999")
+        result = self.run_harness("doctor")
+        output = result.stdout + result.stderr
+        self.assertIn("STALE", output)
+        self.assertIn(self.LOCK, output)
+        self.assertIn("takes it over", output)
+        self.assertIn("99999999", output)
+
+    def test_doctor_is_silent_without_a_lock(self) -> None:
+        result = self.run_harness("doctor")
+        output = result.stdout + result.stderr
+        self.assertNotIn("HELD", output)
+        self.assertFalse((self.root / self.LOCK).exists())
+
+    def test_a_stale_lock_does_not_wedge_the_next_run(self) -> None:
+        # The repair half of S6's done-when: a killed run's lock is taken over,
+        # not waited on. The command then stops at "no PHPUnit config" — the
+        # fixture has no suite — which is past the lock, and that is the point.
+        self.lock("99999999")
+        result = self.run_harness("counterfactual")
+        output = result.stdout + result.stderr
+        self.assertNotIn("Waiting for it", output)
+        self.assertNotIn("still holds", output)
+        self.assertFalse((self.root / self.LOCK).exists())
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -2041,6 +2087,7 @@ printf 'runs=%s narrow=%s ungreen=%s\\n' "$(grep -c . "$ROOT_DIR/.cache/seen")" 
         out = self.run_script(script)
         # One proof and two substitutions. Without the cache it is four runs.
         self.assertIn("runs=3 narrow=2 ungreen=0", out)
+
 
 
 if __name__ == "__main__":
