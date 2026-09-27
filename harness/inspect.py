@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Nineteen checks, each read from files and compared, none of which runs anything.
+Twenty checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -10,9 +10,11 @@ The text domain is in `style.css` and again in `load_theme_textdomain()`. The
 version is in a header, a constant and two manifests. The package name is in a
 docblock. The slug is in a directory name and again in `composer.json`. The ignore
 rules in `.gitignore` say a mirror is local and the index says it is committed.
-When they disagree, nothing anywhere says so.
+A rule nested in an SCSS `%placeholder` declares a modifier the stylesheet will
+never carry unless another file `@extend`s it. When they disagree, nothing
+anywhere says so.
 
-Nine of the eighteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of these are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -41,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -1173,6 +1176,164 @@ def _wordpress_shim_writes_last_checked_unconditionally(project: Project) -> lis
     return found
 
 
+# --- 20 · a modifier that a placeholder hides --------------------------------
+# `holdmywp-theme`'s `card--cta` stopped working at the harness adoption, and
+# every gate was green: stylelint ran, the build ran, WPCS ran. The declaration
+# was in one place and its *use* was expected in another, with nothing comparing
+# them — this module's oldest defect, in a language none of its other checks
+# reads.
+#
+# The migration had converted `.card` into `%card` for
+# `scss/at-extend-no-missing-placeholder`, and rewrote the `@extend`s to match.
+# A rule nested inside a placeholder is a placeholder too: `&--cta` in `%card`
+# compiles to `%card--cta`, not `.card--cta`. Sass emits *nothing* for a
+# placeholder no rule extends, so `.card--cta`, `--special`, `--widget`,
+# `--no-tag` and `--meta` left the bundle — 173 classes before the refactor, 167
+# after — and the site's pages wear them (`card--no-tag` alone on 85 published
+# posts). The second half of the same edit dropped two `@extend .card--cta`
+# calls, which is why the check reads extenders instead of the compiled CSS: an
+# unused modifier placeholder is the signature of *both* halves.
+#
+# The nesting rule is the whole check. `&:hover`, `&.is-open`, `&::before`,
+# `& > .child` and `& .child` keep the placeholder's compound, so extenders of
+# `%card` do reach them and nothing is lost. Only a nested selector that starts
+# with `&` followed by anything else — `&--cta`, `&_item`, `&live` — names a
+# placeholder of its own.
+_SCSS_SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".cache",
+        "build",
+        "dist",
+        "graft",
+        "node_modules",
+        "release",
+        "test",
+        "tests",
+        "vendor",
+    }
+)
+
+# A rule starting with `&` and one of these keeps the parent's compound.
+_SCSS_KEEPS_THE_COMPOUND = ":.,[>+~ #%"
+
+_SCSS_PLACEHOLDER_BLOCK = re.compile(r"(?:^|\n)[\t ]*(%[A-Za-z0-9_-]+)[\t ]*\{")
+_SCSS_EXTEND = re.compile(r"@extend\s+(%[A-Za-z0-9_-]+)")
+_SCSS_EXTEND_BY_INTERPOLATION = re.compile(r"@extend\s+%[^\s;]*#\{")
+_SCSS_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+# `(?<!:)` so a `url(http://…)` in a value is not read as a comment.
+_SCSS_LINE_COMMENT = re.compile(r"(?<!:)//[^\n]*")
+
+
+def _scss_without_comments(text: str) -> str:
+    """`.scss` with its comments removed, because braces in prose are not blocks."""
+    return _SCSS_LINE_COMMENT.sub("", _SCSS_BLOCK_COMMENT.sub("", text))
+
+
+def _scss_block(text: str, brace_at: int) -> str:
+    """The body of the block whose opening brace is at `brace_at`."""
+    depth, index = 1, brace_at + 1
+    while index < len(text) and depth:
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+        index += 1
+    return text[brace_at + 1 : index - 1]
+
+
+def _scss_nested_selectors(body: str) -> list[str]:
+    """Selector text of every rule nested directly in a block body.
+
+    Only the placeholder's own level is read: a rule inside a nested rule
+    (`.child { &--x {} }`) resolves against that rule's selector list and keeps
+    the placeholder as an ancestor, so extenders reach it either way.
+    """
+    depth, index, buffer, selectors = 0, 0, "", []
+    while index < len(body):
+        char = body[index]
+        if char == "{":
+            if depth == 0:
+                selectors.append(buffer.strip())
+                buffer = ""
+            depth += 1
+        elif char == "}":
+            depth = max(0, depth - 1)
+            if depth == 0:
+                buffer = ""
+        elif char == ";" and depth == 0:
+            buffer = ""
+        elif depth == 0:
+            buffer += char
+        index += 1
+    return selectors
+
+
+def _scss_sources(root: Path) -> list[Path]:
+    """Every `.scss` in the project, with the trees that hold no stylesheet skipped.
+
+    Pruned while walking rather than filtered afterwards: `rglob` descends into
+    `node_modules`, which is thousands of files per project and none of them is
+    the project's own stylesheet.
+    """
+    found: list[Path] = []
+    for directory, subdirectories, files in os.walk(root):
+        subdirectories[:] = sorted(
+            name for name in subdirectories if name not in _SCSS_SKIP_DIRS
+        )
+        found.extend(
+            Path(directory) / name for name in sorted(files) if name.endswith(".scss")
+        )
+    return found
+
+
+def _placeholder_modifiers_have_an_extender(project: Project) -> list[Finding]:
+    sources = _scss_sources(project.root)
+    texts: dict[Path, str] = {}
+    for path in sources:
+        try:
+            texts[path] = _scss_without_comments(
+                path.read_text(encoding="utf-8", errors="replace")
+            )
+        except OSError:
+            continue
+
+    # `@extend %#{$name}` can reach a modifier no reader can name, so there is
+    # nothing to compare against and this check says nothing.
+    if any(_SCSS_EXTEND_BY_INTERPOLATION.search(text) for text in texts.values()):
+        return []
+
+    extended = {
+        name for text in texts.values() for name in _SCSS_EXTEND.findall(text)
+    }
+
+    found: list[Finding] = []
+    for path, text in texts.items():
+        for match in _SCSS_PLACEHOLDER_BLOCK.finditer(text):
+            placeholder = match.group(1)
+            for selector in _scss_nested_selectors(_scss_block(text, match.end() - 1)):
+                if not selector.startswith("&"):
+                    continue
+                suffix = selector[1:].strip()
+                if not suffix or suffix[0] in _SCSS_KEEPS_THE_COMPOUND:
+                    continue
+                modifier = placeholder + suffix.split(",")[0].split()[0]
+                if modifier in extended:
+                    continue
+                found.append(
+                    Finding(
+                        "placeholder-modifier",
+                        f"`{placeholder}` nests `{selector}`, which Sass compiles "
+                        f"to `{modifier}` — a placeholder of its own, and no rule "
+                        f"extends it, so none of its declarations reach the "
+                        f"stylesheet. Extend it from the class that wears it, or "
+                        f"move the rule out of `{placeholder}`",
+                        path.relative_to(project.root).as_posix(),
+                    )
+                )
+    return found
+
+
 # The checks that read the toolchain the floor installs, which
 # `docs/TOOLCHAIN.md` lists under "What the checks do with this".
 #
@@ -1219,17 +1380,18 @@ CHECKS = (
     _generated_files_match_the_manifest,
     _counterfactual_lock_left_behind,
     _wordpress_shim_writes_last_checked_unconditionally,
+    _placeholder_modifiers_have_an_extender,
 )
 
 
 # Which checks the fleet's own gate runs, and which only report — C5.
 #
-# `doctor` reports all nineteen and fails on none of them, deliberately: a check
+# `doctor` reports all twenty and fails on none of them, deliberately: a check
 # that fires wrongly in front of thirteen repositories costs more than it
 # catches. But nothing *ran* those checks either -- `doctor` was typed by hand,
 # the generator's `pre-commit` ran a suite that cannot see a project at all, and
 # that is what A1's twenty-one findings cost. The generator's suite now runs the
-# sixteen below over every project in the registry (`tests/test_fleet_state.py`),
+# eighteen below over every project in the registry (`tests/test_fleet_state.py`),
 # so a declaration that disagrees with reality is a failing commit rather than a
 # line nobody read.
 #

@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019 |
 | 3 backend resolution | ADR 0003, 0014 |
-| 4 gates | ADR 0002, 0009, 0010 |
+| 4 gates | ADR 0002, 0009, 0010, 0023 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
@@ -267,6 +267,14 @@ judgement the fleet's trust in it rests on, and it carries the replication scan.
 The suite test cannot be skipped by a `--no-verify` on a project, and it costs
 **15.3 s** against a **28 s** suite — most of it the two git calls per project
 that `tracked-but-ignored` makes.
+
+`placeholder-modifier` is the only gate that reads a stylesheet (ADR 0023), and
+it was written for a defect this class had never held: a rule nested in an SCSS
+`%placeholder` whose selector is a *new* compound is a placeholder of its own,
+and Sass emits nothing for one no rule extends. The adoption converted `.card`
+into `%card` for `scss/at-extend-no-missing-placeholder`, so `&--cta` became
+`%card--cta`, and five classes the site's pages wear left a bundle that stylelint,
+the build and WPCS had all passed.
 
 ---
 

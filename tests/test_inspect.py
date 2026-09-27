@@ -1121,3 +1121,173 @@ function wp_update_plugins(): bool {
         )
         (found,) = self.checks(project, "wordpress-shim")
         self.assertIn("wp_update_plugins()", found.detail)
+
+
+class PlaceholderModifierTest(InspectFixture):
+    """`holdmywp-theme`'s `card--cta` — a modifier a placeholder hides.
+
+    The harness adoption converted `.card` into `%card` for
+    `scss/at-extend-no-missing-placeholder` and rewrote the `@extend`s to match.
+    A rule nested in a placeholder is a placeholder too, so `&--cta` became
+    `%card--cta`, nothing extended it, and Sass emitted nothing: five classes
+    the site's pages wear (`.card--no-tag` alone on 85 published posts) left a
+    bundle where every gate — stylelint, the build, WPCS — stayed green.
+
+    The same edit dropped two `@extend .card--cta` calls from
+    `_block--query.scss`, which is why the check reads extenders rather than the
+    compiled CSS: an unextended modifier placeholder is the signature of both
+    halves.
+    """
+
+    PATTERN = """// The base declarations live in a placeholder.
+%card {
+	background-color: red;
+
+	&::before {
+		content: "<card/>";
+	}
+
+	&--cta {
+		border-bottom-width: 4px;
+	}
+
+	&--special {
+		border-color: blue;
+	}
+}
+"""
+
+    KEEPS_THE_COMPOUND = """%card {
+	color: red;
+
+	&:hover {
+		color: blue;
+	}
+
+	&::before {
+		content: "";
+	}
+
+	&.is-open {
+		color: green;
+	}
+
+	& > .child {
+		color: teal;
+	}
+
+	& .child {
+		color: navy;
+	}
+}
+
+.card {
+	@extend %card;
+}
+"""
+
+    def test_a_modifier_nothing_extends_is_reported(self) -> None:
+        project = self.theme()
+        self.write(project, "assets/src/scss/components/_card.scss", self.PATTERN)
+        found = self.checks(project, "placeholder-modifier")
+        self.assertEqual(len(found), 2)
+        self.assertIn("%card--cta", found[0].detail)
+        self.assertIn("%card--special", found[1].detail)
+        self.assertEqual(
+            found[0].where, "assets/src/scss/components/_card.scss"
+        )
+
+    def test_extending_the_modifier_is_the_fix(self) -> None:
+        # The shape `holdmywp-theme` carries now: each modifier is extended back
+        # onto the class the markup wears.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_card.scss",
+            self.PATTERN
+            + """
+.card {
+	@extend %card;
+
+	&--cta {
+		@extend %card--cta;
+	}
+
+	&--special {
+		@extend %card--special;
+	}
+}
+""",
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    def test_an_extender_in_another_file_counts(self) -> None:
+        # `_block--query.scss` extends a modifier the card file declares; the
+        # check reads the project, not the file.
+        project = self.theme()
+        self.write(project, "assets/src/scss/components/_card.scss", self.PATTERN)
+        self.write(
+            project,
+            "assets/src/scss/components/_query.scss",
+            "// The query's post items are cta cards (holdmywp-theme does this).\n"
+            ".wp-block-post {\n\t@extend %card--cta;\n}\n",
+        )
+        (found,) = self.checks(project, "placeholder-modifier")
+        self.assertIn("%card--special", found.detail)
+
+    def test_nesting_that_keeps_the_compound_is_left_alone(self) -> None:
+        # `&:hover`, `&::before`, `&.is-open`, `& > .child` and `& .child` all
+        # resolve to selectors that still contain `%card`, so extenders reach
+        # them. Only a new compound is a placeholder of its own.
+        project = self.theme()
+        self.write(
+            project, "assets/src/scss/components/_card.scss", self.KEEPS_THE_COMPOUND
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    def test_a_placeholder_with_no_nesting_is_not_this_checks_business(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_plain.scss",
+            "%card {\n\tcolor: red;\n}\n\n.card {\n\t@extend %card;\n}\n",
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    def test_an_interpolated_extend_silences_the_check(self) -> None:
+        # `@extend %#{$name}` can reach a modifier no reader can name, so there
+        # is nothing to compare against and the check says nothing rather than
+        # guessing.
+        project = self.theme()
+        self.write(project, "assets/src/scss/components/_card.scss", self.PATTERN)
+        self.write(
+            project,
+            "assets/src/scss/components/_dynamic.scss",
+            '$name: "cta";\n\n.whoever {\n\t@extend %card--#{$name};\n}\n',
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    def test_a_commented_placeholder_is_not_a_placeholder(self) -> None:
+        # The card pattern's own comment names `%card--cta`; braces in prose are
+        # not blocks, and a check that read them would report a modifier that
+        # does not exist.
+        project = self.theme()
+        self.write(
+            project,
+            "assets/src/scss/components/_card.scss",
+            "// `%card--cta` is extended at the bottom of this file.\n"
+            "/* %ghost { &--nothing { color: red; } } */\n"
+            "%card {\n\tcolor: red;\n}\n\n.card {\n\t@extend %card;\n}\n",
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+    def test_a_stylesheet_in_node_modules_is_not_read(self) -> None:
+        # A dependency's dead modifier is the dependency's business, and walking
+        # it costs a second per project.
+        project = self.theme()
+        self.write(
+            project,
+            "node_modules/some-package/parts/_dead.scss",
+            self.PATTERN,
+        )
+        self.assertEqual(self.checks(project, "placeholder-modifier"), [])

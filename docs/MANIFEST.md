@@ -300,6 +300,7 @@ passing. None was visible to a gate. They are the reason to read this file.
 | `Requires PHP: 5.7` in `style.css`, beside `"php": ">=7.4"` in `composer.json` | six themes | PHP 5.7 has never existed, so nothing could be incompatible with it, and nothing compared the header to `composer.json`. It reported 63 findings the moment the generated ruleset referenced PHPCompatibilityWP — every one of them a construct the code legitimately uses on 7.4 | step 6, and `php-floor` in `harness/inspect.py` |
 | JS formatted by a plain `prettier`, not WordPress's fork | four projects | the project resolved a bare `prettier`, so the files matched what the project had and the linter agreed with itself. The moment `wp-prettier` won, `prettier/prettier` reported 105 problems in one project alone — the WordPress space-inside-parentheses style the linter had been claiming to enforce all along | step 4, `npm run format` |
 | a `wp_parse_args()` stub answering a non-array with `$defaults` | plugin, unit bootstrap (`updatronix-pro`) | core runs `parse_str()` over a non-array and merges the result, so the stub made a malformed license option look harmless — the branch two guards exist for was unreachable *through the stub*, and `counterfactual` reported the guard's own line as a survivor, which reads exactly like a weak test | step 7, and the stub rule in `.agents/skills/test-author/SKILL.md` |
+| `%card`'s nested modifiers — `card--cta` and four more — compiled to placeholders nothing extended, so the five classes the pages wear, and the `@extend .card--cta` the query blocks relied on, left the bundle | standalone block theme (`holdmywp-theme`) | stylelint, the build and WPCS were all green: the loss is only in the *compiled* CSS, which no gate in the fleet reads, and the stylelint rule the conversion was answering — `at-extend-no-missing-placeholder` — is what asked for the placeholder in the first place | step 2, and `placeholder-modifier` in `harness/inspect.py` (ADR 0023) |
 
 Two of these are general lessons rather than one-off mistakes:
 
@@ -327,12 +328,14 @@ runs them, and check names in its output match the list:
 6. `phpunit_dir` detected but no test config anywhere.
 
 They are cheap, they are all readable without running anything, and each one
-caught something in section 5. Five more have joined them, for the same reason —
+caught something in section 5. Six more have joined them, for the same reason —
 a declaration and its use are two things and nothing compared them: the standards
 the generated PHPCS ruleset references, the rule packages the generated PHPStan
 config includes, a script naming a file the project does not have, a front-end
-package that shadows or disagrees with `@wordpress/scripts`, and a `.config/`
-entry pointing at a file that no longer exists.
+package that shadows or disagrees with `@wordpress/scripts`, a `.config/` entry
+pointing at a file that no longer exists, and a `%placeholder` modifier no
+`@extend` reaches, so the class it would have emitted is simply absent from the
+compiled stylesheet.
 
 That is the shortest path to the one requirement with no mechanism behind it. The
 owner's stated goal is to express a need and be confident in the result

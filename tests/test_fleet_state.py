@@ -13,11 +13,10 @@ than a line nobody read. It is the register's second option and not the first
 `--no-verify` is about a project's hook and this runs in the generator's own
 suite, which its own `pre-commit` runs.
 
-Three checks are not gates and `harness/inspect.py` says why next to them: two
-report a moment rather than a state, and one reports the test layer, which
-DESIGN.md section 5 makes the project's decision. Measured when this was written:
-the sixteen gates report nothing on the thirteen projects, which is the state A1
-and A2 left behind, and the three reports are silent too.
+Two checks are not gates and `harness/inspect.py` says why next to them: each
+reports a moment rather than a state. Measured when this was written: the
+eighteen gates report nothing on the thirteen projects, which is the state A1
+and A2 left behind, and the two reports are silent too.
 """
 
 from __future__ import annotations
