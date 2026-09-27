@@ -14,6 +14,7 @@ a note in the document: a count in prose is a copy of a fact, and a copy drifts.
 from __future__ import annotations
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -319,3 +320,67 @@ class TwoClassificationsTest(unittest.TestCase):
         )
         self.assertIn("_counterfactual_other_gate_note", runtime)
         self.assertIn("Run \\`bin/harness mutation\\` too (DESIGN.md section 5)", runtime)
+
+
+class RegisterReferenceNoteTest(unittest.TestCase):
+    """C4 — a register's line references are dated notes, and the notes are checked.
+
+    R9 and S8 were both this item, and the second failed on its own premise: the
+    round-two register said its references were readings at `cc3efd5`, and a probe
+    showed they are at `ba682d1`. A note nothing verifies is prose, and prose is
+    what failed twice — so what is asserted is the note, not the numbers: the
+    commit it names has to resolve in this repository, and the command that
+    re-derives a reference has to be written beside it. Whether a reference is
+    *correct* is a probe's job, not a test's. A register carrying no `:<line>`
+    reference is exempt from the note and has to say so, or the exemption is
+    silence and nothing would notice the next round that needed one.
+    """
+
+    REFERENCE = re.compile(r":[0-9]{3,4}\b")
+    STANDING = re.compile(r"as it stood at\s+`([0-9a-f]{7,40})`")
+    EXEMPTION = re.compile(r"carries no line reference", re.IGNORECASE)
+
+    def registers(self) -> list[Path]:
+        return sorted((REPO / "docs").glob("GATES-*TASKS.md"))
+
+    def test_the_registers_are_found_by_name_rather_than_listed(self) -> None:
+        # A list is the copy that drifts: the next round writes a fourth register.
+        found = [path.name for path in self.registers()]
+        self.assertIn("GATES-TASKS.md", found)
+        self.assertTrue(found, "no GATES register under docs/")
+
+    def test_every_register_dates_its_references_or_says_it_has_none(self) -> None:
+        for path in self.registers():
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(register=path.name):
+                if not self.REFERENCE.search(text):
+                    self.assertRegex(
+                        text,
+                        self.EXEMPTION,
+                        f"{path.name} carries no line reference and does not say so",
+                    )
+                    continue
+                notes = self.STANDING.findall(text)
+                self.assertTrue(
+                    notes,
+                    f"{path.name} carries line references and no note dating them "
+                    "to a commit",
+                )
+                for sha in notes:
+                    resolved = subprocess.run(
+                        ["git", "-C", str(REPO), "rev-parse", "--verify", f"{sha}^{{commit}}"],
+                        capture_output=True,
+                        text=True,
+                    )
+                    self.assertEqual(
+                        resolved.returncode,
+                        0,
+                        f"{path.name} dates its references to {sha}, which does not "
+                        "resolve in this repository",
+                    )
+                    self.assertIn(
+                        f"git show {sha}:sources/common/runtime/bin__harness",
+                        text,
+                        f"{path.name} names no command that re-derives a reference "
+                        f"at {sha}",
+                    )

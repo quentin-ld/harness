@@ -17,6 +17,12 @@ the same shape in the other gate.
 
 An item is `S` and round two's are `R`: a bare "R7" below means round two.
 
+**This register carries no line reference.** Nothing in it is a reading of
+`sources/common/runtime/bin__harness` at a line number, so there is no commit to
+date it to and no `git show <commit>:… | sed -n '<n>p'` to re-derive one with —
+which is the exemption `docs/GATES-TASKS.md` and `docs/GATES-ROUND-2-TASKS.md`
+carry a note for, and `tests/test_doc_claims.py` holds every register to it.
+
 ---
 
 ## 0. The state you are inheriting, and how to check it
