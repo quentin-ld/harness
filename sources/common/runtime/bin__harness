@@ -1994,6 +1994,12 @@ cmd_counterfactual() {
 	local total="$covered_total"
 	local checked=0 killed=0 survived=0 skipped=0 classified=0 seen=0
 	local narrow=0 wide=0 fallbacks=0 ungreen=0
+	# What the proof that precedes a substitution cost — S7. `proofs_run` is a
+	# real run of a subset, `proofs_cached` is a request the cache answered (so a
+	# run it saved), and `ungreen_subsets` names the ones that fell back rather
+	# than only counting them.
+	local proofs_run=0 proofs_cached=0
+	local -a ungreen_subsets=()
 	# Which subsets have been proved green on their own, keyed by the `--filter`
 	# string that names them: see `_prove_covering_subset`.
 	local -A subset_green=()
@@ -2141,6 +2147,16 @@ cmd_counterfactual() {
 		printf '  %s ran the covering tests alone, %s ran the whole suite\n' \
 			"$narrow" "$wide"
 	fi
+	# R1 added a proof run per distinct subset and reported the *fallback* rather
+	# than the *cost*. A run said how many substitutions used the covering tests
+	# and never how many extra runs the proof cost, nor how many the cache
+	# answered — and that number is what says whether the optimisation is still
+	# paying for itself. The cache is per run, so the saving is real only within
+	# one command, which is why it is counted here and not assumed.
+	if [[ "$proofs_run" -gt 0 || "$proofs_cached" -gt 0 ]]; then
+		printf '  %s covering subset(s) proved green on their own, %s answered from the cache — %s run(s) saved\n' \
+			"$proofs_run" "$proofs_cached" "$proofs_cached"
+	fi
 	if [[ "$fallbacks" -gt 0 ]]; then
 		warn "${fallbacks} substitution(s) fell back to the whole suite: the coverage
   report named no test PHPUnit could select for the line. The suite that runs
@@ -2153,6 +2169,10 @@ cmd_counterfactual() {
   the tree exactly as it stands would be reported as a kill — a pass — and the
   kill would be a fact about how the tests are ordered rather than about the
   change. Fix the subset, or say why the line has no honest subset."
+		local subset
+		for subset in "${ungreen_subsets[@]}"; do
+			warn "    fell back for: ${subset}"
+		done
 	fi
 
 	# A cap that quietly leaves work undone is the same trap as a skipped test,
@@ -2751,15 +2771,21 @@ _junit_tests_run() {
 #      back for it; answering it here too would count one cause twice.
 #   1  red — the whole suite answers for this line instead.
 #
-# Sees `covered_by`, `config`, `prefix`, `subset_green` and `ungreen` from its
-# caller.
+# Sees `covered_by`, `config`, `prefix`, `subset_green`, `ungreen`,
+# `ungreen_subsets`, `proofs_run` and `proofs_cached` from its caller — bash
+# locals are dynamically scoped, which is what `_run_covering_tests` relies on
+# too.
 _prove_covering_subset() {
 	local target="$1" config="$2" prefix="$3"
 	local filter="${covered_by[$target]:-}" status=0 ran
 	[[ -n "$filter" ]] || return 0
 	if [[ -n "${subset_green[$filter]+proved}" ]]; then
+		# The cache is the optimisation's own receipt: this subset was asked
+		# about before, in this run, and this request cost no suite.
+		proofs_cached=$(( proofs_cached + 1 ))
 		return "${subset_green[$filter]}"
 	fi
+	proofs_run=$(( proofs_run + 1 ))
 
 	rm -f "$PROJECT_ROOT/$COUNTERFACTUAL_JUNIT_REL"
 	run_sh "${prefix} exec php vendor/bin/phpunit \
@@ -2781,6 +2807,9 @@ _prove_covering_subset() {
 
 	subset_green["$filter"]=0
 	ungreen=$(( ungreen + 1 ))
+	# Named, not only counted: the cap's report was fixed the same way, because
+	# "one subset is red" does not say which test group to go and look at.
+	ungreen_subsets+=("$filter")
 	warn "${target}: the ${ran} test(s) that cover this line do not pass on their own.
   They fail with the tree exactly as it stands — before any substitution — so a
   red run of them would say nothing about a mutation, and reading it as a kill

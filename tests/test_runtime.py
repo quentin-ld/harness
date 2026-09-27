@@ -2011,6 +2011,8 @@ declare -A covered_by=( ["inc/a.php:1"]="AlphaTest::test_one" )
 declare -A subset_green=()
 suite=test config=.config/phpunit.xml.dist prefix=""
 narrow=0 wide=0 fallbacks=0 ungreen=0
+proofs_run=0 proofs_cached=0
+declare -a ungreen_subsets=()
 
 _prove_covering_subset "inc/a.php:1" "$config" "$prefix" || true
 sed -i '1s/(bool)/(int)/' "$ROOT_DIR/inc/a.php"
@@ -2053,7 +2055,9 @@ cat "$ROOT_DIR/.cache/seen"
     def test_one_proof_covers_every_line_that_shares_the_subset(self) -> None:
         # The cache is keyed on the filter string, which *is* the subset: eleven
         # more lines covered by the same tests pay nothing, which is what makes
-        # the proof affordable on a twelve-line diff.
+        # the proof affordable on a twelve-line diff. R1 built the cache; S7 is
+        # the *cost* of it in the report — one proof run, one request the cache
+        # answered, one run saved — against the three runs the stub recorded.
         script = """
 set -u
 source "$LIB"
@@ -2078,16 +2082,61 @@ declare -A covered_by=(
 declare -A subset_green=()
 suite=test config=.config/phpunit.xml.dist prefix=""
 narrow=0 wide=0 fallbacks=0 ungreen=0
+proofs_run=0 proofs_cached=0
+declare -a ungreen_subsets=()
 _prove_covering_subset "inc/a.php:1" "$config" "$prefix" || true
 _prove_covering_subset "inc/a.php:2" "$config" "$prefix" || true
 _run_covering_tests "inc/a.php:1" "$config" "$prefix" || true
 _run_covering_tests "inc/a.php:2" "$config" "$prefix" || true
 printf 'runs=%s narrow=%s ungreen=%s\\n' "$(grep -c . "$ROOT_DIR/.cache/seen")" "$narrow" "$ungreen"
+printf 'proofs_run=%s proofs_cached=%s\\n' "$proofs_run" "$proofs_cached"
 """
         out = self.run_script(script)
         # One proof and two substitutions. Without the cache it is four runs.
         self.assertIn("runs=3 narrow=2 ungreen=0", out)
+        # S7: one real proof, one request the cache answered — so one run saved,
+        # and the two agree with the three the stub recorded.
+        self.assertIn("proofs_run=1 proofs_cached=1", out)
 
+    def test_a_red_subset_is_named_and_not_only_counted(self) -> None:
+        # The cap names the lines it did not reach; the fallback names the
+        # subsets it fell back for, for the same reason — "one subset is red"
+        # does not say which test group to go and look at.
+        script = """
+set -u
+source "$LIB"
+PROJECT_ROOT="$ROOT"
+ROOT_DIR="$ROOT"
+mkdir -p "$ROOT_DIR/.cache"
+run_sh() {
+	if [[ "$1" == *--filter=* ]]; then
+		printf '<testsuites><testsuite name="" tests="1" failures="1"/></testsuites>\\n' \\
+			> "$ROOT_DIR/.cache/counterfactual-junit.xml"
+		return 1
+	fi
+	return 0
+}
+cmd_test() { return 0; }
+declare -A covered_by=( ["inc/a.php:1"]="AlphaTest::test_one" )
+declare -A subset_green=()
+suite=test config=.config/phpunit.xml.dist prefix=""
+narrow=0 wide=0 fallbacks=0 ungreen=0
+proofs_run=0 proofs_cached=0
+declare -a ungreen_subsets=()
+_prove_covering_subset "inc/a.php:1" "$config" "$prefix" || true
+printf 'ungreen=%s\\n' "$ungreen"
+printf 'named=%s\\n' "${ungreen_subsets[*]}"
+"""
+        out = self.run_script(script)
+        self.assertIn("ungreen=1", out)
+        self.assertIn("named=AlphaTest::test_one", out)
+
+    def test_the_proof_s_cost_is_in_the_command_s_report(self) -> None:
+        body = counterfactual_command(RUNTIME.read_text(encoding="utf-8"))
+        self.assertIn("covering subset(s) proved green on their own", body)
+        self.assertIn('"$proofs_run" "$proofs_cached"', body)
+        # And the falling-back subsets are listed, not only counted.
+        self.assertIn("fell back for: ${subset}", body)
 
 
 if __name__ == "__main__":
