@@ -1220,5 +1220,269 @@ class CounterfactualMarkerBehaviourTest(unittest.TestCase):
         self.assertIn("the marker claims equivalent", body)
 
 
+# A PHPUnit XML coverage report, cut to the two sections that matter. The
+# `<source>` half is the trap: it is a second `<line …>` vocabulary, one element
+# per token of the file, and it closes with the same `</line>`.
+COVERAGE_REPORT = """<?xml version="1.0"?>
+<phpunit xmlns="https://schema.phpunit.de/coverage/1.0">
+  <file name="class-demo.php" path="/inc">
+    <coverage>
+      <line nr="8">
+        <covered by="AlphaTest::test_one"/>
+        <covered by="BetaTest::test_two"/>
+      </line>
+      <line nr="9"/>
+      <line nr="11">
+        <covered by="Foo\\Bar\\Baz::test_namespaced"/>
+      </line>
+    </coverage>
+    <source>
+      <line no="1">
+        <token name="T_OPEN_TAG">&lt;?php</token>
+      </line>
+      <line no="2">
+        <token name="T_WHITESPACE"> </token>
+      </line>
+    </source>
+  </file>
+</phpunit>
+"""
+
+
+class CoveringTestsReportTest(unittest.TestCase):
+    """`_covering_tests` reads the half of the report nothing used.
+
+    Which tests cover a line is what makes running the whole suite for every
+    substitution unnecessary, and the report has said it all along. The format
+    is what makes it easy to get wrong: `<source>` is a second `<line …>`
+    vocabulary that closes with the same `</line>`, and a reader that ignores
+    the section boundary emits the last coverage line's tests over again. That
+    was measured on the real report — 4678 rows for 1152 covered lines — and
+    this fixture is that bug, pinned.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.lib = cls.root / "runtime.bash"
+        # `PROJECT_ROOT` is set *after* sourcing: the template assigns it from
+        # its own location, so setting it first is silently ignored.
+        cls.lib.write_text(body, encoding="utf-8")
+        report = cls.root / ".cache/coverage/inc/class-demo.php.xml"
+        report.parent.mkdir(parents=True)
+        report.write_text(COVERAGE_REPORT, encoding="utf-8")
+
+    def cover(self, function: str) -> list[str]:
+        script = (
+            'source "$LIB"; PROJECT_ROOT="$ROOT"; '
+            f'{function} .cache/coverage'
+        )
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.root)),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return [line for line in result.stdout.splitlines() if line.strip()]
+
+    def test_each_covered_line_carries_the_tests_that_ran_it(self) -> None:
+        rows = self.cover("_covering_tests")
+        self.assertEqual(
+            rows,
+            [
+                "inc/class-demo.php:8\tAlphaTest::test_one|BetaTest::test_two",
+                "inc/class-demo.php:11\tFoo\\\\Bar\\\\Baz::test_namespaced",
+            ],
+            rows,
+        )
+
+    def test_the_source_section_does_not_repeat_a_coverage_line(self) -> None:
+        # The defect: `<line no="…">` in `<source>`, closed by `</line>`, read
+        # as another emission of line 8's tests.
+        rows = self.cover("_covering_tests")
+        self.assertEqual(len(rows), 2)
+        self.assertFalse([row for row in rows if row.startswith("inc/class-demo.php:8\t")][1:])
+
+    def test_an_uncovered_line_is_not_listed(self) -> None:
+        # `<line nr="9"/>` closes on its own line and names no test.
+        self.assertNotIn(
+            "inc/class-demo.php:9", "\n".join(self.cover("_covering_tests"))
+        )
+
+    def test_it_agrees_with_the_covered_line_count(self) -> None:
+        # Two readers of one report. When they disagree the gate asks a
+        # different set of lines than the one it decided to ask about.
+        self.assertEqual(
+            [row.split("\t")[0] for row in self.cover("_covering_tests")],
+            self.cover("_covered_lines"),
+        )
+
+    def test_a_namespaced_test_name_is_escaped_for_the_filter(self) -> None:
+        # `--filter` is a PCRE. An unescaped backslash is a different regex, and
+        # one that matches nothing makes PHPUnit exit non-zero — which this
+        # command reads as a *killed* mutant.
+        rows = self.cover("_covering_tests")
+        namespaced = [row for row in rows if "Baz" in row][0]
+        self.assertIn("Foo\\\\Bar\\\\Baz::test_namespaced", namespaced)
+
+
+class CoveringTestsFallbackTest(unittest.TestCase):
+    """What happens when the filter PHPUnit is handed selects nothing.
+
+    The dangerous half of the optimisation. `_run_covering_tests` decides "the
+    mutation was killed" from a non-zero exit, and PHPUnit exits non-zero when a
+    `--filter` matches no test at all — so a mis-built filter would report the
+    gate as satisfied while asking no test anything. The JUnit log is read back
+    for exactly that reason, and this runs the two outcomes against a stubbed
+    PHPUnit rather than trusting the reading.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.lib = cls.root / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def run_path(self, tests_in_log: str, full_suite_status: int = 0) -> str:
+        """Drive `_run_covering_tests` with PHPUnit replaced by a stub."""
+        script = """
+set -u
+source "$LIB"
+PROJECT_ROOT="$ROOT"
+ROOT_DIR="$ROOT"
+
+# The stub stands in for PHPUnit: it writes the JUnit log the runtime reads
+# back, and fails when the log is empty — which is what PHPUnit does.
+run_sh() {
+	if [[ "$1" == *--filter=* ]]; then
+		mkdir -p "$ROOT_DIR/.cache"
+		printf '<testsuites><testsuite name="" tests="%s" failures="0"/></testsuites>\n' \
+			"$STUB_TESTS" > "$ROOT_DIR/.cache/counterfactual-junit.xml"
+		[[ "$STUB_TESTS" != "0" ]] && return 0
+		return 1
+	fi
+	return 0
+}
+cmd_test() { printf 'FULL-SUITE\n'; return "$FULL_STATUS"; }
+
+declare -A covered_by=( ["inc/a.php:1"]="AlphaTest::test_one" )
+suite=test config=.config/phpunit.xml.dist prefix=""
+narrow=0 wide=0 fallbacks=0
+
+if _run_covering_tests "inc/a.php:1" "$config" "$prefix"; then
+	printf 'status=0\n'
+else
+	printf 'status=%s\n' "$?"
+fi
+printf 'narrow=%s wide=%s fallbacks=%s\n' "$narrow" "$wide" "$fallbacks"
+"""
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(
+                os.environ,
+                LIB=str(self.lib),
+                ROOT=str(self.root),
+                STUB_TESTS=tests_in_log,
+                FULL_STATUS=str(full_suite_status),
+            ),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_the_covering_tests_run_the_substitution_when_the_filter_matched(self) -> None:
+        out = self.run_path("1")
+        self.assertIn("status=0", out)
+        self.assertIn("narrow=1 wide=0 fallbacks=0", out)
+        self.assertNotIn("FULL-SUITE", out)
+
+    def test_a_filter_that_matched_nothing_falls_back_to_the_whole_suite(self) -> None:
+        # `wide` is the whole suite and `fallbacks` says why it was needed —
+        # the suite's own output is swallowed, so the counters are the evidence.
+        out = self.run_path("0")
+        self.assertIn("narrow=0 wide=1 fallbacks=1", out)
+        # And the suite's own verdict is what comes back, not the empty run's.
+        self.assertIn("status=0", out)
+
+    def test_a_failing_suite_is_still_reported_as_a_kill(self) -> None:
+        out = self.run_path("0", full_suite_status=1)
+        self.assertIn("narrow=0 wide=1 fallbacks=1", out)
+        self.assertIn("status=1", out)
+
+    def test_the_covering_run_s_own_failure_is_returned(self) -> None:
+        # A filtered run that failed and *did* execute tests is a kill, and its
+        # status is the answer — not a fallback.
+        out = self.run_path("3")
+        self.assertIn("status=0", out)
+        self.assertIn("narrow=1", out)
+
+    def test_a_target_the_report_says_nothing_about_runs_the_whole_suite(self) -> None:
+        script = """
+set -u
+source "$LIB"
+PROJECT_ROOT="$ROOT"
+run_sh() { return 0; }
+cmd_test() { printf 'FULL-SUITE\n'; return 0; }
+declare -A covered_by=()
+suite=test config=.config/phpunit.xml.dist prefix=""
+narrow=0 wide=0 fallbacks=0
+_run_covering_tests "inc/a.php:1" "$config" "$prefix" && printf 'status=0\n'
+printf 'narrow=%s wide=%s fallbacks=%s\n' "$narrow" "$wide" "$fallbacks"
+"""
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.root)),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # No filter was built, so this is not a fallback: it is the path the
+        # report's silence leaves.
+        self.assertIn("narrow=0 wide=1 fallbacks=0", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class CounterfactualCoveringSuiteMechanismTest(unittest.TestCase):
+    """The loop asks for the covering tests, not the suite."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+        cls.body = counterfactual_command(cls.text)
+
+    def test_the_substitution_is_asked_of_the_covering_tests(self) -> None:
+        loop = self.body[self.body.index("while IFS=$'\\t' read -r target pattern replacement"):]
+        loop = loop[: loop.index('done <<< "$covered_candidates"')]
+        self.assertIn('_run_covering_tests "$target" "$config" "$prefix"', loop)
+        # The whole-suite call is still there, and now only inside the helper.
+        self.assertNotIn('"cmd_${suite}"', loop)
+        self.assertIn('"cmd_${suite}"', self.body)
+
+    def test_the_covered_by_map_is_built_from_the_report(self) -> None:
+        self.assertIn('_covering_tests "$coverage_dir"', self.body)
+        self.assertIn('covered_by["$pair"]="$tests"', self.body)
+
+    def test_the_optimisation_is_reported(self) -> None:
+        # A saving nobody can see is a saving that quietly stops happening.
+        self.assertIn("ran the covering tests alone", self.body)
+        self.assertIn("fell back to the whole suite", self.body)
+
+
 if __name__ == "__main__":
     unittest.main()
