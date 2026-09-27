@@ -1917,7 +1917,10 @@ cmd_counterfactual() {
 	local limit="${HARNESS_COUNTERFACTUAL_MAX:-12}"
 	local total="$covered_total"
 	local checked=0 killed=0 survived=0 skipped=0 classified=0
-	local narrow=0 wide=0 fallbacks=0
+	local narrow=0 wide=0 fallbacks=0 ungreen=0
+	# Which subsets have been proved green on their own, keyed by the `--filter`
+	# string that names them: see `_prove_covering_subset`.
+	local -A subset_green=()
 
 	local work
 	work="$(mktemp -d)"
@@ -1959,6 +1962,15 @@ cmd_counterfactual() {
 			# nothing to put back.
 			continue
 		fi
+
+		# The subset that will be asked about this line has to pass with the
+		# tree exactly as it is now, or a failure of it says nothing about the
+		# mutation — and this command reads any failure as a kill, which is a
+		# pass. It has to happen here rather than in the run below: the proof
+		# must not see a substitution, and the next two statements put one in.
+		# Once per distinct subset, so eleven more substitutions sharing this
+		# subset cost nothing.
+		_prove_covering_subset "$target" "$config" "$prefix" || true
 
 		cp "$PROJECT_ROOT/$file" "$work/current"
 		_counterfactual_journal_write "$file" "$line" "$substituted" "$pre_image"
@@ -2037,6 +2049,13 @@ cmd_counterfactual() {
   report named no test PHPUnit could select for the line. The suite that runs
   nothing exits non-zero, which this command would count as a kill, so the
   whole suite is asked instead. See .cache/counterfactual-coverage."
+	fi
+	if [[ "$ungreen" -gt 0 ]]; then
+		warn "${ungreen} covering subset(s) do not pass on their own, so the substitutions
+  they cover were asked of the whole suite instead. A subset that is red with
+  the tree exactly as it stands would be reported as a kill — a pass — and the
+  kill would be a fact about how the tests are ordered rather than about the
+  change. Fix the subset, or say why the line has no honest subset."
 	fi
 
 	# A cap that quietly leaves work undone is the same trap as a skipped test,
@@ -2211,20 +2230,23 @@ _counterfactual_code() {
 # suites. The coverage report already answers which tests ran the line, and
 # PHPUnit's `--filter` takes their names.
 #
-# The fallback is not politeness. A `--filter` that selects nothing makes
-# PHPUnit exit non-zero, and this command reads a non-zero exit as a *killed*
-# mutant — so a mis-built filter would report the gate as satisfied while
-# asking no test anything. The JUnit log is read back for that reason: no tests
-# in it, and the whole suite runs instead.
+# The fallback is not politeness, and it has two causes that are worth telling
+# apart. A `--filter` that selects nothing makes PHPUnit exit non-zero, and this
+# command reads a non-zero exit as a *killed* mutant — so a mis-built filter
+# would report the gate as satisfied while asking no test anything; the JUnit
+# log is read back for that reason. And a subset the caller has already proved
+# red is not asked either, because a subset can fail on its own and a red run of
+# it says nothing about the line that was substituted — see
+# `_prove_covering_subset`.
 #
-# Sees `covered_by`, `suite`, `config`, `prefix` and the counters from its only
-# caller; bash locals are dynamically scoped, which is what `_explain_no_mutants`
-# already relies on.
+# Sees `covered_by`, `suite`, `config`, `prefix`, `subset_green` and the
+# counters from its only caller; bash locals are dynamically scoped, which is
+# what `_explain_no_mutants` already relies on.
 _run_covering_tests() {
 	local target="$1" config="$2" prefix="$3"
 	local covering="${covered_by[$target]:-}" ran="" status=0
 
-	if [[ -n "$covering" ]]; then
+	if [[ -n "$covering" && "${subset_green[$covering]:-1}" == "1" ]]; then
 		rm -f "$PROJECT_ROOT/$COUNTERFACTUAL_JUNIT_REL"
 		# `--no-coverage`, as `cmd_test` does: the gate is correctness, not
 		# instrumentation, and the config declares coverage, so PHPUnit would
@@ -2241,11 +2263,7 @@ _run_covering_tests() {
 		else
 			status=$?
 		fi
-		ran="$(awk '
-			/tests="/ {
-				if (match($0, /tests="[0-9]+"/)) { print substr($0, RSTART + 7, RLENGTH - 8); exit }
-			}
-		' "$PROJECT_ROOT/$COUNTERFACTUAL_JUNIT_REL" 2>/dev/null || true)"
+		ran="$(_junit_tests_run)"
 		if [[ "${ran:-0}" -gt 0 ]]; then
 			narrow=$(( narrow + 1 ))
 			return "$status"
@@ -2256,6 +2274,80 @@ _run_covering_tests() {
 	wide=$(( wide + 1 ))
 	"cmd_${suite}" </dev/null >/dev/null 2>&1 || return 1
 	return 0
+}
+
+# How many tests a JUnit log says ran.
+#
+# The only question ever asked of it is whether the `--filter` PHPUnit was
+# handed selected anything, and an empty log is the answer "no". Two runs ask
+# it: the one that asks the subset about a substitution, and the one that
+# proves the subset green beforehand.
+_junit_tests_run() {
+	awk '
+		/tests="/ {
+			if (match($0, /tests="[0-9]+"/)) { print substr($0, RSTART + 7, RLENGTH - 8); exit }
+		}
+	' "$PROJECT_ROOT/$COUNTERFACTUAL_JUNIT_REL" 2>/dev/null || true
+}
+
+# Prove a subset green before it is asked to disagree with anything.
+#
+# The decision this gate takes is "the suite did not pass, so the mutation was
+# killed", and taken of the whole suite that is sound: the coverage run two
+# steps above proved the whole suite green at `coverage_status`. Since G9 the
+# thing that usually answers is a **subset** — the tests the coverage report
+# names for that line — and the proof above is a proof about a different set of
+# tests. An order dependence, a fixture another test seeds, a `@depends`: the
+# subset fails, the failure is read as a kill, and a kill is a pass. It is the
+# one way this command reports something confidently and wrongly.
+#
+# So the subset is run once with the tree as it stands, before the substitution
+# goes in, and only asked about mutations if *that* passed. Cached on the filter
+# string, which is the subset — it is built from the covering tests — so twelve
+# substitutions that share one subset cost one extra run rather than twelve.
+#
+# Three answers:
+#   0  green, or nothing to prove: no subset was named, or the filter selected
+#      no test at all. `_run_covering_tests` owns that second case and falls
+#      back for it; answering it here too would count one cause twice.
+#   1  red — the whole suite answers for this line instead.
+#
+# Sees `covered_by`, `config`, `prefix`, `subset_green` and `ungreen` from its
+# caller.
+_prove_covering_subset() {
+	local target="$1" config="$2" prefix="$3"
+	local filter="${covered_by[$target]:-}" status=0 ran
+	[[ -n "$filter" ]] || return 0
+	if [[ -n "${subset_green[$filter]+proved}" ]]; then
+		return "${subset_green[$filter]}"
+	fi
+
+	rm -f "$PROJECT_ROOT/$COUNTERFACTUAL_JUNIT_REL"
+	run_sh "${prefix} exec php vendor/bin/phpunit \
+		--configuration=${config@Q} \
+		--no-coverage \
+		--filter=${filter@Q} \
+		--log-junit=${COUNTERFACTUAL_JUNIT_REL@Q}" </dev/null >/dev/null 2>&1 || status=$?
+
+	ran="$(_junit_tests_run)"
+	if [[ "${ran:-0}" -eq 0 ]]; then
+		# Not a subset that fails: a subset that does not exist. Leave it to
+		# the fallback, which is where the "nothing to select" decision lives.
+		return 0
+	fi
+	if [[ "$status" -eq 0 ]]; then
+		subset_green["$filter"]=1
+		return 0
+	fi
+
+	subset_green["$filter"]=0
+	ungreen=$(( ungreen + 1 ))
+	warn "${target}: the ${ran} test(s) that cover this line do not pass on their own.
+  They fail with the tree exactly as it stands — before any substitution — so a
+  red run of them would say nothing about a mutation, and reading it as a kill
+  would pass the gate. The whole suite answers for this line instead. Fix the
+  order dependence, the fixture, or the @depends."
+	return 1
 }
 
 cmd_build() {	_require_frontend || {

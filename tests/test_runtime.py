@@ -1341,7 +1341,18 @@ class CoveringTestsFallbackTest(unittest.TestCase):
     gate as satisfied while asking no test anything. The JUnit log is read back
     for exactly that reason, and this runs the two outcomes against a stubbed
     PHPUnit rather than trusting the reading.
+
+    R1 is the same shape one step further in: since G9 the run that answers is a
+    *subset*, and a subset can fail on its own for a reason that has nothing to
+    do with the mutation. The proof the whole-suite path relies on is a proof
+    about the whole suite, so the subset is proved separately, before the
+    substitution is in the tree — and these tests drive the two helpers in that
+    order, which is the order `cmd_counterfactual` calls them in.
     """
+
+    TARGET = "inc/a.php:1"
+    PRE_IMAGE = "$x = ( (bool) $value ? 1 : 0 );"
+    SUBSTITUTED = "$x = ( (int) $value ? 1 : 0 );"
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1352,6 +1363,20 @@ class CoveringTestsFallbackTest(unittest.TestCase):
         cls.root = Path(cls.tmp.name)
         cls.lib = cls.root / "runtime.bash"
         cls.lib.write_text(body, encoding="utf-8")
+
+    def env(self, **extra: str) -> dict[str, str]:
+        return dict(os.environ, LIB=str(self.lib), ROOT=str(self.root), **extra)
+
+    def run_script(self, script: str, **extra: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=self.env(**extra),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout + result.stderr
 
     def run_path(self, tests_in_log: str, full_suite_status: int = 0) -> str:
         """Drive `_run_covering_tests` with PHPUnit replaced by a stub."""
@@ -1377,7 +1402,10 @@ cmd_test() { printf 'FULL-SUITE\n'; return "$FULL_STATUS"; }
 
 declare -A covered_by=( ["inc/a.php:1"]="AlphaTest::test_one" )
 suite=test config=.config/phpunit.xml.dist prefix=""
-narrow=0 wide=0 fallbacks=0
+narrow=0 wide=0 fallbacks=0 ungreen=0
+# Declared by `cmd_counterfactual` and read by both helpers: which subsets have
+# been proved green on their own.
+declare -A subset_green=()
 
 if _run_covering_tests "inc/a.php:1" "$config" "$prefix"; then
 	printf 'status=0\n'
@@ -1436,6 +1464,7 @@ PROJECT_ROOT="$ROOT"
 run_sh() { return 0; }
 cmd_test() { printf 'FULL-SUITE\n'; return 0; }
 declare -A covered_by=()
+declare -A subset_green=()
 suite=test config=.config/phpunit.xml.dist prefix=""
 narrow=0 wide=0 fallbacks=0
 _run_covering_tests "inc/a.php:1" "$config" "$prefix" && printf 'status=0\n'
@@ -1452,6 +1481,118 @@ printf 'narrow=%s wide=%s fallbacks=%s\n' "$narrow" "$wide" "$fallbacks"
         # No filter was built, so this is not a fallback: it is the path the
         # report's silence leaves.
         self.assertIn("narrow=0 wide=1 fallbacks=0", result.stdout)
+
+    def run_proved_path(self, subset_failures: str, full_suite_status: int = 0) -> str:
+        """The command's order: prove the subset, substitute, then ask.
+
+        The stub records the first line of the source file every time it is
+        asked to run PHPUnit, so the log says what the tree looked like when
+        each run started. That is the whole of R1: the proof has to see the tree
+        as it stands, and the run that answers has to see the substitution.
+        """
+        script = """
+set -u
+source "$LIB"
+PROJECT_ROOT="$ROOT"
+ROOT_DIR="$ROOT"
+mkdir -p "$ROOT_DIR/.cache" "$ROOT_DIR/inc"
+printf '%s\n' "$PRE_IMAGE" > "$ROOT_DIR/inc/a.php"
+: > "$ROOT_DIR/.cache/seen"
+
+# The stub stands in for PHPUnit and answers the same way both times: the
+# difference between the two runs is the tree, not the command.
+run_sh() {
+	if [[ "$1" == *--filter=* ]]; then
+		sed -n 1p "$ROOT_DIR/inc/a.php" >> "$ROOT_DIR/.cache/seen"
+		printf '<testsuites><testsuite name="" tests="1" failures="%s"/></testsuites>\\n' \\
+			"$SUBSET_FAILURES" > "$ROOT_DIR/.cache/counterfactual-junit.xml"
+		[[ "$SUBSET_FAILURES" == "0" ]] && return 0
+		return 1
+	fi
+	return 0
+}
+cmd_test() { printf 'FULL-SUITE\\n'; return "$FULL_STATUS"; }
+
+declare -A covered_by=( ["inc/a.php:1"]="AlphaTest::test_one" )
+declare -A subset_green=()
+suite=test config=.config/phpunit.xml.dist prefix=""
+narrow=0 wide=0 fallbacks=0 ungreen=0
+
+_prove_covering_subset "inc/a.php:1" "$config" "$prefix" || true
+sed -i '1s/(bool)/(int)/' "$ROOT_DIR/inc/a.php"
+if _run_covering_tests "inc/a.php:1" "$config" "$prefix"; then
+	printf 'status=0\\n'
+else
+	printf 'status=%s\\n' "$?"
+fi
+printf 'narrow=%s wide=%s fallbacks=%s ungreen=%s\\n' "$narrow" "$wide" "$fallbacks" "$ungreen"
+printf 'seen:\\n'
+cat "$ROOT_DIR/.cache/seen"
+"""
+        return self.run_script(
+            script,
+            SUBSET_FAILURES=subset_failures,
+            FULL_STATUS=str(full_suite_status),
+            PRE_IMAGE=self.PRE_IMAGE,
+        )
+
+    def test_a_subset_that_fails_on_its_own_is_not_reported_as_a_kill(self) -> None:
+        # R1. The subset fails with the tree exactly as it stands, so its
+        # failure says nothing about a substitution — and a non-zero exit is
+        # read as a *kill*, which is a pass, so the gate would be satisfied by a
+        # fact about the test order.
+        out = self.run_proved_path("1")
+        self.assertIn("status=0", out)
+        self.assertIn("narrow=0 wide=1 fallbacks=0 ungreen=1", out)
+        self.assertIn("do not pass on their own", out)
+
+    def test_the_subset_is_proved_before_the_substitution_is_in_the_tree(self) -> None:
+        # The order is the point: a proof taken after the substitution would be
+        # a proof about the mutated tree, which is the tree it exists to
+        # distrust.
+        out = self.run_proved_path("0")
+        seen = out.split("seen:", 1)[1].strip().splitlines()
+        self.assertEqual(seen, [self.PRE_IMAGE, self.SUBSTITUTED], seen)
+        # And a subset proved green is still the one that answers.
+        self.assertIn("narrow=1 wide=0 fallbacks=0 ungreen=0", out)
+
+    def test_one_proof_covers_every_line_that_shares_the_subset(self) -> None:
+        # The cache is keyed on the filter string, which *is* the subset: eleven
+        # more lines covered by the same tests pay nothing, which is what makes
+        # the proof affordable on a twelve-line diff.
+        script = """
+set -u
+source "$LIB"
+PROJECT_ROOT="$ROOT"
+ROOT_DIR="$ROOT"
+mkdir -p "$ROOT_DIR/.cache"
+: > "$ROOT_DIR/.cache/seen"
+run_sh() {
+	if [[ "$1" == *--filter=* ]]; then
+		printf 'run\\n' >> "$ROOT_DIR/.cache/seen"
+		printf '<testsuites><testsuite name="" tests="1"/></testsuites>\\n' \\
+			> "$ROOT_DIR/.cache/counterfactual-junit.xml"
+		return 0
+	fi
+	return 0
+}
+cmd_test() { return 0; }
+declare -A covered_by=(
+	["inc/a.php:1"]="AlphaTest::test_one"
+	["inc/a.php:2"]="AlphaTest::test_one"
+)
+declare -A subset_green=()
+suite=test config=.config/phpunit.xml.dist prefix=""
+narrow=0 wide=0 fallbacks=0 ungreen=0
+_prove_covering_subset "inc/a.php:1" "$config" "$prefix" || true
+_prove_covering_subset "inc/a.php:2" "$config" "$prefix" || true
+_run_covering_tests "inc/a.php:1" "$config" "$prefix" || true
+_run_covering_tests "inc/a.php:2" "$config" "$prefix" || true
+printf 'runs=%s narrow=%s ungreen=%s\\n' "$(grep -c . "$ROOT_DIR/.cache/seen")" "$narrow" "$ungreen"
+"""
+        out = self.run_script(script)
+        # One proof and two substitutions. Without the cache it is four runs.
+        self.assertIn("runs=3 narrow=2 ungreen=0", out)
 
 
 if __name__ == "__main__":
