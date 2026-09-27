@@ -1105,6 +1105,8 @@ class CounterfactualMarkerBehaviourTest(unittest.TestCase):
 
     MARKED = "if ( (bool) $x ) { // counterfactual: equivalent — the operand is an int"
     GAP = "if ( false === $x ) { // counterfactual: a gap — nothing reaches this"
+    BLOCK = "if ( (bool) $x ) { /* counterfactual: equivalent — false is in the reason */"
+    IN_STRING = "$s = '// counterfactual: equivalent'; if ( (bool) $x ) {"
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -1133,6 +1135,18 @@ class CounterfactualMarkerBehaviourTest(unittest.TestCase):
             line.split(":", 1) for line in result.stdout.splitlines() if ":" in line
         )
         return out["code"], out["marker"]
+
+    def comment_only(self, line: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c",
+             'source "$LIB"; printf "%s" "$(_counterfactual_comment_only "$LINE")"'],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), LINE=line),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
 
     def test_a_marked_line_reports_equivalent_and_the_reason(self) -> None:
         code, marker = self.parse(self.MARKED)
@@ -1218,6 +1232,84 @@ class CounterfactualMarkerBehaviourTest(unittest.TestCase):
         # And a marker the suite contradicted is reported, not silently dropped:
         # a classification the next reader will believe is worth a line.
         self.assertIn("the marker claims equivalent", body)
+
+    def test_a_block_comment_is_a_marker_and_its_reason_is_not_code(self) -> None:
+        # R2, by probe. Read from a `/* … */`, the marker used to be found while
+        # the reason stayed inside the "code", so the pattern list matched
+        # `false` → `true` — a word in the sentence — ahead of the `(bool)` the
+        # line actually carried. The gate then applied one mutation while the
+        # classification spoke about another.
+        code, marker = self.parse(self.BLOCK)
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertIn("false is in the reason", marker)
+        self.assertNotIn("*/", marker, "the comment's terminator is not the reason")
+        self.assertEqual(code, "if ( (bool) $x ) { ")
+        self.assertIn("(bool)", code)
+        self.assertNotIn("false", code)
+
+    def test_a_block_comment_leaves_the_code_after_it_alone(self) -> None:
+        # The code is what surrounds the comment, not what precedes it: dropping
+        # the tail would be the R3 defect one turn further along, and the
+        # `(bool)` it hides here is the only substitutable thing on the line.
+        code, marker = self.parse(
+            "/* counterfactual: equivalent — two comments' worth on one line */"
+            " if ( (bool) $x ) {"
+        )
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertEqual(code, " if ( (bool) $x ) {")
+
+    def test_a_marker_inside_a_string_literal_is_not_the_comment(self) -> None:
+        # R3, by probe. The `//` the stripper found was inside a string literal,
+        # so everything after it — including the `(bool)` the line had been
+        # changed for — was discarded and the line was silently not substituted.
+        # A substitution expected and not seen reads exactly like a kill.
+        code, marker = self.parse(self.IN_STRING)
+        self.assertEqual(marker, "")
+        self.assertEqual(code, self.IN_STRING)
+        self.assertIn("(bool)", code, "the token after the string is still code")
+
+    def test_an_escaped_quote_does_not_end_the_string(self) -> None:
+        # `\'` inside a single-quoted PHP string is an escape. A scan that ended
+        # the string at the backslash would read the rest of the line as code
+        # and find a `//` that is not there.
+        code, marker = self.parse(
+            r"$s = 'it\'s'; // counterfactual: equivalent — an escaped quote"
+        )
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertEqual(code, r"$s = 'it\'s'; ")
+
+    def test_an_apostrophe_in_a_double_quoted_string_is_not_a_string(self) -> None:
+        # The other half of the same reading, and the one a quote-counting
+        # heuristic gets wrong.
+        code, marker = self.parse(
+            """$x = "it's fine"; // counterfactual: equivalent — an apostrophe"""
+        )
+        self.assertTrue(marker.startswith("equivalent\t"), marker)
+        self.assertEqual(code, """$x = "it's fine"; """)
+
+    def test_a_token_that_only_the_comment_carries_is_counted(self) -> None:
+        # R3's third answer, kept because the first two cannot cover everything:
+        # the reason is prose, and prose can name a token the substitution list
+        # knows. Nothing is substituted on such a line — and it is a number in
+        # the report rather than an absence, because an absence reads exactly
+        # like a line that was asked about and answered.
+        self.assertEqual(
+            self.comment_only(
+                "if ( $x ) { // counterfactual: equivalent — the (bool) case"
+            ),
+            "(bool)",
+        )
+
+    def test_a_line_whose_code_carries_the_token_is_not_counted(self) -> None:
+        self.assertEqual(
+            self.comment_only(
+                "if ( (bool) $x ) { // counterfactual: equivalent — false in the reason"
+            ),
+            "",
+        )
+
+    def test_an_unmarked_line_is_not_counted(self) -> None:
+        self.assertEqual(self.comment_only("if ( false === $x ) {"), "")
 
 
 # A PHPUnit XML coverage report, cut to the two sections that matter. The
