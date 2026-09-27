@@ -974,7 +974,21 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
         self.assertIn("not in this project any more", result.stderr)
         self.assertFalse((self.root / self.JOURNAL).exists())
 
+    def test_doctor_reports_a_stale_journal_and_names_the_repair(self) -> None:
+        self.seed(
+            current=self.SUBSTITUTED, mutated=self.SUBSTITUTED, original=self.PRE_IMAGE
+        )
+        result = self.run_harness("doctor")
+        output = result.stdout + result.stderr
+        self.assertIn("STALE", output)
+        self.assertIn(self.JOURNAL, output)
+        self.assertIn("bin/harness counterfactual", output)
+        # The file it names is the one from the journal, not a list of thirteen.
+        self.assertIn("inc/core.php", output)
 
+    def test_doctor_is_silent_without_a_journal(self) -> None:
+        result = self.run_harness("doctor")
+        self.assertNotIn("STALE", result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
@@ -1059,6 +1073,11 @@ class CounterfactualJournalMechanismTest(unittest.TestCase):
         self.assertIn("COUNTERFACTUAL_JOURNAL_REL", failure)
         self.assertIn("counterfactual: equivalent", failure)
 
+    def test_doctor_reports_a_journal_and_names_the_command(self) -> None:
+        doctor = self.text[self.text.index("cmd_doctor() {"):]
+        doctor = doctor[: doctor.index("\n}\n")]
+        self.assertIn("COUNTERFACTUAL_JOURNAL_REL", doctor)
+        self.assertIn("bin/harness counterfactual", doctor)
 
 
 if __name__ == "__main__":

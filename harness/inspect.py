@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Thirteen checks, each read from files and compared, none of which runs anything.
+Fourteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -11,7 +11,7 @@ version is in a header, a constant and two manifests. The package name is in a
 docblock. The slug is in a directory name and again in `composer.json`. When they
 disagree, nothing anywhere says so.
 
-Nine of the thirteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of the fourteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -20,6 +20,11 @@ in `composer.json`. Each of those describes something the harness installs or
 reads and that nothing compared to reality, which is how the floor came to
 promise a strictness the code did not have, and how six themes came to advertise
 a PHP version that has never existed.
+
+The fourteenth is not a declaration at all: it is a leftover. A `counterfactual`
+run that was killed leaves its substitution in a project's source file, and the
+gates after it report on a tree nobody edited — a phantom finding, then a
+phantom survivor, which is where the time goes.
 
 `doctor` reports these. It does not fail on them: a check that fires wrongly in a
 push gate is worse than no check, and these earn the gate by being trusted first.
@@ -120,6 +125,13 @@ FRONT_END_SHADOWS = (
 # not files.
 _SCRIPT_FILE_REFERENCE = re.compile(r"(?<![\w.-])\.config/([A-Za-z0-9._/-]+)")
 
+# The journal the runtime writes before it substitutes a line, and removes after
+# it puts the line back (DESIGN.md section 5, `cmd_counterfactual`). Under
+# `.cache/` because that directory is gitignored in every project — which is
+# also why nothing else reports it: it never shows up in `git status`, and the
+# only evidence of a killed run is a source file that is not what it was.
+COUNTERFACTUAL_JOURNAL = ".cache/counterfactual-journal"
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -150,6 +162,7 @@ def inspect(project: Project) -> list[Finding]:
         _scripts_name_files_that_exist,
         _front_end_toolchain_agrees_with_the_scripts,
         _php_floor_declaration_agrees,
+        _counterfactual_journal_left_behind,
     ):
         found.extend(check(project))
     return found
@@ -622,5 +635,44 @@ def _php_floor_declaration_agrees(project: Project) -> list[Finding]:
             f"{composer!r} — one of the two is wrong, and the generated "
             "PHPCompatibility `testVersion` follows the header",
             where,
+        )
+    ]
+
+
+# --- 14 · a counterfactual run that was killed mid-substitution --------------
+# `cmd_counterfactual` substitutes one token on one changed line, runs the
+# suite, and puts the line back — and it now journals the pre-image first, so
+# the *next* run can repair what a kill left behind. This is the report that
+# saves the next run from being necessary: without it the first symptom is a
+# `lint` finding in a file nobody edited, and the second is a `counterfactual`
+# survivor on a line that is already a mutation. Both were chased in the raise
+# this comes from, and the journal was two directories from the symptom.
+#
+# Named with the file and the line rather than merely present: "a journal
+# exists" sends the reader looking, and the four-line journal already knows.
+def _counterfactual_journal_left_behind(project: Project) -> list[Finding]:
+    journal = project.root / COUNTERFACTUAL_JOURNAL
+    if not journal.is_file():
+        return []
+    try:
+        lines = journal.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    where = "an unnamed line"
+    if lines and lines[0].strip():
+        where = lines[0].strip()
+        # Four lines: file, line number, the substitution, the pre-image. A
+        # journal cut short by a full disk is still a journal, and it still
+        # names the file.
+        if len(lines) >= 2 and lines[1].strip():
+            where = f"{where}:{lines[1].strip()}"
+    return [
+        Finding(
+            "counterfactual-journal",
+            f"a counterfactual run was killed with its substitution still in the "
+            f"tree ({where}), so that line may not be what git recorded. Repair "
+            "with `bin/harness counterfactual`, which restores the pre-image "
+            "before it reads the diff",
+            COUNTERFACTUAL_JOURNAL,
         )
     ]

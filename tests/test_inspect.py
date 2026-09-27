@@ -575,5 +575,63 @@ class PhpFloorDeclarationTest(InspectFixture):
         self.assertEqual(self.checks(Project.load(project.root), "php-floor"), [])
 
 
+class CounterfactualJournalTest(InspectFixture):
+    """A killed run leaves a substituted line in a project's tree.
+
+    `.cache/` is gitignored everywhere, so the journal never appears in
+    `git status` and nothing but this check knows it is there. What the check
+    reports has to name the file and the line: "a journal exists" sends the
+    reader looking at thirteen projects, and the four-line journal already
+    knows which one.
+    """
+
+    def seed(self, project: Project, where: str = "inc/core.php", line: str = "42") -> None:
+        self.write(
+            project,
+            I.COUNTERFACTUAL_JOURNAL,
+            # file, line number, the substituted line, the pre-image — the four
+            # fields `cmd_counterfactual` writes.
+            f"{where}\n{line}\n( (int) $v ? 1 : 0 )\n( (bool) $v ? 1 : 0 )\n",
+        )
+
+    def test_a_seeded_journal_is_reported(self) -> None:
+        project = self.plugin()
+        self.seed(project)
+        found = self.checks(project, "counterfactual-journal")
+        self.assertEqual(len(found), 1)
+        self.assertIn("inc/core.php:42", found[0].detail)
+        self.assertIn(I.COUNTERFACTUAL_JOURNAL, found[0].where)
+
+    def test_the_report_names_the_command_that_repairs_it(self) -> None:
+        project = self.plugin()
+        self.seed(project)
+        (found,) = self.checks(project, "counterfactual-journal")
+        self.assertIn("bin/harness counterfactual", found.detail)
+
+    def test_a_project_with_no_journal_is_not_reported(self) -> None:
+        project = self.plugin()
+        self.assertEqual(self.checks(project, "counterfactual-journal"), [])
+
+    def test_a_truncated_journal_still_reports(self) -> None:
+        # The runtime writes four lines and removes the file; a journal cut
+        # short by a full disk says only that a run died there. That is still
+        # worth saying, and it must not crash the check.
+        project = self.plugin()
+        self.write(project, I.COUNTERFACTUAL_JOURNAL, "inc/core.php\n")
+        (found,) = self.checks(project, "counterfactual-journal")
+        self.assertIn("inc/core.php", found.detail)
+
+    def test_the_journal_path_is_the_runtime_s_own(self) -> None:
+        # Two files, one name. The runtime writes it, this reads it, and a
+        # disagreement is the report never firing.
+        runtime = (
+            Path(__file__).resolve().parent.parent
+            / "sources/common/runtime/bin__harness"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            f'COUNTERFACTUAL_JOURNAL_REL="{I.COUNTERFACTUAL_JOURNAL}"', runtime
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

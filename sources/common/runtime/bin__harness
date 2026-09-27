@@ -2436,6 +2436,26 @@ cmd_doctor() {
 			printf '  git hooks NOT wired — run: bin/harness setup\n'
 		fi
 	fi
+	# A killed `counterfactual` leaves its substitution in a project's file, and
+	# every gate after that reports on a tree nobody edited: the next `lint` a
+	# phantom finding, the next `counterfactual` a phantom survivor. Reported
+	# here because this is the only command that runs before the gates and asks
+	# nothing of the diff — and because the symptom is two directories away from
+	# the cause, which is what made it expensive the first time.
+	if [[ -f "$PROJECT_ROOT/$COUNTERFACTUAL_JOURNAL_REL" ]]; then
+		local journal_file journal_line
+		journal_file="$(sed -n '1p' "$PROJECT_ROOT/$COUNTERFACTUAL_JOURNAL_REL" 2>/dev/null || true)"
+		journal_line="$(sed -n '2p' "$PROJECT_ROOT/$COUNTERFACTUAL_JOURNAL_REL" 2>/dev/null || true)"
+		step "counterfactual journal"
+		printf '  STALE %s\n' "$COUNTERFACTUAL_JOURNAL_REL"
+		if [[ -n "$journal_file" ]]; then
+			printf '  it names %s%s\n' "$journal_file" "${journal_line:+:$journal_line}"
+		fi
+		printf '  A previous `counterfactual` run was killed while it had a substitution in\n'
+		printf '  the tree, so a source file may not be what git last recorded.\n'
+		printf '  Repair: bin/harness counterfactual — it restores the pre-image from the\n'
+		printf '  journal before it reads the diff.\n'
+	fi
 	# Reported because nothing else does. `composer install` prints advisories
 	# while it works and then scrolls them away, and no gate reads them: a
 	# project can carry a known-vulnerable dependency through every green run.
