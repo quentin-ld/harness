@@ -26,6 +26,19 @@ wp-content/plugins/<slug>/bin/harness <command>  # lint, test, mutation, pot, zi
 
 {{FLEET_TABLE}}
 
+## Two files are called `bin/harness`
+
+`harness/bin/harness` is the generator's **launcher** — five lines,
+`exec env PYTHONPATH=… python3 -m harness` — and it runs the generator itself.
+`sources/common/runtime/bin__harness` in that repository is the **runtime**: the
+template `sync` renders into every project as
+`wp-content/plugins|themes/<slug>/bin/harness`, which is what a project's gates,
+hooks and `composer.json` scripts call. When a document, a commit message or a
+round register says `bin/harness` **without a path**, it means the runtime; when
+it means the launcher it says `harness/bin/harness` or `./bin/harness` from the
+generator checkout. Getting this backwards sends a session to a five-line shell
+script looking for a gate.
+
 ## Before you edit
 
 1. Name the project and read its `AGENTS.md`.

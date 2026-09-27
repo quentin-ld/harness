@@ -170,6 +170,35 @@ class SourceIntegrityTest(FixtureMixin):
             for kind in source.scope:
                 self.assertIn(kind, (ALL, "plugin", "theme"), source.dest)
 
+    def test_no_source_template_carries_an_execute_bit(self) -> None:
+        """B4 — the two files called `bin/harness`, told apart by their mode.
+
+        `sources/common/runtime/bin__harness` is a template: `sync` renders it
+        into every project as that project's `bin/harness`, and gives the
+        rendered copy its mode from `SourceFile.mode`. An execute bit on the
+        template is a second declaration of a fact the source already carries, in
+        a place no project can see -- and it is the shape the name confusion
+        takes in file form, because the file that *is* called `bin/harness` in
+        this checkout is the launcher, which is a different program.
+
+        Measured before writing it:
+        `chmod +x sources/common/runtime/bin__harness` left the suite green, 579
+        tests.
+        """
+        offenders = sorted(
+            str(path.relative_to(SOURCES_DIR))
+            for path in SOURCES_DIR.rglob("*")
+            if path.is_file() and path.stat().st_mode & 0o111
+        )
+        self.assertEqual(
+            offenders,
+            [],
+            "templates under sources/ are rendered, and the rendered file's mode "
+            "comes from SourceFile.mode; an execute bit here says nothing about "
+            "any project, and on bin__harness it is how the runtime gets mistaken "
+            "for the launcher of the same name",
+        )
+
     def test_merge_templates_are_json_objects(self) -> None:
         for source in by_class(MERGE):
             data = json.loads((SOURCES_DIR / source.src).read_text(encoding="utf-8"))

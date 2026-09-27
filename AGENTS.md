@@ -48,6 +48,19 @@ Two kinds of target are generated: **projects** (plugins and themes) and the
 Reasonix resolves skills from the workspace root only, so the fleet control
 plane has to live at the site — see ADR 0001.
 
+**Two files are called `bin/harness`, and a register that names it means one of
+them.** `harness/bin/harness` is the **launcher**: five lines,
+`exec env PYTHONPATH=… python3 -m harness`, and it runs *this* repository.
+`sources/common/runtime/bin__harness` is the **runtime**: the template `sync`
+renders into every project as that project's `bin/harness`, which is what a
+project's gates, hooks and `composer.json` scripts call. A round register, a
+skill or a commit message that says `bin/harness` means the runtime — the
+template here, the generated file there — unless it says the launcher. The
+template carries no execute bit, deliberately: `sync` gives the rendered copy
+its mode from `SourceFile.mode` (`tests/test_sources.py` fails on a bit here),
+so a bit on the template would be a second declaration of a fact the source
+already carries, in the file a reader finds first.
+
 A plugin and a theme are not the same harness (ADR 0009): a plugin carries the
 full test layer, a theme carries none of it. Everything else — the runtime, the
 hooks, the skills, the lint gates and the build — is identical. A template that
