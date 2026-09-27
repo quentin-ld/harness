@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from harness import render as R
+from harness import inspect
 from harness.project import Project
 from harness.site import SITE_AGENTS_BLOCK, site_facts, site_sources
 from harness.skilldoc import SkillDoc
@@ -448,6 +449,177 @@ class FleetSkillTest(FixtureMixin):
     def test_no_destination_collides_across_classes(self) -> None:
         collisions = destination_collisions(for_project(self.make_project("plugin")))
         self.assertEqual(collisions, set())
+
+
+class ToolchainFloorSourcesTest(FixtureMixin):
+    """The files that carry the toolchain floor (ADR 0017, ADR 0018, ADR 0019).
+
+    These assert the *templates*, not a project's copy: the floor is only a floor
+    if the generated ruleset names the standards and the generated PHPStan config
+    includes the rule packages, and a template that quietly stopped doing either
+    would leave thirteen projects quietly weaker.
+    """
+
+    def make_project_with(self, kind: str, *relatives: str) -> Project:
+        """A fixture project, with the named files created first."""
+        project = self.make_project(kind)
+        for relative in relatives:
+            path = project.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}\n", encoding="utf-8")
+        return Project.load(project.root)
+
+    def template(self, dest: str) -> str:
+        matches = [source for source in SOURCES if source.dest == dest]
+        self.assertEqual(len(matches), 1, f"expected one source for {dest}")
+        return (SOURCES_DIR / matches[0].src).read_text(encoding="utf-8")
+
+    def render(self, dest: str, project: Project) -> str:
+        return R.render_tokens(self.template(dest), project.facts("0.0.0"))
+
+    def test_the_phpstan_config_is_generated_and_its_hatch_is_seeded(self) -> None:
+        # The pair matters: `owned` alone would destroy the project's own
+        # parameters, and a seed alone is what drifted in the first place.
+        classes = {source.dest: source.klass for source in SOURCES}
+        self.assertEqual(classes[".config/phpstan.neon"], OWNED)
+        self.assertEqual(classes[".config/phpstan-project.neon"], SEED)
+
+    def test_the_generated_phpstan_config_includes_the_hatch(self) -> None:
+        # A seed nothing includes is a file the project edits to no effect.
+        self.assertIn(
+            "phpstan-project.neon", self.render(".config/phpstan.neon", self.make_project("theme"))
+        )
+
+    def test_the_generated_phpstan_config_names_the_floor(self) -> None:
+        rendered = self.render(".config/phpstan.neon", self.make_project("plugin"))
+        for include in (
+            "szepeviktor/phpstan-wordpress/extension.neon",
+            "phpstan/phpstan-strict-rules/rules.neon",
+            "phpstan/phpstan-deprecation-rules/rules.neon",
+        ):
+            with self.subTest(include=include):
+                self.assertIn(include, rendered)
+        self.assertIn("level: 8", rendered)
+
+    def test_a_plugin_gets_its_analysis_bootstrap_named(self) -> None:
+        project = self.make_project_with("plugin", ".config/phpstan-bootstrap.php")
+        rendered = R.render_tokens(self.template(".config/phpstan.neon"), project.facts("0.0.0"))
+        self.assertIn("    bootstrapFiles:\n        - phpstan-bootstrap.php", rendered)
+
+    def test_a_theme_does_not_name_a_bootstrap_it_does_not_have(self) -> None:
+        rendered = self.render(".config/phpstan.neon", self.make_project("theme"))
+        self.assertNotIn("bootstrapFiles", rendered)
+
+    def test_phpstan_is_told_the_same_php_as_the_ruleset(self) -> None:
+        # PHPStan analyses against the PHP it is *running on* — 8.4 in this
+        # container — unless `phpVersion` says otherwise, so a project's declared
+        # floor would go unchecked while PHPCompatibilityWP checked the
+        # declaration. Two tools, two languages. The value comes from the same
+        # fact `testVersion` does, so they cannot disagree.
+        for kind in ("plugin", "theme"):
+            facts = self.make_project(kind).facts("0.0.0")
+            rendered = R.render_tokens(
+                self.template(".config/phpstan.neon"), facts
+            )
+            major, minor = facts["PROJECT_PHP_MIN"].split(".")[:2]
+            with self.subTest(kind=kind):
+                self.assertIn(
+                    f"phpVersion: {major}{int(minor):02d}00", rendered
+                )
+                self.assertIn(
+                    f'testVersion" value="{facts["PROJECT_PHP_MIN"]}-"',
+                    self.render(".config/phpcs.xml", self.make_project(kind)),
+                )
+
+    def test_the_generated_phpcs_ruleset_names_the_floor(self) -> None:
+        rendered = self.render(".config/phpcs.xml", self.make_project("plugin"))
+        for rule in ("WordPress", "PHPCompatibilityWP", "VariableAnalysis"):
+            with self.subTest(rule=rule):
+                self.assertIn(f'<rule ref="{rule}"/>', rendered)
+
+    def test_the_package_merge_declares_what_it_supersedes(self) -> None:
+        # `split_harness_directives` also refuses a template that writes and
+        # deletes one key, so running it here makes that a suite failure.
+        for kind in ("plugin", "theme"):
+            project = self.make_project_with(kind, "package.json")
+            sources = [
+                source
+                for source in for_project(project)
+                if source.dest == "package.json" and source.klass == MERGE
+            ]
+            self.assertEqual(len(sources), 1, kind)
+            patch = json.loads(
+                R.render_tokens(
+                    (SOURCES_DIR / sources[0].src).read_text(encoding="utf-8"),
+                    project.facts("0.0.0"),
+                )
+            )
+            body, remove = R.split_harness_directives(patch)
+            with self.subTest(kind=kind):
+                self.assertNotIn("x-harness", body)
+                self.assertIn("lint-js", remove["scripts"])
+                self.assertIn("zip-theme", remove["scripts"])
+                self.assertIn("eslint", remove["devDependencies"])
+                # Nothing front-end is declared — that is the shape that
+                # inherits the tool's rules instead of shadowing them. The
+                # `prettier` *key* goes too, because it names a package the
+                # project no longer has.
+                self.assertNotIn("devDependencies", body)
+                self.assertNotIn("prettier", body)
+                self.assertEqual(remove[R.ROOT], ["prettier"])
+                for name in (
+                    "@wordpress/eslint-plugin",
+                    "@wordpress/prettier-config",
+                    "@wordpress/stylelint-config",
+                    "prettier",
+                ):
+                    self.assertIn(name, remove["devDependencies"])
+
+    def test_the_inspector_and_the_merge_agree_on_the_shadows(self) -> None:
+        # Two lists of the same thing is the drift this fleet keeps finding, and
+        # `inspect.py` cannot read a merge template at run time: it runs against
+        # a project, not against `sources/`.
+        for kind in ("plugin", "theme"):
+            project = self.make_project_with(kind, "package.json")
+            source = next(
+                source
+                for source in for_project(project)
+                if source.dest == "package.json" and source.klass == MERGE
+            )
+            patch = json.loads(
+                R.render_tokens(
+                    (SOURCES_DIR / source.src).read_text(encoding="utf-8"),
+                    project.facts("0.0.0"),
+                )
+            )
+            body, remove = R.split_harness_directives(patch)
+            with self.subTest(kind=kind):
+                self.assertEqual(
+                    sorted(remove["devDependencies"]),
+                    sorted(inspect.FRONT_END_SHADOWS),
+                )
+                # And the template declares none of them, which is the whole
+                # point: `inspect` reports a declaration, the merge deletes it.
+                self.assertNotIn("devDependencies", body)
+
+    def test_a_theme_supersedes_the_test_scripts_it_does_not_have(self) -> None:
+        # A generated script is a statement that the project has the thing it
+        # runs, and a theme has no test layer (ADR 0009).
+        rendered_sources = {
+            source.dest: source
+            for source in for_project(self.make_project_with("theme", "package.json"))
+            if source.dest == "package.json"
+        }
+        patch = json.loads(
+            R.render_tokens(
+                (SOURCES_DIR / rendered_sources["package.json"].src).read_text(encoding="utf-8"),
+                self.make_project("theme").facts("0.0.0"),
+            )
+        )
+        _, remove = R.split_harness_directives(patch)
+        for name in ("test", "test:js", "test:e2e", "test:integration"):
+            with self.subTest(name=name):
+                self.assertIn(name, remove["scripts"])
 
 
 if __name__ == "__main__":

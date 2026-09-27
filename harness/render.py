@@ -14,6 +14,16 @@ TOKEN_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 BLOCK_START = "<!-- harness:start -->"
 BLOCK_END = "<!-- harness:end -->"
 
+# The one top-level key a merge template may use for *instructions* rather than
+# for content. It is consumed by the sync engine and never reaches a project
+# file, which is why it is reserved: a project's own key with this name would be
+# deleted on the next sync.
+HARNESS_KEY = "x-harness"
+
+# The removal path that names the document itself rather than an object inside
+# it, for a key like `prettier` that sits at the top level.
+ROOT = "."
+
 # Headings that end a document's body. A README without a managed region gets
 # one inserted before the earliest of these it has, so the section lands with
 # the other reference material instead of after the colophon. Nothing depends
@@ -157,21 +167,9 @@ def merge_json(document: str, patch: dict[str, Any]) -> str:
     Existing key order is preserved and new keys are appended, so a synced file
     keeps a reviewable diff instead of a reshuffle.
     """
-    if document.strip():
-        try:
-            data = json.loads(document)
-        except json.JSONDecodeError as exc:
-            raise RenderError(f"target is not valid JSON: {exc}") from exc
-    else:
-        data = {}
-
-    if not isinstance(data, dict):
-        raise RenderError("merge target must be a JSON object")
-
+    data = _as_object(document)
     merged = _deep_merge(data, patch)
-    indent = detect_indent(document)
-    trailing = "\n" if document.endswith("\n") or not document else ""
-    return json.dumps(merged, indent=indent, ensure_ascii=False) + trailing
+    return _dump(merged, document)
 
 
 def json_contains(document: str, patch: dict[str, Any]) -> bool:
@@ -185,3 +183,118 @@ def json_contains(document: str, patch: dict[str, Any]) -> bool:
     if not isinstance(data, dict):
         return False
     return _deep_contains(data, patch)
+
+
+def _as_object(document: str) -> dict[str, Any]:
+    """The document as a JSON object, or ``{}`` when it is empty."""
+    if not document.strip():
+        return {}
+    try:
+        data = json.loads(document)
+    except json.JSONDecodeError as exc:
+        raise RenderError(f"target is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise RenderError("merge target must be a JSON object")
+    return data
+
+
+def _dump(data: dict[str, Any], document: str) -> str:
+    """Re-render a merged document in the target's own indentation."""
+    indent = detect_indent(document)
+    trailing = "\n" if document.endswith("\n") or not document else ""
+    return json.dumps(data, indent=indent, ensure_ascii=False) + trailing
+
+
+def split_harness_directives(
+    patch: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, list[str]]]:
+    """Separate what a merge template writes from what it asks to be deleted.
+
+    ``{ "scripts": {...}, "x-harness": { "remove": { "scripts": ["lint-js"] } } }``
+    becomes the patch to merge, and ``{"scripts": ["lint-js"]}``. The reserved
+    key never reaches the target file.
+
+    A template that writes and deletes the same key is refused rather than
+    resolved by ordering: it is a mistake in the template, and silently picking
+    a winner is how the mistake reaches thirteen projects.
+    """
+    body = dict(patch)
+    directives = body.pop(HARNESS_KEY, None)
+    if directives is None:
+        return body, {}
+    if not isinstance(directives, dict):
+        raise RenderError(f"{HARNESS_KEY} must be an object")
+
+    unknown = sorted(set(directives) - {"remove"})
+    if unknown:
+        raise RenderError(
+            f"unknown {HARNESS_KEY} directive(s): {', '.join(unknown)}"
+        )
+
+    declared = directives.get("remove", {})
+    if not isinstance(declared, dict):
+        raise RenderError(f"{HARNESS_KEY}.remove must be an object")
+
+    remove: dict[str, list[str]] = {}
+    for path, names in declared.items():
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise RenderError(
+                f"{HARNESS_KEY}.remove.{path} must be a list of key names"
+            )
+        # `.` is the document itself, for a key that sits at the top level rather
+        # than inside a named object — `prettier` is the one that mattered: it
+        # names a package, and the merge no longer declares that package, so the
+        # key has to go with it or Prettier resolves a config that is not there.
+        written = body.get(path) if path != ROOT else body
+        if isinstance(written, dict):
+            both = sorted(set(names) & set(written))
+            if both:
+                raise RenderError(
+                    f"{HARNESS_KEY}.remove.{path} and the merge both name "
+                    f"{', '.join(both)}; a template cannot write and delete one key"
+                )
+        remove[str(path)] = list(names)
+    return body, remove
+
+
+def _node_for(data: dict[str, Any], path: str) -> dict[str, Any] | None:
+    """The object a removal path names, or ``None``. `.` is the document."""
+    node = data if path == ROOT else data.get(path)
+    return node if isinstance(node, dict) else None
+
+
+def outstanding_removals(document: str, remove: dict[str, list[str]]) -> list[str]:
+    """Which declared deletions the document still needs. ``[]`` when none do."""
+    if not remove or not document.strip():
+        return []
+    data = _as_object(document)
+    still: list[str] = []
+    for path in sorted(remove):
+        node = _node_for(data, path)
+        if node is None:
+            continue
+        still.extend(f"{path}.{name}" for name in remove[path] if name in node)
+    return still
+
+
+def remove_keys(document: str, remove: dict[str, list[str]]) -> tuple[str, list[str]]:
+    """Delete exactly the named keys. Returns ``(text, deleted)``.
+
+    Untouched when there is nothing to delete, so a merge that only writes does
+    not reformat the file that was already right.
+    """
+    if not remove or not document.strip():
+        return document, []
+    data = _as_object(document)
+    deleted: list[str] = []
+    for path in sorted(remove):
+        node = _node_for(data, path)
+        if node is None:
+            continue
+        for name in remove[path]:
+            if name in node:
+                del node[name]
+                deleted.append(f"{path}.{name}")
+    if not deleted:
+        return document, []
+    return _dump(data, document), deleted

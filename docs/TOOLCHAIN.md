@@ -31,7 +31,6 @@ Read with `REQUIREMENTS.md` R5 and R6, which is what this discharges.
 | `phpstan/phpstan-deprecation-rules` | `^2.0` | calls to deprecated WordPress and PHP API |
 | `phpcompatibility/phpcompatibility-wp` | `^2.1` | the declared PHP floor, enforced |
 | `sirbrillig/phpcs-variable-analysis` | `^2.11` | unused and undefined variables |
-| `automattic/vipwpcs` | `^3.0` | WordPress.com VIP's standard, the strictest published |
 | `phpunit/phpunit` | `^9.6` | **pinned deliberately** — see below |
 | `yoast/phpunit-polyfills` | `^2.0` | so one suite runs across PHPUnit versions |
 | `infection/infection` | `^0.35` | the only objective detector of a tautological test |
@@ -40,14 +39,54 @@ Read with `REQUIREMENTS.md` R5 and R6, which is what this discharges.
 
 | package | range | why |
 |---|---|---|
-| `@wordpress/scripts` | any | the bundle, lint, format and Vitest, all of it WordPress's |
+| `@wordpress/scripts` | any | the bundle, lint, format and Vitest, all of it WordPress's — and the rules, which a project does **not** re-declare |
 | `vitest` · `vite` · `jsdom` | as `@wordpress/scripts` needs | the JS unit suite; `test-unit-js` resolves them from the project |
+
+### What is deliberately **not** declared, and why
+
+`eslint`, `stylelint`, `prettier`, `@wordpress/eslint-plugin`,
+`@wordpress/prettier-config` and `@wordpress/stylelint-config` — and the
+`"prettier"` key that names the last one. Every one of them is something
+`@wordpress/scripts` already ships, and a project's copy is the one that wins:
+`wp-scripts` resolves `eslint` from the project, and `wp-scripts format` exits 1
+unless the resolved package is named `wp-prettier`. A project pinning its own
+`@wordpress/eslint-plugin` installs a second copy of the ruleset that the config
+being used does not read.
+
+Declaring them is not merely redundant, it is a resolution hazard. Both halves
+were measured while applying ADR 0017, in that order:
+
+```
+# 1. the peer conflicts — three of them carry peers
+npm error Found: @wordpress/stylelint-config@24.2.0
+npm error dev @wordpress/stylelint-config@"^26.0.0" from the root project
+npm error Conflicting peer dependency: stylelint@17.15.0
+npm error   peer stylelint@"^17.14.1" from @wordpress/stylelint-config@26.0.0
+
+# 2. and the one that does not still breaks `format`
+$ npx wp-scripts format probe.js
+Incompatible version of Prettier was found in your project
+You need to install the 'wp-prettier' package to get code formatting compliant
+with the WordPress coding standards.
+```
+
+The second one is the interesting one. `@wordpress/prettier-config` peers only on
+`prettier >= 3`, which sounds harmless — but declaring it makes npm hoist a
+**bare** `prettier` to the root to satisfy that peer, and a root `prettier` is
+exactly what `wp-scripts format` refuses. Four projects failed the probe that
+way. So `prettier` is on the removal list **and** the `"prettier"` key goes with
+it: with neither, `wp-scripts format` passes `--config` to the
+`@wordpress/prettier-config` its own tree resolves, which is the same config by
+the same vendor, and there is nothing left to disagree.
+
+They are all on the merge's removal list instead, and `harness/inspect.py`
+reports one that comes back.
 
 ### Behind both
 
 | | |
 |---|---|
-| PHPStan level | **8**, declared in `.config/phpstan.neon` |
+| PHPStan level | **8**, in a **generated** `.config/phpstan.neon` (ADR 0018); a project's exceptions go in `.config/phpstan-project.neon` |
 | Container | DDEV, PHP 8.4, MariaDB 11.8, WP-CLI 2.12.0 |
 | Composer plugins answered | `dealerdirect/phpcodesniffer-composer-installer: true` · `infection/extension-installer: false` |
 
@@ -67,6 +106,8 @@ not a dependency bump. `yoast/phpunit-polyfills` is what makes that sustainable.
 **The audit's additions are on the floor now.** The owner's instruction was
 unambiguous — *"all linters should be pushed to max, because it's agent that need
 to solve it"* — so the tools are installed everywhere and the level is 8.
+*Installed* was all they were until ADR 0017: the generated ruleset referenced
+none of them. See "The raise to the published maximum" below.
 
 `bleedingEdge` is **not** on, and that is a measurement rather than a preference.
 Levels were costed against updatronix, the reference project, before any of this
@@ -163,7 +204,7 @@ happened while writing step 3. Nothing is changed on an unmeasured project now.
 ## What the checks do with this
 
 `harness/inspect.py` compares declarations against reality and `doctor` reports.
-Four of its eight checks are floor-related or become so:
+Eight of its twelve checks are floor-related or become so:
 
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
@@ -176,6 +217,21 @@ Four of its eight checks are floor-related or become so:
   (section 8). It matters most for the six deferred projects: they are deferred
   *because* they carry this, and adoption should say so rather than sync a
   harness on top of a toolchain that ignores it.
+- **`phpstan-floor`** and **`phpcs-floor`** — the generated config no longer
+  names what the floor installs. Added with ADR 0017, and they are the checks
+  that would have caught the whole problem: `phpcs -i` listed `PHPCompatibilityWP`
+  and `VariableAnalysis` in every project while the generated ruleset referenced
+  `WordPress` alone, and `phpstan-strict-rules` was installed in all thirteen and
+  included in none.
+- **`script-target`** — a `package.json` script naming a `.config/` file the
+  project does not have. `legacy-toolchain` looks for the *files*; the residue
+  ADR 0019 was written for is the *references* to files a migration deleted, and
+  a reference is not a file.
+- **`front-end-shadow`** and **`front-end-version`** — a front-end devDependency
+  that shadows what `@wordpress/scripts` ships, or one that disagrees with the
+  range `@wordpress/scripts` pins. Measured before ADR 0017: three majors of
+  `@wordpress/eslint-plugin`, two of `stylelint`, and five projects resolving a
+  bare `prettier`, which stops `wp-scripts format` outright.
 
 The rest check declarations that have nothing to do with the toolchain but the
 same failure mode: a PHPUnit suite naming a directory with no test in it, a
@@ -244,6 +300,124 @@ Two `.distignore` rules, both learned by shipping a broken archive:
 `cmd_zip` therefore **verifies the archive it just built**, anchored to the
 archive root, and fails on a leak. It is the only reason the second rule was
 caught — nothing about the command's exit status said so.
+
+## The raise to the published maximum (ADR 0017, 0018, 0019)
+
+The floor above installed the strict packages from the day it was written, and
+the generated configuration referenced none of them. `.config/phpcs.xml` named
+`WordPress` alone, so its `testVersion` was inert — PHPCompatibility is a
+standard that has to be referenced, not a config that switches on — and
+`.config/phpstan.neon` included only `szepeviktor/phpstan-wordpress`. The
+packages were on the floor and nothing ran them.
+
+ADR 0017 wires them in: `PHPCompatibilityWP` and `VariableAnalysis` into the
+generated PHPCS ruleset, `phpstan-strict-rules` and
+`phpstan-deprecation-rules` into a generated `.config/phpstan.neon` (ADR 0018).
+`WordPressVIPMinimum` is **out**, and `automattic/vipwpcs` with it: it is written
+for WordPress.com VIP hosting and it fires on a plain child theme, so the package
+leaves the floor list and every `composer.json` rather than sitting installed and
+referenced by nothing.
+
+### What the raise costs, measured before anything was changed
+
+This is step 3 of "Raising the floor" below, run on all thirteen. The gate
+columns are the fleet's state and they are green — the WPCS `WordPress` ruleset
+reports 0 errors everywhere and PHPStan level 8 reports 0 everywhere.
+
+| project | kind | phpcs gate | phpcs +strict | phpstan gate | phpstan +strict |
+|---|---|---|---|---|---|
+| updatronix | plugin | 0 | **2** | 0 | **167** |
+| updatronix-pro | plugin | 0 | 0 | 0 | **58** |
+| zenpress | plugin | 0 | 0 | 0 | **13** |
+| anrh-theme | theme | 0 | **21** | 0 | **82** |
+| atelierdudome-theme | theme | 0 | 0 | 0 | 0 |
+| basecoat | theme | 0 | **4** | 0 | 0 |
+| basecoat-gp | theme | 0 | **5** | 0 | 0 |
+| holdmywp-theme | theme | 0 | 0 | 0 | **25** |
+| holidayinarles-theme | theme | 0 | 0 | 0 | **6** |
+| le-bal-des-temps-daeli-theme | theme | 0 | **25** | 0 | **17** |
+| peashup-theme | theme | 0 | 0 | 0 | **43** |
+| tdf-theme | theme | 0 | **8** | 0 | **66** |
+| trolinenn-theme | theme | 0 | 0 | 0 | 0 |
+| **total** | | **0** | **65** → **0** | **0** | **477** → **221** |
+
+The 221 is a dated reading, not a threshold: measured 2026-09-26, `anrh-theme`
+at 54 and `updatronix` at 167, the other eleven at zero.
+`docs/strictness-round.md` carries the per-project record and the method.
+
+phpcs counts are errors. The strict ruleset also raises warnings — 121 across the
+fleet — and a warning does not fail the gate, because `ignore_warnings_on_exit`
+is 1.
+
+**The phpcs column turned out not to be a cost at all.** 63 of the 65 were one
+declaration: six themes carried `Requires PHP: 5.7` in `style.css` — a PHP
+release that has never existed — beside `"php": ">=7.4"` in `composer.json`, and
+`testVersion` follows the header. PHPCompatibilityWP reported every `void` return
+type, every nullable type and every `mb_chr()` call against a floor those themes
+never claimed to support and could not have run on. The fix was to correct seven
+one-word declarations, not to rewrite 63 call sites. The remaining 2 were real:
+one left-associative ternary in `updatronix`, deprecated in PHP 7.4 and removed
+in 8.0, now parenthesised — the sniff's own advice.
+
+Both halves are now **0 across all thirteen**, and the check that would have
+caught the declaration is `php-floor` in `harness/inspect.py`.
+
+Measured with `phpcs --report=json` over each project's own lint paths against
+the generated ruleset plus the two standards, and `phpstan --error-format=json
+--memory-limit=1024M` over its own analysis paths against a temporary config
+including the two rule packages. Both gate columns are 0, which is the fleet's
+current state.
+
+**The 477 is one shape, not 477 defects.** Every finding carries a
+`phpstan-strict-rules` identifier, and seven of them are almost the whole story:
+
+| identifier | fleet | what it is |
+|---|---|---|
+| `empty.notAllowed` | 139 | `empty()` is asked what it means; the strict rule wants an explicit comparison |
+| `cast.useless` | 107 | a cast the type system already knows the answer to |
+| `booleanNot.exprNotBoolean` | 74 | a value that is truthy rather than `true`, negated |
+| `ternary.condNotBoolean` | 48 | the same, in a ternary |
+| `if.condNotBoolean` | 47 | the same, in an `if` |
+| `booleanAnd.leftNotBoolean` · `.rightNotBoolean` | 19 · 15 | the same, in a conjunction |
+| the remaining nine identifiers | 28 | `arrayFilter.strict`, `staticMethod.dynamicCall`, `varTag.type`, `property.notFound`, `elseif.condNotBoolean`, `booleanOr.left`/`.rightNotBoolean`, `notEqual.notAllowed`, `function.strict` |
+
+**`phpstan-deprecation-rules` contributed zero findings in all thirteen
+projects.** That is worth knowing on its own: nothing in this fleet calls a
+deprecated WordPress or PHP API today. It stays on the floor because the first
+such call should fail a gate rather than be found later.
+
+### The same pass, on the front-end side
+
+`@wordpress/scripts` is uniform at **36.0.0** in all thirteen. What it resolves
+underneath it is not:
+
+| | plugins | themes |
+|---|---|---|
+| `eslint` | 9.39.5, 9.39.5, **8.57.1** (`zenpress`) | 9.39.2 · 9.39.4 · 9.39.5 |
+| `@wordpress/eslint-plugin` | 25.9.0, 25.9.0, **22.22.0** (`zenpress`) | 27.0.0 |
+| `stylelint` | **16.26.1** | **17.15.0** |
+| `@wordpress/stylelint-config` | 24.2.0, 24.2.0, **23.42.0** (`zenpress`) | 26.0.0 |
+| `prettier` | `wp-prettier@3.9.6` | `wp-prettier@3.9.6` in five, **bare `prettier`** in five |
+
+Three major versions of `@wordpress/eslint-plugin` and two of `stylelint` in one
+fleet is three rulesets and two stylelint majors wearing one command name,
+depending on which copy resolved first in each project.
+
+The fix is the npm half of the floor doing **less**, not more: those packages are
+what `@wordpress/scripts` already ships, and a project's own copy is the one that
+wins. So they are on the merge's removal list rather than in its
+`devDependencies` — measured above, five projects resolved a bare `prettier`,
+which makes `wp-scripts format` exit 1 rather than format, and declaring
+`@wordpress/stylelint-config` back fails `npm install` outright. See "What is
+deliberately not declared" above.
+
+What the fleet keeps declaring is `@wordpress/scripts`, and one pointer beside
+it: `@wordpress/prettier-config` plus the `"prettier"` key that names it.
+
+The leftovers are ADR 0019's: `tdf-theme`'s `package.json` declared `build-js`,
+`build-css`, `build-i18n`, `zip-theme` and `lint-js`, each pointing at a
+`.config/*.js` the migration deleted, and the `merge` class could not remove
+them. It can now.
 
 ---
 

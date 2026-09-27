@@ -52,7 +52,7 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Twenty-two sources, plus every skill under `sources/skills/` (twelve today). The
+Twenty-four sources, plus every skill under `sources/skills/` (twelve today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
 
@@ -67,6 +67,7 @@ records: a plugin carries a test layer and a theme does not.
 | owned | `bin/check-prose-drift.php` | all | |
 | owned | `bin/check-test-antipatterns.php` | all | |
 | owned | `.config/phpcs.xml` | all | |
+| owned | `.config/phpstan.neon` | all | the level and the includes, not the project's parameters |
 | owned | `.githooks/pre-commit`, `pre-push`, `pre-release` | all | |
 | owned | `.agents/docs/DISTILLATION.md` | all | |
 | owned | `.agents/docs/audit-checklists.md` | all | |
@@ -82,10 +83,13 @@ records: a plugin carries a test layer and a theme does not.
 | merge | `package.json` | theme | file already exists |
 | lines | `.distignore`, `.gitignore` | all | appends what is missing |
 | seed | `.config/phpcs-project.xml` | all | written once, then yours |
+| seed | `.config/phpstan-project.neon` | all | written once, then yours |
 
 `seed` then `block` on one destination is the only pair allowed to share a file,
 and the order is the contract: the skeleton leaves empty markers and the block
-fills them.
+fills them. `.config/phpstan.neon` and `.config/phpstan-project.neon` are two
+destinations, not one file with two sources: the generated one *includes* the
+seeded one, which is the same pair `phpcs.xml` and `phpcs-project.xml` make.
 
 ### What a theme does not receive
 
@@ -99,8 +103,8 @@ runtime says so in one place, `_require_test_layer`.
 
 Everything else is identical: the runtime, the three hooks, the twelve skills,
 `AGENTS.md`, `workflow.md`, `README.md`, the merges, `.distignore`, `.gitignore`,
-both `.config/phpcs*` files, both `bin/check-*.php` scripts, the site control
-plane and every lint gate.
+both `.config/phpcs*` files, **both `.config/phpstan*` files**, both
+`bin/check-*.php` scripts, the site control plane and every lint gate.
 
 The two scaffolds were added for themes in stage 4 and removed here. The comment
 that used to justify them is preserved in `harness/sources.py`, above the
@@ -138,9 +142,66 @@ Do these in sequence. Each one has a check next to it.
    `composer run lint:php`, and `npm run test:all` must all run.
 5. **Clear WPCS.** `harness lint:fix` first, then the rest by hand. Zero, not
    "mostly zero": the pre-commit hook runs it.
-6. **Clear PHPStan.** `harness lint`. Add `scanFiles` stubs or a targeted ignore
-   in `.config/phpstan.neon` for a third-party dependency's types, never a blanket
-   exclusion.
+6. **Move the project's PHPStan parameters, then clear PHPStan.** Do this one
+   **before** the first `sync`, not after. `.config/phpstan.neon` is generated
+   (ADR 0018), so the first sync replaces it and anything the project put there
+   goes with it: its `ignoreErrors`, its `scanFiles`, its `scanDirectories`.
+   Write them into `.config/phpstan-project.neon` first — the seed only writes a
+   file that is absent, so a project that has one keeps it. `level` and
+   `bootstrapFiles` stay behind: the generated file owns those two, and a plugin
+   gets its bootstrap named for it because `Project` can see the file.
+
+   Then `harness lint`. A third-party dependency's types get `scanFiles` stubs or
+   a targeted `ignoreErrors` entry **in `.config/phpstan-project.neon`**, never a
+   blanket exclusion, and never in the generated file.
+
+   **How the strict findings are cleared, and the four traps in doing it.** The
+   rules are `phpstan-strict-rules` (`empty`, truthiness, loose comparison) and
+   PHPCompatibility, so the fix is an explicit comparison, and the shape of it
+   depends on the type:
+
+   | the value is | write |
+   |---|---|
+   | `array` | `array() === $x` / `array() !== $x` |
+   | `int\|false`, `string\|false` | `false === $x` |
+   | `string` | `'' !== $x` |
+   | `mixed` | `(bool) $x`, or `isset( $x ) && '' !== $x` when the key may be absent |
+   | `object\|false\|null` | `instanceof` the class — narrowing one branch leaves the others |
+   | `preg_match()` | `1 === preg_match( … )` |
+
+   And the four things that bite:
+
+   1. **Wilful `(bool)` casts hide type information.** `! empty( $x )` narrowed a
+      `mixed` to non-empty, and `foreach ( $x … )` was fine; `! (bool) $x` does not,
+      and the loop then reports `foreach.nonIterable`. When a value is `mixed`
+      because its helper is untyped, **type the helper** — a native return type is
+      the fix the floor actually asks for, and it removes the finding and its
+      consequences together.
+   2. **A cast can become useless the moment you add the type.** Give the helper
+      `: bool` and every `(bool) $helper()` beside it turns into `cast.useless`.
+      Do both halves in one pass.
+   3. **Replacing `empty()` on a superglobal turns a check into a read.** WPCS
+      exempts `isset()`/`empty()` — they only *look*. An explicit read of
+      `$_POST[…]` is then flagged twice (unslashed, unsanitized), so the fix is
+      `sanitize_text_field( wp_unslash( … ) )` into a local, compared after — plus a
+      `phpcs:ignore WordPress.Security.NonceVerification.Missing` that **says why**,
+      on the line that reads. The same file usually has the precedent already.
+   4. **`empty()` and `'' ===` are not the same test.** `empty( '0' )` is true and
+      `empty( 0 )` is true, so `'' === $x` changes behaviour for both. Where it
+      matters — a version string, a timestamp, a flag — keep the `'0'` and `0`
+      cases in the comparison rather than trading a gate for a subtle bug.
+   5. **`! (bool) ( $x ?? null )` is the safe default, not the final answer.** It
+      is exactly `empty( $x )` for every `$x`, including an absent one, which is
+      why it is the right first move for a whole file. But where the value cannot
+      be absent the `?? null` is *redundant* and `nullCoalesce.variable` says so,
+      and where the type is already known the cast can be `useless`. Rewrite the
+      `empty()`s first, then simplify what PHPStan names — one pass of each, in
+      that order, is cheaper than guessing per site.
+
+      For `$matches` out of `preg_match()`, use `array() === $matches`: the
+      narrowing is the point, and it is what makes `$matches[1]` on the next line
+      a known key again.
+
 7. **Write the tests — for a plugin.** An integration suite at minimum,
    asserting something that could actually fail. A config pointing at a
    directory with no test in it is worse than no config — see section 5. A
@@ -166,6 +227,11 @@ half that breaks:
   `chokidar`, `chalk`, `autoprefixer`, `postcss`, `postcss-combine-media-query`,
   `postcss-merge-rules`, `postcss-sort-media-queries`, `css-declaration-sorter`,
   `sass`
+- `automattic/vipwpcs` from `require-dev` (ADR 0017). It is written for
+  WordPress.com VIP hosting rather than for a project that ships anywhere, and it
+  fired on a plain GeneratePress child theme. Nothing references the standard, so
+  the package leaves the floor list and the manifest together — installed and
+  unreferenced is the state the removal exists to end.
 - `"type": "module"` from `package.json`, left over from the ESM build scripts
 - the old output directory (`assets/css/`, `assets/js/` when it only held output)
 
@@ -185,12 +251,32 @@ The project's **own** test files stay: peashup-theme's `tests/js/` and the four
 themes' `tests/Integration/` are the project's work, and the split removes the
 layer, not the files.
 
-The generated scripts are the same kind of removal. A merge only adds or
-overrides the keys it declares, so a theme whose `package.json` or
-`composer.json` still names `test:js`, `test:e2e`, `test`, `test:integration`
-or `harness:mutation` keeps those keys through a sync. They exit 0 (the runtime
-guard), but a generated script is a statement that the project has the thing it
-runs, so the migration deletes them.
+**The superseded script names are now the merge's job, not a hand step** (ADR
+0019). Adding keys was all a merge could do, so `tdf-theme` kept `lint-js`,
+`lint-scss`, `build-css`, `build-js`, `build-i18n`, `lint-php`, `watch`,
+`watch-scss`, `zip-theme` and `default` pointing at `.config/*.js` files the
+migration had deleted — and one of thirteen projects is where "the migration
+deletes them" stops being true. `x-harness.remove` in the package.json merge
+deletes them, on a list of names rather than a pattern, and reports each one.
+
+The same list carries the front-end devDependencies that shadow what
+`@wordpress/scripts` ships — `eslint`, `stylelint`, `prettier`,
+`@wordpress/eslint-plugin`, `@wordpress/stylelint-config`, and the
+`eslint-plugin-*` and `eslint-config-prettier` a project declared for itself.
+Removing the shadow is what makes the project use the tool's own rules: measured
+before the change, the fleet ran three majors of `@wordpress/eslint-plugin` and
+two of `stylelint` behind one command name, and five projects resolved a bare
+`prettier`, which makes `wp-scripts format` exit 1 rather than format.
+
+They are **removed rather than re-declared**, and the merge declares no
+front-end package at all beside `@wordpress/scripts`. Declaring one is not a
+milder version of the same mistake: three of them carry a peer (`eslint`;
+`stylelint` and `stylelint-scss`; `prettier`), so re-declaring one against a lock
+holding an older major fails `npm install` outright — and the one whose peer is
+harmless, `@wordpress/prettier-config`, still makes npm hoist a **bare**
+`prettier` to the root, which is what stops `wp-scripts format` running. The
+`"prettier"` key goes with it, since it names a package the project no longer
+has.
 
 ---
 
@@ -211,6 +297,8 @@ passing. None was visible to a gate. They are the reason to read this file.
 | `composer.json` named after a different project | theme | hand-copied during a pilot; `composer validate` passes | step 1 |
 | `.config/.phpunit.result.cache` untracked and unignored | themes | it is a cache, so it looks intentional | step 9 |
 | a `.gitignore` with duplicate entries across 400 lines | several | nobody reads a gitignore | step 9 |
+| `Requires PHP: 5.7` in `style.css`, beside `"php": ">=7.4"` in `composer.json` | six themes | PHP 5.7 has never existed, so nothing could be incompatible with it, and nothing compared the header to `composer.json`. It reported 63 findings the moment the generated ruleset referenced PHPCompatibilityWP — every one of them a construct the code legitimately uses on 7.4 | step 6, and `php-floor` in `harness/inspect.py` |
+| JS formatted by a plain `prettier`, not WordPress's fork | four projects | the project resolved a bare `prettier`, so the files matched what the project had and the linter agreed with itself. The moment `wp-prettier` won, `prettier/prettier` reported 105 problems in one project alone — the WordPress space-inside-parentheses style the linter had been claiming to enforce all along | step 4, `npm run format` |
 
 Two of these are general lessons rather than one-off mistakes:
 
@@ -227,8 +315,8 @@ Both look like configuration, so both look deliberate.
 
 ## 6. Checks worth encoding
 
-`harness doctor` reports drift, replicas and gaps today. These are the checks the
-defect table implies, in the order they would catch the most:
+`harness doctor` reports these. All six are implemented — `harness/inspect.py`
+runs them, and check names in its output match the list:
 
 1. A PHPUnit config whose `<directory>` holds no `*Test.php`.
 2. `composer.json` `name` not matching the project's own slug.
@@ -237,13 +325,18 @@ defect table implies, in the order they would catch the most:
 5. A `composer.lock` older than its `composer.json`.
 6. `phpunit_dir` detected but no test config anywhere.
 
-None of these is implemented yet. They are cheap, they are all readable without
-running anything, and each one would have caught something in section 5.
+They are cheap, they are all readable without running anything, and each one
+caught something in section 5. Five more have joined them, for the same reason —
+a declaration and its use are two things and nothing compared them: the standards
+the generated PHPCS ruleset references, the rule packages the generated PHPStan
+config includes, a script naming a file the project does not have, a front-end
+package that shadows or disagrees with `@wordpress/scripts`, and a `.config/`
+entry pointing at a file that no longer exists.
 
-They are also the shortest path to the one requirement with no mechanism behind
-it. The owner's stated goal is to express a need and be confident in the result
+That is the shortest path to the one requirement with no mechanism behind it. The
+owner's stated goal is to express a need and be confident in the result
 (`REQUIREMENTS.md` R28), and confidence is a property of coverage of the failure
-modes. Section 5 is the failure modes, measured. Six checks would close six of
+modes. Section 5 is the failure modes, measured. Twelve checks close a dozen of
 them in an afternoon; a new platform would not close any.
 
 ---

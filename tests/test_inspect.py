@@ -326,5 +326,254 @@ class PhpstanLevelTest(InspectFixture):
         self.assertEqual(self.checks(self.plugin(), "phpstan-level"), [])
 
 
+class ToolchainFloorTest(InspectFixture):
+    """The floor is files, and files drift (ADR 0017, ADR 0018, ADR 0019).
+
+    Each of these four checks exists because the harness installed something and
+    nothing compared the project to it: the strict rule packages were installed
+    and included nowhere, the strict standards were installed and referenced
+    nowhere, and a script naming a file the project does not have went unreported
+    because a *reference* to a deleted file is not a file.
+    """
+
+    def test_a_phpstan_config_missing_the_rule_packages_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpstan.neon",
+            "includes:\n"
+            "    - ../vendor/szepeviktor/phpstan-wordpress/extension.neon\n"
+            "\nparameters:\n    level: 8\n",
+        )
+        found = self.checks(project, "phpstan-floor")
+        self.assertEqual(len(found), 2)
+        self.assertTrue(all("rules.neon" in f.detail for f in found))
+
+    def test_a_phpstan_config_carrying_the_floor_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpstan.neon",
+            "includes:\n"
+            + "".join(f"    - {include}\n" for include in I.PHPSTAN_FLOOR_INCLUDES)
+            + "\nparameters:\n    level: 8\n",
+        )
+        self.assertEqual(self.checks(project, "phpstan-floor"), [])
+
+    def test_no_phpstan_config_is_not_this_checks_business(self) -> None:
+        self.assertEqual(self.checks(self.theme(), "phpstan-floor"), [])
+
+    def test_a_phpcs_ruleset_missing_the_standards_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpcs.xml",
+            '<?xml version="1.0"?>\n<ruleset name="x">\n\t<rule ref="WordPress"/>\n</ruleset>\n',
+        )
+        found = self.checks(project, "phpcs-floor")
+        self.assertEqual(
+            sorted(f.detail.split("'")[1] for f in found),
+            ["PHPCompatibilityWP", "VariableAnalysis"],
+        )
+
+    def test_a_phpcs_ruleset_carrying_the_floor_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpcs.xml",
+            '<?xml version="1.0"?>\n<ruleset name="x">\n'
+            + "".join(f'\t<rule ref="{rule}"/>\n' for rule in I.PHPCS_FLOOR_RULES)
+            + "</ruleset>\n",
+        )
+        self.assertEqual(self.checks(project, "phpcs-floor"), [])
+
+    def test_a_wordpress_core_reference_does_not_satisfy_the_wordpress_rule(self) -> None:
+        # The comparison keeps the closing quote for exactly this: `WordPress-Core`
+        # is a different standard from `WordPress`, which is Core + Extra + Docs.
+        project = self.theme()
+        self.write(
+            project,
+            ".config/phpcs.xml",
+            '<?xml version="1.0"?>\n<ruleset name="x">\n\t<rule ref="WordPress-Core"/>\n'
+            "\t<rule ref=\"PHPCompatibilityWP\"/>\n"
+            "\t<rule ref=\"VariableAnalysis\"/>\n</ruleset>\n",
+        )
+        found = self.checks(project, "phpcs-floor")
+        self.assertEqual([f.detail.split("'")[1] for f in found], ["WordPress"])
+
+    def test_a_script_naming_a_missing_config_file_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {
+                    "name": "basecoat",
+                    "scripts": {"build-js": "node .config/esbuild-js.js"},
+                    "devDependencies": {},
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        found = self.checks(project, "script-target")
+        self.assertEqual(len(found), 1)
+        self.assertIn(".config/esbuild-js.js", found[0].detail)
+
+    def test_a_script_naming_a_file_that_exists_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(project, ".config/esbuild-js.js", "// still here\n")
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {"scripts": {"build-js": "node .config/esbuild-js.js"}}, indent=2
+            )
+            + "\n",
+        )
+        self.assertEqual(self.checks(project, "script-target"), [])
+
+    def test_a_generated_script_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {
+                    "scripts": {
+                        "lint": "wp-scripts lint-js --max-warnings=0 assets/src",
+                        "build": "wp-scripts build index=assets/src/index.js",
+                        "harness": "bash bin/harness",
+                        "make:pot": "composer run make:pot",
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.assertEqual(self.checks(project, "script-target"), [])
+
+    def test_a_shadowing_devdependency_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps({"devDependencies": {"eslint": "^9.39.2"}}, indent=2) + "\n",
+        )
+        self.write(
+            project,
+            "node_modules/@wordpress/scripts/package.json",
+            json.dumps(
+                {"dependencies": {"@wordpress/eslint-plugin": "^27.0.0"}}, indent=2
+            )
+            + "\n",
+        )
+        found = self.checks(project, "front-end-shadow")
+        self.assertEqual(len(found), 1)
+        self.assertIn("eslint", found[0].detail)
+
+    def test_the_peer_carrying_config_packages_are_shadows(self) -> None:
+        # Declaring one installs a second copy of a ruleset the tool already
+        # ships, and each carries a peer: `@wordpress/stylelint-config` wants
+        # `stylelint` and `stylelint-scss` at the root. Measured — it makes
+        # `npm install` fail with ERESOLVE against a lock holding stylelint 16,
+        # and `@wordpress/prettier-config` makes npm hoist a *bare* prettier,
+        # which is what stops `wp-scripts format` running at all.
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {
+                    "devDependencies": {
+                        "@wordpress/eslint-plugin": "^27.0.0",
+                        "@wordpress/prettier-config": "^4.56.0",
+                        "@wordpress/stylelint-config": "^26.0.0",
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        found = self.checks(project, "front-end-shadow")
+        self.assertEqual(len(found), 3)
+
+    def test_declaring_nothing_is_the_correct_shape(self) -> None:
+        # `@wordpress/scripts` ships its own copies, so a project that declares
+        # no front-end package at all is what "inherit the tool's rules" means.
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps({"devDependencies": {"@wordpress/scripts": "^36.0.0"}}, indent=2)
+            + "\n",
+        )
+        self.assertEqual(self.checks(project, "front-end-shadow"), [])
+
+    def test_a_shadow_is_reported_without_node_modules(self) -> None:
+        # The shadow list is what the merge deletes, and it is knowable without
+        # reading `node_modules` — so this fires on a fresh clone too.
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps({"devDependencies": {"eslint": "^9.0.0"}}, indent=2) + "\n",
+        )
+        self.assertEqual(len(self.checks(project, "front-end-shadow")), 1)
+
+
+class PhpFloorDeclarationTest(InspectFixture):
+    """One number, declared twice, nothing comparing them (check 13)."""
+
+    def test_a_header_that_disagrees_with_composer_is_reported(self) -> None:
+        project = self.theme()
+        # PHP 5.7 has never existed, and the code uses `void` return types.
+        self.write(
+            project,
+            "style.css",
+            THEME_STYLE.replace(
+                "Text Domain:  basecoat", "Requires PHP: 5.7\nText Domain:  basecoat"
+            ),
+        )
+        project = Project.load(project.root)
+        self.write(
+            project,
+            "composer.json",
+            json.dumps({"require": {"php": ">=7.4"}}, indent=2) + "\n",
+        )
+        found = self.checks(Project.load(project.root), "php-floor")
+        self.assertEqual(len(found), 1)
+        self.assertIn("5.7", found[0].detail)
+        self.assertIn("7.4", found[0].detail)
+        self.assertEqual(found[0].where, "style.css")
+
+    def test_the_two_agreeing_is_not_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "style.css",
+            THEME_STYLE.replace(
+                "Text Domain:  basecoat", "Requires PHP: 7.4\nText Domain:  basecoat"
+            ),
+        )
+        project = Project.load(project.root)
+        self.write(
+            project,
+            "composer.json",
+            json.dumps({"require": {"php": ">=7.4"}}, indent=2) + "\n",
+        )
+        self.assertEqual(self.checks(Project.load(project.root), "php-floor"), [])
+
+    def test_a_project_with_only_one_declaration_is_not_reported(self) -> None:
+        # Nothing to compare is not a contradiction.
+        project = self.theme()
+        self.write(
+            project,
+            "composer.json",
+            json.dumps({"require": {"php": ">=7.4"}}, indent=2) + "\n",
+        )
+        self.assertEqual(self.checks(Project.load(project.root), "php-floor"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

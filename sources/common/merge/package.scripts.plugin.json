@@ -17,5 +17,37 @@
 		"test:e2e": "bash bin/harness e2e",
 		"test:js": "bash bin/harness test:js",
 		"zip": "bash bin/harness zip"
+	},
+	"x-harness": {
+		"remove": {
+			".": [
+				"prettier"
+			],
+			"scripts": [
+				"lint-js",
+				"lint-scss",
+				"build-css",
+				"build-js",
+				"build-i18n",
+				"lint-php",
+				"watch",
+				"watch-scss",
+				"zip-theme",
+				"default"
+			],
+			"devDependencies": [
+				"eslint",
+				"stylelint",
+				"prettier",
+				"@wordpress/eslint-plugin",
+				"@wordpress/prettier-config",
+				"@wordpress/stylelint-config",
+				"eslint-config-prettier",
+				"eslint-plugin-import",
+				"eslint-plugin-jsx-a11y",
+				"eslint-plugin-prettier",
+				"eslint-plugin-react"
+			]
+		}
 	}
 }

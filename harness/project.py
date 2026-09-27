@@ -52,6 +52,12 @@ class Project:
     main_file: str
     text_domain: str
     php_min: str
+    # The PHP floor as two separate declarations. They are not required to be
+    # equal by anything but the check in `inspect.py`, and until ADR 0017 nothing
+    # compared them at all — which is how `Requires PHP: 5.7`, a version that
+    # never existed, sat beside `"php": ">=7.4"` in six themes.
+    header_php_min: str
+    composer_php_min: str
     wp_min: str
     version_const: str
     remote: str
@@ -62,6 +68,7 @@ class Project:
     has_agents: bool
     has_phpcs: bool
     has_phpstan: bool
+    has_phpstan_bootstrap: bool
     has_composer: bool
     has_package_json: bool
     has_tests: bool
@@ -128,7 +135,16 @@ class Project:
             ]
 
         text_domain = _header(header_text, "Text Domain") or root.name
-        php_min = _header(header_text, "Requires PHP") or _composer_php_min(root) or ""
+        # Both, not just the winner: the header and `composer.json` are two
+        # declarations of one thing, and nothing compared them. Six themes
+        # declared `Requires PHP: 5.7` — a version that never existed — beside
+        # `"php": ">=7.4"`, and the header won. That reported nothing until the
+        # generated ruleset started referencing PHPCompatibilityWP (ADR 0017),
+        # whose `testVersion` comes from the header, and then it reported 63
+        # findings against a floor the themes never supported.
+        header_php_min = _header(header_text, "Requires PHP") or ""
+        composer_php_min = _composer_php_min(root) or ""
+        php_min = header_php_min or composer_php_min
         wp_min = _header(header_text, "Requires at least") or ""
 
         return cls(
@@ -139,6 +155,8 @@ class Project:
             main_file=main_file,
             text_domain=text_domain,
             php_min=php_min,
+            header_php_min=header_php_min,
+            composer_php_min=composer_php_min,
             wp_min=wp_min,
             version_const=_version_const(root, main_file),
             remote=_git(root, "remote", "get-url", "origin") or "",
@@ -151,6 +169,10 @@ class Project:
             has_phpstan=(root / ".config/phpstan.neon").is_file()
             or (root / "phpstan.neon").is_file()
             or (root / "phpstan.neon.dist").is_file(),
+            # The analysis bootstrap defines the constants PHPStan cannot infer.
+            # The generated `.config/phpstan.neon` names it only when it exists,
+            # so a theme does not reference a file it does not carry.
+            has_phpstan_bootstrap=(root / ".config/phpstan-bootstrap.php").is_file(),
             has_composer=(root / "composer.json").is_file(),
             has_package_json=(root / "package.json").is_file(),
             has_tests=(root / "tests").is_dir(),
@@ -190,6 +212,17 @@ class Project:
             "PROJECT_SHAPE": self.shape,
             "PROJECT_GRAFT_SCOPE": self.rel_web_root or self.slug,
             "PROJECT_PHPUNIT_DIR": self.phpunit_dir,
+            # The PHP the code is written for, from the same declaration the
+            # generated ruleset's `testVersion` comes from.
+            "PROJECT_PHPSTAN_VERSION": _phpstan_version(self.php_min or "8.1"),
+            # The `bootstrapFiles:` block of the generated `.config/phpstan.neon`,
+            # or nothing at all. A line that renders to empty is how one template
+            # serves both kinds without a second file.
+            "PROJECT_PHPSTAN_BOOTSTRAP": (
+                "    bootstrapFiles:\n        - phpstan-bootstrap.php"
+                if self.has_phpstan_bootstrap
+                else ""
+            ),
             "PROJECT_SOURCE_DIRS": " ".join(self.source_dirs),
             "PROJECT_SOURCE_DIRS_JSON": ", ".join(
                 f'"{name}"' for name in self.source_dirs
@@ -728,6 +761,22 @@ def _identify(root: Path) -> tuple[str, str, str, str]:
         "nor a theme (no 'Theme Name:' header)"
     )
 
+
+
+def _phpstan_version(php_min: str) -> str:
+    """``8.1`` -> ``80100``, the shape PHPStan's ``phpVersion`` wants.
+
+    PHPStan otherwise analyses against the PHP it happens to be *running* on,
+    which inside this container is 8.4 — so a project declaring a floor would go
+    unchecked against it, while PHPCompatibilityWP checked the declaration. Two
+    tools, two languages. This is the one that makes them agree.
+    """
+    parts = re.findall(r"\d+", php_min or "")
+    if not parts:
+        return "80100"
+    major = int(parts[0])
+    minor = int(parts[1]) if len(parts) > 1 else 0
+    return f"{major}{minor:02d}00"
 
 def _composer_php_min(root: Path) -> str | None:
     composer = root / "composer.json"

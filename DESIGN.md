@@ -21,11 +21,11 @@ the bug.
 |---|---|
 | 0 the constraint that shapes everything | ADR 0007 |
 | 1 layers | ADR 0001, 0007, 0011 |
-| 2 ownership classes | ADR 0001, 0013 |
+| 2 ownership classes | ADR 0001, 0013, 0018, 0019 |
 | 3 backend resolution | ADR 0003, 0014 |
 | 4 gates | ADR 0002, 0009, 0010 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
-| 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016 |
+| 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017 |
 | 7 skill pipeline | ADR 0005, 0012 |
 | 8 documentation mirrors | ADR 0012 |
 | 9 the harness harnesses itself | ADR 0011, 0012 |
@@ -111,9 +111,9 @@ managed file is assigned exactly one class, of **seven** (ADR 0001, ADR 0013):
 |---|---|---|
 | `owned` | fully generated; hand edits are overwritten | `bin/harness`, `.githooks/*`, `.agents/skills/**` |
 | `block` | only the region between `<!-- harness:start -->` / `<!-- harness:end -->` is rewritten | `AGENTS.md`, `workflow.md`, `README.md` |
-| `merge` | a declared set of keys is merged into a structured file, everything else is untouched | `composer.json` `scripts`, `package.json` `scripts` |
+| `merge` | a declared set of keys is merged into a structured file, and a declared list of keys is deleted; everything else is untouched | `composer.json` `scripts`, `package.json` `scripts` and `devDependencies` |
 | `lines` | **appends** what is missing; never removes, never reorders | `.distignore`, `.gitignore` |
-| `seed` | written **once** if absent, then the project's; never rewritten, never drift | `.config/phpcs-project.xml`, `README.md` |
+| `seed` | written **once** if absent, then the project's; never rewritten, never drift | `.config/phpcs-project.xml`, `.config/phpstan-project.neon`, `README.md` |
 | `mirror` | generated from another file **in the same project** | `.agents/skills/**` → `.reasonix/skills/**` |
 | `adopt` | never written; only checked against a policy and reported as drift | — |
 
@@ -126,10 +126,21 @@ happened to every theme before this class existed. `adopt` means "never written"
 so it cannot be the class of the one file the harness must create.
 
 **`adopt` has no subject today.** Nothing in `sources.py` uses it: every file the
-harness cares about is either written or is the project's own — `.config/phpstan.neon`
-is the project's, not "adopted". The class stays in the vocabulary because
+harness cares about is either written or is the project's own. `.config/phpstan.neon`
+was its last example, and it is `owned` now (ADR 0018) — leaving it to the
+project is how the three plugins came to be on level 6 and the four themes on
+level 5 with nothing comparing them. The class stays in the vocabulary because
 deleting a word from a frozen vocabulary to make a table add up is the worse
 trade.
+
+**A `merge` may delete a key it supersedes** (ADR 0019). Adding keys alone was
+not enough: a script the harness replaced survived every sync, so `tdf-theme`
+kept `build-js`, `build-i18n` and `zip-theme` pointing at `.config/*.js` files the
+migration had already deleted. The removal list is a reserved `x-harness` key
+inside the merge template, it names keys individually — never a pattern — and it
+only ever names something the harness generated or superseded. It is reportable
+and idempotent like the rest of the class: a merge is satisfied only when the
+declared keys are present *and* the deleted ones are absent.
 
 The `block` class already existed in these repos as `<!-- graft:start -->`; it is
 generalised, not invented.
@@ -305,18 +316,58 @@ supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 
 ## 6. WordPress-native toolchain (maximum strictness)
 
-The bespoke front-end layer is removed. Every project converges on:
+**There is one toolchain, it is WordPress's, and nothing bespoke sits beside
+it.** Every project runs exactly this and nothing else:
 
-| need | tool | replaces |
-|---|---|---|
-| JS/TS build | `@wordpress/scripts` | custom `esbuild*.js`, `build.js` |
-| JS lint/format | `wp-scripts lint-js`, `wp-scripts format` | custom `eslint.js`, `prettier.config.js` |
-| CSS lint | `wp-scripts lint-style` | custom `stylelintrc.json` |
-| PHP standards | WPCS 3.x (`WordPress` ruleset, Core+Extra+Docs) | `php-cs-fixer` in themes |
-| Static analysis | PHPStan level **8** + `szepeviktor/phpstan-wordpress` + strict and deprecation rules | `level: 6` / `level: 5` |
-| i18n | `wp i18n make-pot` / `make-mo` / `make-json` / `make-php` | custom `i18n.js` |
-| Packaging | `wp dist-archive`, driven by `.distignore` | custom `zip.js`, and `wp-scripts plugin-zip` |
-| Plugin compliance | `wp plugin check` | (kept, moved off Local) |
+| need | tool |
+|---|---|
+| JS/TS build | `@wordpress/scripts` |
+| JS lint/format | `wp-scripts lint-js`, `wp-scripts format` |
+| CSS lint | `wp-scripts lint-style` |
+| PHP standards | WPCS 3.x (`WordPress` ruleset: Core + Extra + Docs) **+ `PHPCompatibilityWP` + `VariableAnalysis`** |
+| Static analysis | PHPStan level **8** + `szepeviktor/phpstan-wordpress` + `phpstan/phpstan-strict-rules` + `phpstan/phpstan-deprecation-rules`, in a **generated** `.config/phpstan.neon` |
+| i18n | `wp i18n make-pot` / `make-mo` / `make-json` / `make-php` |
+| Packaging | `wp dist-archive`, driven by `.distignore` |
+| Plugin compliance | `wp plugin check` |
+
+This table used to carry a third column naming what each tool *replaced* —
+`custom esbuild*.js`, `custom eslint.js`, `custom zip.js` — and it was read,
+more than once, as a description of what the projects still run. It is gone.
+What a migration removed is the record of a moment: it belongs in the ADRs and
+in `docs/MANIFEST.md` section 4, both of which say so in their own titles. This
+document describes the system as it is, and a cell reading `custom …` in it is a
+bug in this document.
+
+Two ways to check that without opening thirteen repositories: every
+`package.json` script in the fleet begins with `wp-scripts`, `bash bin/harness`,
+`composer` or `npm` — never `node`, `eslint`, `prettier` or `gulp` — and
+`harness/inspect.py`'s `legacy-toolchain` and `script-target` checks report
+nothing on any project.
+
+**"Maximum strictness" is a reference, not an adjective** (ADR 0017). The floor
+already installed the strict packages —
+`phpcompatibility/phpcompatibility-wp`, `sirbrillig/phpcs-variable-analysis`,
+`phpstan/phpstan-strict-rules`, `phpstan/phpstan-deprecation-rules` — and the
+generated configuration referenced none of them, so `testVersion` was inert and
+the rules were never loaded. The generated `.config/phpcs.xml` now references
+`PHPCompatibilityWP` and `VariableAnalysis`, and `.config/phpstan.neon` includes
+`phpstan-strict-rules/rules.neon` and `phpstan-deprecation-rules/rules.neon` at
+level 8 — **generated rather than hand-written** (ADR 0018), because a config no
+one owns is the config that drifted from level 6 and 5 with nothing comparing it.
+
+`WordPressVIPMinimum` is deliberately **not** in the fleet's ruleset, and
+`automattic/vipwpcs` is not installed either: the standard is written for
+WordPress.com VIP hosting rather than for a project that ships anywhere, and it
+fires on a plain child theme. Nothing references it, so the package is off the
+floor list and out of every `composer.json`. `.config/phpcs-project.xml` and
+`.config/phpstan-project.neon` are the two escape hatches; an exclusion in either
+says why, and excludes the narrowest thing that covers the case.
+
+The strict rules disagree with WordPress's own API on purpose — `get_option()`
+returns `mixed`, `$wpdb` properties are dynamic — so what they report is mostly
+the type system asking to be told something, and the fix is to type the value
+where it enters the code. What each project pays is measured and recorded in
+`docs/TOOLCHAIN.md`.
 
 **Packaging is `wp dist-archive` — for a plugin and a theme alike** (ADR 0004,
 ADR 0008). `wp-scripts plugin-zip` does not read `.distignore` at all; a second

@@ -711,7 +711,6 @@ HARNESS_DEV_REQUIREMENTS=(
 	"phpstan/phpstan-deprecation-rules:^2.0"
 	"phpcompatibility/phpcompatibility-wp:^2.1"
 	"sirbrillig/phpcs-variable-analysis:^2.11"
-	"automattic/vipwpcs:^3.0"
 	"dealerdirect/phpcodesniffer-composer-installer:^1.0"
 	"phpunit/phpunit:^9.6"
 	"yoast/phpunit-polyfills:^2.0"

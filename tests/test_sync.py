@@ -62,6 +62,25 @@ Hand-written prose that must survive every sync.
 - Never bump the version without authorization.
 """
 
+# A package.json carrying what the pre-harness toolchain left behind: scripts the
+# migration deleted the target of, a dependency that shadows what
+# `@wordpress/scripts` ships — and one key the project wrote for itself, which no
+# removal may touch.
+STALE_PACKAGE = """{
+  "name": "updatronix",
+  "scripts": {
+    "build": "wp-scripts build",
+    "lint-js": "eslint --config .config/eslint.js assets/js",
+    "zip-theme": "node .config/zip.js",
+    "deploy": "bash tools/deploy.sh"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "@wordpress/scripts": "^36.0.0"
+  }
+}
+"""
+
 
 class SyncFixture(unittest.TestCase):
     def setUp(self) -> None:
@@ -834,6 +853,97 @@ class PluginThemeSplitSyncTest(unittest.TestCase):
                 self.assertNotIn("{{", text)
         package = json.loads(self.read("package.json"))
         self.assertIn("lint", package["scripts"]["test:all"])
+
+
+class MergeRemovalTest(SyncFixture):
+    """A merge template may declare the keys it supersedes (ADR 0019).
+
+    The residue this exists for: `tdf-theme` kept eight scripts naming
+    `.config/eslint.js`, `.config/esbuild-js.js`, `.config/i18n.js` and
+    `.config/zip.js` after those files were deleted, because a merge only ever
+    added keys and nothing that reads files could see a reference to one.
+    """
+
+    def seed_the_leftovers(self) -> None:
+        (self.project_root / "package.json").write_text(
+            STALE_PACKAGE, encoding="utf-8"
+        )
+
+    def package(self) -> dict:
+        return json.loads(self.read("package.json"))
+
+    def action_for(self, result, relative: str = "package.json"):
+        return next(a for a in result.actions if a.dest == relative)
+
+    def test_a_superseded_script_is_deleted(self) -> None:
+        self.seed_the_leftovers()
+        sync_project(self.project)
+        scripts = self.package()["scripts"]
+        self.assertNotIn("lint-js", scripts)
+        self.assertNotIn("zip-theme", scripts)
+        self.assertIn("lint", scripts)
+
+    def test_a_key_the_project_wrote_is_never_on_the_list(self) -> None:
+        self.seed_the_leftovers()
+        sync_project(self.project)
+        self.assertEqual(
+            self.package()["scripts"]["deploy"], "bash tools/deploy.sh"
+        )
+
+    def test_a_shadowing_devdependency_is_deleted(self) -> None:
+        self.seed_the_leftovers()
+
+        sync_project(self.project)
+
+        package = self.package()
+        dev = package["devDependencies"]
+        self.assertNotIn("eslint", dev)
+        self.assertIn("@wordpress/scripts", dev)
+        # `wp-scripts format` requires the resolved `prettier` to be named
+        # `wp-prettier` and exits 1 otherwise, and the one `@wordpress/scripts`
+        # ships is already that alias. Declaring one here — or declaring
+        # `@wordpress/prettier-config`, which makes npm hoist a bare `prettier`
+        # to satisfy the peer — is what stops it resolving. Measured on the five
+        # projects where `format` could not run at all.
+        self.assertNotIn("prettier", dev)
+        # And the `prettier` key goes with the package it named.
+        self.assertNotIn("prettier", package)
+
+    def test_the_deletion_is_reported(self) -> None:
+        self.seed_the_leftovers()
+        detail = self.action_for(sync_project(self.project)).detail
+        self.assertIn("removed:", detail)
+        self.assertIn("scripts.lint-js", detail)
+
+    def test_a_second_sync_is_idempotent(self) -> None:
+        self.seed_the_leftovers()
+        sync_project(self.project)
+        once = self.read("package.json")
+        result = sync_project(self.project)
+        self.assertEqual(self.read("package.json"), once)
+        self.assertEqual(self.action_for(result).status, UNCHANGED)
+
+    def test_an_empty_run_reports_no_deletions(self) -> None:
+        # Nothing was stale, so nothing is announced as deleted.
+        detail = self.action_for(sync_project(self.project)).detail
+        self.assertNotIn("removed:", detail)
+
+    def test_check_reports_the_file_while_a_superseded_key_survives(self) -> None:
+        self.seed_the_leftovers()
+        sync_project(self.project)
+        data = self.package()
+        data["scripts"]["zip-theme"] = "node .config/zip.js"
+        (self.project_root / "package.json").write_text(
+            json.dumps(data, indent=2) + "\n", encoding="utf-8"
+        )
+        result = sync_project(self.project, apply=False)
+        self.assertEqual(self.action_for(result).status, UPDATED)
+
+    def test_check_mode_deletes_nothing_on_disk(self) -> None:
+        self.seed_the_leftovers()
+        before = self.read("package.json")
+        sync_project(self.project, apply=False)
+        self.assertEqual(self.read("package.json"), before)
 
 
 if __name__ == "__main__":

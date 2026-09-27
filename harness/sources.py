@@ -304,6 +304,19 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         note="the standard, not the paths: bin/harness derives those",
     ),
+    # --- static analysis: the floor, generated --------------------------------
+    # `.config/phpstan.neon` was the one toolchain file the harness did not
+    # write, and thirteen hand-written copies drifted: three plugins at level 6
+    # while four themes were at level 5, with nothing comparing them, and the
+    # floor's strict rule packages installed everywhere and included nowhere.
+    # Generated now, so the level and the includes change in one place (ADR 0018).
+    SourceFile(
+        klass=OWNED,
+        src="php/phpstan.neon",
+        dest=".config/phpstan.neon",
+        scope=_scopes(ALL),
+        note="the level and the includes, not the project's own parameters",
+    ),
     # --- the escape hatch (class `seed`) -------------------------------------
     # A generated standard cannot anticipate every project's deliberate
     # conventions. This file is seeded once and then belongs to the project:
@@ -314,6 +327,17 @@ SOURCES: tuple[SourceFile, ...] = (
         klass=SEED,
         src="php/phpcs-project.xml",
         dest=".config/phpcs-project.xml",
+        scope=_scopes(ALL),
+        note="seeded once, then owned by the project",
+    ),
+    # PHPStan's half of the same pair. The generated `.config/phpstan.neon`
+    # includes this file, so a project's `ignoreErrors` and `scanFiles` live
+    # where a sync cannot overwrite them -- which is what every project already
+    # had, in the file the generator now owns.
+    SourceFile(
+        klass=SEED,
+        src="php/phpstan-project.neon",
+        dest=".config/phpstan-project.neon",
         scope=_scopes(ALL),
         note="seeded once, then owned by the project",
     ),

@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Eight checks, each read from files and compared, none of which runs anything.
+Thirteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -10,6 +10,16 @@ The text domain is in `style.css` and again in `load_theme_textdomain()`. The
 version is in a header, a constant and two manifests. The package name is in a
 docblock. The slug is in a directory name and again in `composer.json`. When they
 disagree, nothing anywhere says so.
+
+Nine of the thirteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+form a machine can check: the standards the generated ruleset references, the
+rule packages the generated PHPStan config includes, a script naming a file the
+project does not have, a front-end package that shadows the copy
+`@wordpress/scripts` ships, and the PHP floor declared twice — in the header and
+in `composer.json`. Each of those describes something the harness installs or
+reads and that nothing compared to reality, which is how the floor came to
+promise a strictness the code did not have, and how six themes came to advertise
+a PHP version that has never existed.
 
 `doctor` reports these. It does not fail on them: a check that fires wrongly in a
 push gate is worse than no check, and these earn the gate by being trusted first.
@@ -54,6 +64,62 @@ _PHPUNIT_CONFIGS = (
 # contract; this is the part of it that is a number.
 PHPSTAN_LEVEL_FLOOR = 8
 
+# The standards the generated `.config/phpcs.xml` has to reference. A package
+# that is installed and never referenced is a package nothing runs, which is how
+# the strict half of the floor sat unused until ADR 0017: `phpcs -i` listed all
+# of them and the ruleset named one.
+PHPCS_FLOOR_RULES = ("WordPress", "PHPCompatibilityWP", "VariableAnalysis")
+
+# The same, for PHPStan. `rules.neon`, not `extension.neon` — the WordPress stub
+# package is the only one of the three that ships an extension.
+PHPSTAN_FLOOR_INCLUDES = (
+    "szepeviktor/phpstan-wordpress/extension.neon",
+    "phpstan/phpstan-strict-rules/rules.neon",
+    "phpstan/phpstan-deprecation-rules/rules.neon",
+)
+
+# Everything here shadows what `@wordpress/scripts` ships, so the merge deletes
+# it rather than declaring it — including `prettier` itself, which the tool
+# installs as an alias of `wp-prettier`.
+#
+# Declaring any of them is a resolution hazard, and three carry a **peer**
+# (`eslint`; `stylelint` and `stylelint-scss`; `prettier`). Both halves are
+# measured rather than argued:
+#
+#   - declaring `@wordpress/stylelint-config@^26` beside a lock holding
+#     stylelint 16 makes `npm install` fail outright with ERESOLVE;
+#   - declaring `@wordpress/prettier-config` makes npm hoist a **bare**
+#     `prettier` to satisfy its peer, which is exactly what makes
+#     `wp-scripts format` exit 1 with "Incompatible version of Prettier was
+#     found in your project".
+#
+# Neither buys anything: `wp-scripts lint-js`, `lint-style` and `format` all run
+# against the config and the binaries `@wordpress/scripts` resolves, not a
+# project's copy.
+#
+# `test_sources.py` asserts this tuple and the merge templates agree, so the two
+# cannot drift apart.
+FRONT_END_SHADOWS = (
+    "eslint",
+    "stylelint",
+    "prettier",
+    "@wordpress/eslint-plugin",
+    "@wordpress/prettier-config",
+    "@wordpress/stylelint-config",
+    "eslint-config-prettier",
+    "eslint-plugin-import",
+    "eslint-plugin-jsx-a11y",
+    "eslint-plugin-prettier",
+    "eslint-plugin-react",
+)
+
+# A tool path inside a generated script. `package.json` scripts may only name
+# files the project has: the residue of the pre-harness toolchain was eight
+# scripts in `tdf-theme` naming `.config/*.js` files a migration had deleted, and
+# nothing reported them because the *files* were gone and the references were
+# not files.
+_SCRIPT_FILE_REFERENCE = re.compile(r"(?<![\w.-])\.config/([A-Za-z0-9._/-]+)")
+
 
 @dataclass(frozen=True)
 class Finding:
@@ -79,6 +145,11 @@ def inspect(project: Project) -> list[Finding]:
         _tests_directory_without_a_config,
         _phpstan_level_at_or_above_the_floor,
         _legacy_toolchain_beside_the_wordpress_one,
+        _phpstan_config_carries_the_floor,
+        _phpcs_ruleset_carries_the_floor,
+        _scripts_name_files_that_exist,
+        _front_end_toolchain_agrees_with_the_scripts,
+        _php_floor_declaration_agrees,
     ):
         found.extend(check(project))
     return found
@@ -396,3 +467,160 @@ def _legacy_toolchain_beside_the_wordpress_one(project: Project) -> list[Finding
             )
         )
     return found
+
+
+# --- 9 · a PHPStan config that lost the floor --------------------------------
+# The generated `.config/phpstan.neon` includes the WordPress extension and the
+# two rule packages the floor installs. Reading them back matters because the
+# file a project edits and the file the harness owns were the SAME file in
+# thirteen projects, and that is how it drifted silently: three plugins on level
+# 6, four themes on 5, and the strict rules installed everywhere and included
+# nowhere. Check 7 reads the level; this reads the includes.
+def _phpstan_config_carries_the_floor(project: Project) -> list[Finding]:
+    config = project.root / ".config/phpstan.neon"
+    if not config.is_file():
+        return []
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return [
+        Finding(
+            "phpstan-floor",
+            f"does not include {include!r}, which the floor installs — a package "
+            "that is installed and unreferenced is one nothing runs "
+            "(docs/TOOLCHAIN.md)",
+            ".config/phpstan.neon",
+        )
+        for include in PHPSTAN_FLOOR_INCLUDES
+        if include not in text
+    ]
+
+
+# --- 10 · a PHPCS ruleset that lost the floor -------------------------------
+# And the same for PHPCS. `phpcs -i` listed `PHPCompatibilityWP` and
+# `VariableAnalysis` in every project while the generated ruleset named
+# `WordPress` alone, so `testVersion` was inert and the two standards never ran.
+def _phpcs_ruleset_carries_the_floor(project: Project) -> list[Finding]:
+    config = project.root / ".config/phpcs.xml"
+    if not config.is_file():
+        return []
+    try:
+        text = config.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found: list[Finding] = []
+    for rule in PHPCS_FLOOR_RULES:
+        # The closing quote is the whole point of this comparison:
+        # `<rule ref="WordPress"` must not be satisfied by `ref="WordPress-Core"`.
+        if f'<rule ref="{rule}"' not in text:
+            found.append(
+                Finding(
+                    "phpcs-floor",
+                    f"does not reference {rule!r} (docs/TOOLCHAIN.md)",
+                    ".config/phpcs.xml",
+                )
+            )
+    return found
+
+
+# --- 11 · a script naming a file the project does not have -------------------
+# `tdf-theme` kept eight scripts naming `.config/eslint.js`,
+# `.config/esbuild-js.js`, `.config/i18n.js` and `.config/zip.js` after those
+# files were deleted. Check 8 looks for the *files*, and the files were gone; the
+# references to them are not files, so nothing looked. A command in a manifest is
+# a statement that the project has the thing it runs.
+def _scripts_name_files_that_exist(project: Project) -> list[Finding]:
+    manifest = project.root / "package.json"
+    if not manifest.is_file():
+        return []
+    data = _read_json(manifest)
+    if data is None:
+        return []
+    scripts = data.get("scripts")
+    if not isinstance(scripts, dict):
+        return []
+
+    found: list[Finding] = []
+    seen: set[tuple[str, str]] = set()
+    for name, command in sorted(scripts.items()):
+        if not isinstance(command, str):
+            continue
+        for target in _SCRIPT_FILE_REFERENCE.findall(command):
+            if (name, target) in seen:
+                continue
+            seen.add((name, target))
+            if (project.root / ".config" / target).is_file():
+                continue
+            found.append(
+                Finding(
+                    "script-target",
+                    f"script {name!r} runs {command!r}, which names "
+                    f".config/{target}; no such file",
+                    "package.json",
+                )
+            )
+    return found
+
+
+# --- 12 · a front-end package that shadows what @wordpress/scripts ships -----
+# Measured on the fleet before ADR 0017: three majors of
+# `@wordpress/eslint-plugin` (22, 25, 27), two of `stylelint` (16, 17), and five
+# projects resolving a bare `prettier`, where `wp-scripts format` requires a
+# package named `wp-prettier` and exits 1 otherwise.
+#
+# The check reports a declared package that the tool already ships. It does not
+# require a project to declare anything: the tool ships its own copies, and a
+# project that declares nothing is the correct shape — that is what "inherit the
+# tool's rules" means, and a second copy is not an inheritance.
+def _front_end_toolchain_agrees_with_the_scripts(project: Project) -> list[Finding]:
+    manifest = project.root / "package.json"
+    if not manifest.is_file():
+        return []
+    data = _read_json(manifest)
+    if data is None:
+        return []
+    declared = data.get("devDependencies")
+    if not isinstance(declared, dict):
+        return []
+
+    found: list[Finding] = []
+    for name in FRONT_END_SHADOWS:
+        if name in declared:
+            found.append(
+                Finding(
+                    "front-end-shadow",
+                    f"declares {name!r}, which shadows what @wordpress/scripts "
+                    "ships — `wp-scripts` runs the copy it resolves, and a bare "
+                    "`prettier` makes `format` exit 1",
+                    "package.json",
+                )
+            )
+    return found
+
+
+# --- 13 · the PHP floor declared twice --------------------------------------
+# `Requires PHP:` in the header and `"php"` in `composer.json` are two
+# declarations of one number, and nothing compared them. Six themes carried
+# `Requires PHP: 5.7` — a version that has never existed, so nothing could be
+# incompatible with it — beside `"php": ">=7.4"`.
+#
+# The cost stayed invisible until ADR 0017 referenced PHPCompatibilityWP, whose
+# `testVersion` is built from the header: 63 findings, every one of them a
+# construct the code legitimately uses on the 7.4 that both the code and
+# `composer.json` require — `void` return types, nullable types, `mb_chr()`. The
+# declaration was wrong, not the code.
+def _php_floor_declaration_agrees(project: Project) -> list[Finding]:
+    header, composer = project.header_php_min, project.composer_php_min
+    if not header or not composer or header == composer:
+        return []
+    where = "style.css" if project.kind == "theme" else project.main_file
+    return [
+        Finding(
+            "php-floor",
+            f"declares `Requires PHP: {header}` but composer.json requires "
+            f"{composer!r} — one of the two is wrong, and the generated "
+            "PHPCompatibility `testVersion` follows the header",
+            where,
+        )
+    ]

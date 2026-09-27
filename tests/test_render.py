@@ -6,6 +6,7 @@ through this module, so a bug here corrupts many repositories at once.
 
 from __future__ import annotations
 
+import json
 import unittest
 
 from harness import render as R
@@ -167,6 +168,151 @@ class JsonContainsTest(unittest.TestCase):
 
     def test_false_on_invalid_json(self) -> None:
         self.assertFalse(R.json_contains("{broken", {"a": 1}))
+
+
+class SplitHarnessDirectivesTest(unittest.TestCase):
+    """The reserved key is instruction, not content — and never reaches a file."""
+
+    PATCH = {
+        "scripts": {"lint": "wp-scripts lint-js"},
+        "x-harness": {
+            "remove": {"scripts": ["lint-js"], "devDependencies": ["eslint"]}
+        },
+    }
+
+    def test_the_directive_is_not_part_of_the_patch(self) -> None:
+        body, _ = R.split_harness_directives(self.PATCH)
+        self.assertNotIn(R.HARNESS_KEY, body)
+        self.assertEqual(body, {"scripts": {"lint": "wp-scripts lint-js"}})
+
+    def test_the_removals_are_returned_by_object(self) -> None:
+        _, remove = R.split_harness_directives(self.PATCH)
+        self.assertEqual(
+            remove, {"scripts": ["lint-js"], "devDependencies": ["eslint"]}
+        )
+
+    def test_a_template_without_the_key_is_all_body(self) -> None:
+        body, remove = R.split_harness_directives({"a": 1})
+        self.assertEqual(body, {"a": 1})
+        self.assertEqual(remove, {})
+
+    def test_the_patch_is_not_mutated(self) -> None:
+        R.split_harness_directives(self.PATCH)
+        self.assertIn(R.HARNESS_KEY, self.PATCH)
+
+    def test_a_template_cannot_write_and_delete_one_key(self) -> None:
+        # A guard rather than an ordering rule: which half would win is exactly
+        # the kind of question that reaches thirteen projects if it is answered
+        # by accident.
+        with self.assertRaises(R.RenderError):
+            R.split_harness_directives(
+                {
+                    "scripts": {"lint-js": "x"},
+                    "x-harness": {"remove": {"scripts": ["lint-js"]}},
+                }
+            )
+
+    def test_an_unknown_directive_is_refused(self) -> None:
+        with self.assertRaises(R.RenderError):
+            R.split_harness_directives({"x-harness": {"retire": {}}})
+
+    def test_the_directive_must_be_an_object(self) -> None:
+        with self.assertRaises(R.RenderError):
+            R.split_harness_directives({"x-harness": ["scripts"]})
+
+    def test_the_removals_must_be_a_list_of_names(self) -> None:
+        for bad in ("lint-js", {"lint-js": True}, [1, 2]):
+            with self.subTest(bad=bad):
+                with self.assertRaises(R.RenderError):
+                    R.split_harness_directives(
+                        {"x-harness": {"remove": {"scripts": bad}}}
+                    )
+
+
+class RemoveKeysTest(unittest.TestCase):
+    DOCUMENT = (
+        "{\n"
+        '\t"scripts": {\n'
+        '\t\t"lint": "wp-scripts lint-js",\n'
+        '\t\t"build-js": "node .config/esbuild-js.js"\n'
+        "\t},\n"
+        '\t"devDependencies": {\n'
+        '\t\t"eslint": "^9.0.0",\n'
+        '\t\t"@wordpress/scripts": "^36.0.0"\n'
+        "\t},\n"
+        '\t"name": "updatronix"\n'
+        "}\n"
+    )
+
+    def test_deletes_only_the_named_keys(self) -> None:
+        text, deleted = R.remove_keys(
+            self.DOCUMENT, {"scripts": ["build-js"], "devDependencies": ["eslint"]}
+        )
+        self.assertEqual(deleted, ["devDependencies.eslint", "scripts.build-js"])
+        data = json.loads(text)
+        self.assertNotIn("build-js", data["scripts"])
+        self.assertNotIn("eslint", data["devDependencies"])
+        self.assertIn("lint", data["scripts"])
+        self.assertIn("@wordpress/scripts", data["devDependencies"])
+        self.assertEqual(data["name"], "updatronix")
+
+    def test_a_name_that_is_not_there_deletes_nothing(self) -> None:
+        text, deleted = R.remove_keys(self.DOCUMENT, {"scripts": ["zip-theme"]})
+        self.assertEqual(deleted, [])
+        self.assertEqual(text, self.DOCUMENT)
+
+    def test_an_absent_object_deletes_nothing(self) -> None:
+        text, deleted = R.remove_keys(self.DOCUMENT, {"composer": ["lint-php"]})
+        self.assertEqual(deleted, [])
+        self.assertEqual(text, self.DOCUMENT)
+
+    def test_removal_preserves_tab_indentation_and_key_order(self) -> None:
+        text, _ = R.remove_keys(self.DOCUMENT, {"scripts": ["build-js"]})
+        self.assertIn('\n\t"scripts"', text)
+        # `name` was last and stays last: keys are never reordered.
+        self.assertTrue(text.rstrip().endswith('"updatronix"\n}'))
+
+    def test_several_names_at_once(self) -> None:
+        _, deleted = R.remove_keys(
+            self.DOCUMENT,
+            {"scripts": ["lint", "build-js"], "devDependencies": ["eslint"]},
+        )
+        self.assertEqual(
+            sorted(deleted),
+            ["devDependencies.eslint", "scripts.build-js", "scripts.lint"],
+        )
+
+    def test_rejects_a_non_object_document(self) -> None:
+        with self.assertRaises(R.RenderError):
+            R.remove_keys("[1]", {"scripts": ["lint"]})
+
+    def test_empty_document_is_left_alone(self) -> None:
+        self.assertEqual(R.remove_keys("", {"scripts": ["lint"]}), ("", []))
+
+
+class OutstandingRemovalsTest(unittest.TestCase):
+    def test_reports_only_what_is_still_present(self) -> None:
+        document = '{"scripts": {"lint-js": "x"}, "devDependencies": {}}'
+        self.assertEqual(
+            R.outstanding_removals(
+                document, {"scripts": ["lint-js", "zip-theme"], "devDependencies": ["eslint"]}
+            ),
+            ["scripts.lint-js"],
+        )
+
+    def test_empty_when_everything_is_gone(self) -> None:
+        document = '{"scripts": {"lint": "x"}}'
+        self.assertEqual(
+            R.outstanding_removals(document, {"scripts": ["lint-js"]}), []
+        )
+
+    def test_empty_list_when_nothing_was_declared(self) -> None:
+        self.assertEqual(R.outstanding_removals('{"a": 1}', {}), [])
+
+    def test_invalid_json_is_an_error_not_a_pass(self) -> None:
+        # A document that cannot be read is not a document that is in sync.
+        with self.assertRaises(R.RenderError):
+            R.outstanding_removals("{broken", {"scripts": ["lint-js"]})
 
 
 if __name__ == "__main__":

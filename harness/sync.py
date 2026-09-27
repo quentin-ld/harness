@@ -447,7 +447,14 @@ def _apply_merge(
     *,
     apply: bool,
 ) -> Action:
-    """A declared set of keys is ours; every other key is untouched."""
+    """A declared set of keys is ours; every other key is untouched.
+
+    A template may also declare keys to *delete* under the reserved
+    ``x-harness`` key — a script the harness replaced survives a merge forever
+    otherwise, which is how `tdf-theme` kept `build-js` and `zip-theme` pointing
+    at `.config/*.js` files a migration had already deleted. The licence is
+    narrow and lives in `render.split_harness_directives`.
+    """
     if not existing.strip():
         return Action(source.dest, MERGE, ERROR, "target file does not exist")
 
@@ -459,19 +466,33 @@ def _apply_merge(
     if not isinstance(patch, dict):
         return Action(source.dest, MERGE, ERROR, "template must be a JSON object")
 
-    if R.json_contains(existing, patch):
+    try:
+        body, remove = R.split_harness_directives(patch)
+        # Both halves are part of "is this file in sync": a project that has
+        # every generated key and still carries a superseded one has drifted,
+        # and `--check` has to say so rather than call it unchanged.
+        outstanding = R.outstanding_removals(existing, remove)
+        satisfied = R.json_contains(existing, body) and not outstanding
+    except R.RenderError as exc:
+        return Action(source.dest, MERGE, ERROR, str(exc))
+
+    if satisfied:
         files[source.dest] = {"class": MERGE, "sha256": sha256(rendered)}
         return Action(source.dest, MERGE, UNCHANGED)
 
     try:
-        updated = R.merge_json(existing, patch)
+        stripped, deleted = R.remove_keys(existing, remove)
+        updated = R.merge_json(stripped, body)
     except R.RenderError as exc:
         return Action(source.dest, MERGE, ERROR, str(exc))
 
     files[source.dest] = {"class": MERGE, "sha256": sha256(rendered)}
+    detail = f"keys: {', '.join(sorted(body))}"
+    if deleted:
+        detail += f"; removed: {', '.join(deleted)}"
     if apply:
         _write(target, updated, None)
-    return Action(source.dest, MERGE, UPDATED, f"keys: {', '.join(sorted(patch))}")
+    return Action(source.dest, MERGE, UPDATED, detail)
 
 
 def mark_drift(result: SyncResult, recorded: dict[str, Any]) -> SyncResult:
