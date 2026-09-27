@@ -1509,6 +1509,15 @@ cmd_mutation() {
 	# points at the flags rather than at the two options being mutually
 	# exclusive. The mutant runs need no coverage driver, so they are faster
 	# without one.
+	# The two floors are ratios over the *diff's* mutants, and that is the
+	# decision rather than a threshold anyone derived: the margin exists so a
+	# sweep — which is what a floor raise forces — can carry mutants no test
+	# can kill without making the gate unsatisfiable. `CastBool` removal on a
+	# `(bool)` in a condition, `(string)` on a concatenation, an integer clamp
+	# standing behind another clamp. Where a survivor is classified, and why
+	# this command does not print the mutator names itself, is DESIGN.md
+	# section 5; the per-line classification lives in the test file that
+	# covers the line, which is where the next person reads the assertion.
 	if ! run_sh "${prefix} exec php vendor/bin/infection \
 		--configuration=${config@Q} \
 		--coverage=${coverage_dir@Q} \

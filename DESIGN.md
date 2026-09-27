@@ -253,6 +253,42 @@ Enforced by tooling, not by prose:
   reviewed, never typed by hand. The integration suite loads real core.
 - **A test that survives a mutation is a finding**, not a warning.
 
+### What the MSI floor is expected to absorb, and where the classification lives
+
+Two decisions, recorded here because both surprise an author and the register
+that produced the counterfactual marker found them implicit:
+
+1. **The MSI floor absorbs equivalent mutants by design.** `--min-msi=70
+   --min-covered-msi=80` is a *ratio over the diff's mutants*, not a count, and
+   the margin exists so that a change can carry mutants no test can kill. A
+   mechanical sweep — which is what a floor raise forces — is what spends it:
+   `CastBool` removal on any `(bool)` in a condition, `(string)` on a
+   concatenation operand, and an integer clamp standing behind another clamp.
+   Measured in the raise this section is written from: `updatronix`'s one swept
+   file went from 14 mutants to 67 and the covered MSI fell from 92 % to 58 %
+   **with no test regression at all** — the tests that brought it back to 82 %
+   are part of the sweep's cost, not of any feature.
+2. **The classification lives in the test file that covers the line**, as a
+   docblock on the test, which is what `test-author` step five asks for and what
+   a reviewer reads next to the assertion. A mutant that survives is classified
+   as equivalent, unreachable or a gap *there*, in the file, not in a report.
+
+**The alternative was considered and not taken: grouping the surviving mutator
+names in `bin/harness mutation`'s summary.** It would make the margin legible at
+the point of failure, and it is not worth the cost — Infection already prints
+its own survivor list and its own log, a second summary of the same fact is
+another thing to keep in agreement, and the classification would still be
+nowhere the next person looks. Said out loud here so the next round does not
+take it by accident.
+
+**`counterfactual` is not the same gate, and it does have a machine-readable
+place.** Infection owns its report format and its verdict; the substitution
+command reads a line of source, so it reads a claim written on that line —
+`// counterfactual: equivalent — <reason>`, which reports the mutation as
+classified rather than survived. A mutant Infection skips needs no such marker;
+a substitution that survives on a shape `docs/TOOLCHAIN.md` calls the wrong
+default does, and it fails until someone says which it is.
+
 **The gate has a structural limit, measured on 2026-09-24.** Infection builds
 mutants only for **class methods**: its `ReflectionVisitor` returns early when no
 class is in scope ("No need to traverse outside of classes"), so a plain
