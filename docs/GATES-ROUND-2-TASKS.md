@@ -9,6 +9,17 @@ is the argument this round does not re-open. Read `docs/GATES-ROUND-2-PROMPT.md`
 for how to run this register; the two files are a pair, the way
 `GATES-TASKS.md` and `GATES-PROMPT.md` are.
 
+**Round three is `docs/GATES-ROUND-3-TASKS.md`, run by
+`docs/GATES-ROUND-3-PROMPT.md`.** This register is closed, and the round that
+closed it changed the code every one of its line references points into: those
+numbers are readings of `sources/common/runtime/bin__harness` as it stood at
+`ba682d1`. Place one against the current file by asking the file —
+`git show ba682d1:sources/common/runtime/bin__harness | sed -n '<n>p'` is what the
+number described, and `grep -n '^_counterfactual_recover()' …`, or the name of
+the function the reference sits in, is where that function is now. One claim in
+its §1 is also stale rather than wrong: R8 read the `.reasonix/` exclusion as the
+projects' own rule, and it is the harness's block that carries it now.
+
 **Every item's *Done when* is the acceptance test.** Do not mark one done from
 reading the code: this register exists because four of its items are the kind of
 thing that reads correctly and behaves wrongly.
