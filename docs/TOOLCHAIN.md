@@ -518,3 +518,54 @@ still carried 167 of those findings and `anrh-theme` 54; `bin/harness lint` had
 never been run on either, so only `pre-push` found them — one project at a time,
 while someone was pushing. A raise is finished when the command that measures it
 says so, and it has to exist before the pass starts, not after.
+
+### The one notch the floor did not take
+
+`strictRules.booleansInConditions` and `strictRules.booleansInLoopConditions`
+are the only two parameters in the floor whose canonical fix is a cast with an
+unobservable twin: on an `int`, a `bool`, an `array`, `null` or a numeric
+string, `(bool) $x` and `(int) $x` are the same test, so the strict rules'
+answer to the finding is a line no honest test can kill. The floor is level 8
+plus the four packages and it stays there — **the two parameters stay on**, and
+the decision is written here rather than left implicit, which is how
+`updatronix` reached 167 findings with nothing saying what the right answer was.
+
+It stays satisfiable on two conditions, and both are now in place:
+
+1. **the idiom is written down** — "How to write a condition, and why the cast
+   is the wrong default", above: a known non-string operand gets the comparison
+   (`0 !== $x`, `'' !== $x`, `null !== $v`, `count( $x ) > 0`);
+2. **the gates accept a classified equivalent** — `bin/harness counterfactual`
+   reads `// counterfactual: equivalent — <reason>` on the changed line, and
+   `DESIGN.md` section 5 records what the mutation gate's MSI floor is expected
+   to absorb, and where the classification lives.
+
+The alternative — one notch off, and nothing else needs to move, because those
+two parameters gate the eight rules in
+`vendor/phpstan/phpstan-strict-rules/src/Rules/BooleansInConditions/` — is **not
+taken**. The measurements that decided it:
+
+- **the fleet is at 0 findings with the rule on.** `./bin/harness lint` in the
+  generator, thirteen projects, after this round: nothing. A rule that costs
+  nothing today is not the rule to give up.
+- **the shape is handleable, measured rather than argued.** On `updatronix`'s
+  `class-updatronix-autoupdatedelay.php:123`, put back as
+  `(bool) $days ? $days : 1` — the form the rule pushes toward —
+  `counterfactual` reports `SURVIVED` and the gate exits 1; the same line with
+  the marker reports `CLASSIFIED equivalent` and exits 0; and the idiom's own
+  answer, `0 !== $days`, passes both gates with nothing to classify.
+- **what the notch would buy back is 203 of the 477 findings** the raise above
+  produced (43 %): `booleanNot.exprNotBoolean` 74, `ternary.condNotBoolean` 48,
+  `if.condNotBoolean` 47, `booleanAnd.leftNotBoolean` 19, `.rightNotBoolean`
+  15, plus `elseif.condNotBoolean` inside the remaining 28. That is the size of
+  the strictness being kept, and giving it up deletes checks rather than fixing
+  lines.
+- **the idiom is a live occurrence, not a hypothesis.** The thirteen projects
+  carry **270 `(bool)` casts** in their own source today, in conditions the
+  rules accept. The next line of that shape is a real line rather than a thought
+  experiment, which is why the rule needed a documented answer instead of a
+  quieter configuration.
+
+Nothing changed in `sources/php/phpstan.neon`, so no generated file moved for
+this decision and there is no ADR beside 0017/0018: the floor is unaltered, and
+what changed is that the reason it is the maximum is written down.
