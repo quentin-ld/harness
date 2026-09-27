@@ -7,11 +7,18 @@ identity.
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from harness.project import Project, ProjectError, detect_phpunit_dir
+from harness.project import (
+    Project,
+    ProjectError,
+    build_command,
+    detect_phpunit_dir,
+    start_command,
+)
 
 PLUGIN_MAIN = """<?php
 /**
@@ -264,6 +271,133 @@ class FactsTest(ProjectFixture):
             "/*\nTheme Name: Bare\nText Domain: bare\n*/\n", encoding="utf-8"
         )
         self.assertEqual(Project.load(root).facts("0")["PROJECT_PHP_MIN"], "8.1")
+
+
+class BuildTargetTest(ProjectFixture):
+    """How the `wp-scripts` invocations of a project are derived.
+
+    One invocation covers every shape the fleet had until `holdmywp-theme`
+    shipped a block with a `viewScriptModule`. `@wordpress/scripts` builds
+    scripts and modules in two webpack passes, and a pass reads entry points
+    from the command line only when it is the script pass: with `WP_ENTRY` set,
+    the module pass is handed an empty entry set and the module is compiled by
+    the other pass as a classic bundle, against `wp-interactivity` -- a handle
+    WordPress stopped registering in 6.7. The block then prints a notice naming
+    its script module and loads no JavaScript at all.
+
+    Left to scan instead, the tool sees only what `block.json` declares and the
+    theme's own bundle is absent from the output, so the entry list cannot
+    simply be dropped either. Two targets are what covers both.
+    """
+
+    def make_assets(self, *, block: bool = True) -> Path:
+        root = self.make_theme()
+        source = root / "assets/src"
+        source.mkdir(parents=True)
+        (source / "index.js").write_text("import './index.scss';\n", encoding="utf-8")
+        (source / "index.scss").write_text("body {}\n", encoding="utf-8")
+        if not block:
+            return root
+
+        block_dir = source / "mega-menu-block"
+        block_dir.mkdir()
+        (block_dir / "index.js").write_text("export default 1;\n", encoding="utf-8")
+        (block_dir / "view.js").write_text("export const view = 1;\n", encoding="utf-8")
+        (block_dir / "render.php").write_text("<?php\n", encoding="utf-8")
+        self.write_metadata(
+            root,
+            editorScript="file:./index.js",
+            viewScript="file:./view.js",
+            render="file:./render.php",
+        )
+        return root
+
+    def write_metadata(self, root: Path, **fields: str) -> None:
+        metadata: dict[str, object] = {"name": "basecoat/mega-menu-block"}
+        metadata.update(fields)
+        (root / "assets/src/mega-menu-block/block.json").write_text(
+            json.dumps(metadata, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def make_module_assets(self) -> Path:
+        """The same block, with its view script declared as a module."""
+        root = self.make_assets()
+        self.write_metadata(
+            root,
+            editorScript="file:./index.js",
+            viewScriptModule="file:./view.js",
+            render="file:./render.php",
+        )
+        return root
+
+    def test_a_project_without_a_block_is_one_invocation(self) -> None:
+        root = self.make_assets(block=False)
+        self.assertEqual(
+            ("index=assets/src/index.js",),
+            Project.load(root).build_targets[0].entries,
+        )
+        self.assertEqual(
+            "wp-scripts build index=assets/src/index.js --output-path=assets/build",
+            build_command(Project.load(root).build_targets),
+        )
+
+    def test_a_classic_view_script_stays_in_the_entry_list(self) -> None:
+        # `viewScript` is a classic bundle, so the entry list is the right way to
+        # build it and the module pass is not wanted at all.
+        targets = Project.load(self.make_assets()).build_targets
+        self.assertEqual(1, len(targets))
+        self.assertIn("mega-menu-block/view=mega-menu-block/view.js", targets[0].entries)
+        self.assertNotIn("--experimental-modules", targets[0].flags)
+
+    def test_a_script_module_is_built_by_its_own_scan(self) -> None:
+        targets = Project.load(self.make_module_assets()).build_targets
+        self.assertEqual(2, len(targets))
+        self.assertEqual((), targets[1].entries)
+        self.assertEqual(
+            (
+                "--webpack-copy-php",
+                "--webpack-src-dir=assets/src",
+                "--experimental-modules",
+            ),
+            targets[1].flags,
+        )
+
+    def test_the_module_is_never_built_as_a_classic_bundle(self) -> None:
+        # The defect itself: a `viewScriptModule` listed as an entry is compiled
+        # by the script pass, which is what produced the notice.
+        targets = Project.load(self.make_module_assets()).build_targets
+        listed = [entry for target in targets for entry in target.entries]
+        self.assertNotIn("mega-menu-block/view=mega-menu-block/view.js", listed)
+        self.assertNotIn("mega-menu-block/view", listed)
+
+    def test_the_project_bundle_survives_the_split(self) -> None:
+        targets = Project.load(self.make_module_assets()).build_targets
+        self.assertEqual(("index=assets/src/index.js",), targets[0].entries)
+
+    def test_the_invocation_that_may_clean_runs_first(self) -> None:
+        # `--experimental-modules` is also what turns `output.clean` off, and
+        # the flag belongs to the block's invocation. Declared in the other
+        # order, the second one would be cleaned away by the first.
+        command = build_command(Project.load(self.make_module_assets()).build_targets)
+        first, second = command.split(" && ")
+        self.assertTrue(first.startswith("wp-scripts build index=assets/src/index.js"))
+        self.assertNotIn("--experimental-modules", first)
+        self.assertIn("--experimental-modules", second)
+
+    def test_start_watches_both_and_neither_watcher_cleans(self) -> None:
+        # Two watchers share one `--output-path`. A watcher that cleans takes
+        # the other one's files with it, and they stay missing until the next
+        # edit.
+        command = start_command(Project.load(self.make_module_assets()).build_targets)
+        self.assertEqual(2, command.count("wp-scripts start"))
+        self.assertEqual(2, command.count("--experimental-modules"))
+        self.assertTrue(command.endswith(" & wait"))
+        self.assertNotIn("&&", command)
+
+    def test_one_target_is_watched_unchanged(self) -> None:
+        command = start_command(Project.load(self.make_assets()).build_targets)
+        self.assertEqual(1, command.count("wp-scripts start"))
+        self.assertNotIn("& wait", command)
 
 
 if __name__ == "__main__":

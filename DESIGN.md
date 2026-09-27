@@ -25,7 +25,7 @@ the bug.
 | 3 backend resolution | ADR 0003, 0014 |
 | 4 gates | ADR 0002, 0009, 0010 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
-| 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017 |
+| 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
 | 8 documentation mirrors | ADR 0012 |
 | 9 the harness harnesses itself | ADR 0011, 0012 |
@@ -568,6 +568,24 @@ Two ways to check that without opening thirteen repositories: every
 `composer` or `npm` — never `node`, `eslint`, `prettier` or `gulp` — and
 `harness/inspect.py`'s `legacy-toolchain` and `script-target` checks report
 nothing on any project.
+
+**A block that declares a script module is built by its own scan** (ADR 0022).
+`@wordpress/scripts` builds scripts and modules in two webpack passes, and entry
+points listed on the command line reach only the script pass:
+`getWebpackEntryPoints` returns an empty set for the module pass whenever
+`WP_ENTRY` is set, so a `viewScriptModule` is compiled by the wrong pass, as a
+classic bundle, against `wp-interactivity` — a handle WordPress stopped
+registering in 6.7. A scan returns *only* what `block.json` declares, so the
+entry list cannot simply be dropped either: the theme's own `assets/build/index.css`
+is absent from the output. `project.detect_build_targets` emits two targets for
+that one shape and no other — the project's own bundles with the entry list, and
+the block left to scan with `--experimental-modules` — and `build_command` runs
+them in that order, because the flag is also what turns `output.clean` off and
+the invocation that may clean has to come first. `start_command` watches both
+targets rather than the first, with the flag on both: a watch never returns, and
+two concurrent watchers sharing one `--output-path` clean each other's files. No
+project carries a `webpack.config.js` for this, and a block that declares only
+classic fields keeps the single invocation and its entry list.
 
 **"Maximum strictness" is a reference, not an adjective** (ADR 0017). The floor
 already installed the strict packages —

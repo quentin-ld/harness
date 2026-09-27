@@ -460,6 +460,11 @@ class BuildTarget(NamedTuple):
     named after its basename, and a tree with two `index.js` files would lose
     one of them.
 
+    Empty `entries` is a target rather than an omission: with nothing listed,
+    `@wordpress/scripts` scans `block.json` itself, which is the only way a
+    `viewScriptModule` reaches its module pass. See the two-target case in
+    `detect_build_targets` (ADR 0022).
+
     `flags` are the extra CLI options the invocation needs, derived from what
     the source tree contains.
     """
@@ -491,6 +496,14 @@ def _block_entries(source_root: Path) -> tuple[list[tuple[str, str]], bool]:
     and a scan returns *only* the block entries, so a theme whose own bundle
     lives in the same tree would silently lose it. Verified: the theme's
     `assets/build/index.js` and `index.css` were absent from the output.
+
+    The other half of the same coin: listing these entries instead reaches only
+    the script pass. `getWebpackEntryPoints` hands the module pass an empty
+    entry set whenever `WP_ENTRY` is set, so a `viewScriptModule` is compiled as
+    a classic bundle -- against `wp-interactivity`, a handle WordPress stopped
+    registering. Neither extreme builds both; `detect_build_targets` runs the
+    project's own bundles and the block's scan as two invocations for that
+    reason.
 
     Returns the pairs, relative to the source directory, and whether any block
     declares a script module.
@@ -525,8 +538,8 @@ def _block_entries(source_root: Path) -> tuple[list[tuple[str, str]], bool]:
 def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
     """The builds the project needs, in the order they should run.
 
-    One target, and therefore one builder, even when the project ships more than
-    one bundle.
+    One target, and therefore one builder, for every project in the fleet but
+    one shape.
 
     holdmywp-theme used to run two commands -- its own bundle into
     `assets/build`, then its mega menu block into `inc/mega-menu-block/build` --
@@ -535,6 +548,20 @@ def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
     `plugin-multi-entry` shape at all. Moving the block source under the theme's
     own tree lets one invocation cover both.
 
+    A block that declares a **script module** is the exception, and it is not a
+    return of that shape: the two targets below build one output tree, and the
+    second exists because `@wordpress/scripts` cannot be asked for both bundles
+    at once. It builds scripts and modules in two webpack passes, and a pass
+    reads entry points from the command line only when it is the script pass:
+    `getWebpackEntryPoints` returns an empty set for the module pass as soon as
+    `WP_ENTRY` is set. Listing the entries therefore compiles the
+    `viewScriptModule` as a classic bundle, against `wp-interactivity` -- a
+    handle WordPress stopped registering in 6.7 -- and the block's module never
+    prints at all. Measured on holdmywp-theme: the notice on the front page, a
+    mega menu with no JavaScript, and, left to scan instead, a missing
+    `assets/build/index.css`. Neither extreme builds both, so the project's own
+    bundles keep the entry list and the block is left to scan.
+
     A `block.json` in the source tree is what decides the shape. It adds
     `--webpack-copy-php` and `--webpack-src-dir`, so the metadata and the PHP
     are copied beside the compiled bundles -- which is what makes the block
@@ -542,7 +569,13 @@ def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
 
     Why the paths differ between the two cases: `@wordpress/scripts` resolves
     an entry against the source directory when it has one and against the
-    project root when it does not.
+    project root when it does not. The project's own target never passes
+    `--webpack-src-dir`, so its entries are stated against the project root,
+    which is the path shape every project without a block already uses.
+
+    The order is not alphabetical and is not free: the project's target comes
+    first because it is the one that may clean the output directory, and the
+    block's does not. See `build_command`.
     """
     source_dir = "assets/src"
     source_root = root / source_dir
@@ -554,26 +587,30 @@ def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
     # an entry path is relative to.
     prefix = "" if block_entries else f"{source_dir}/"
 
+    if needs_modules:
+        entries = [f"index={source_dir}/index.js"]
+        entries.extend(_extra_entries(source_root, f"{source_dir}/"))
+        return (
+            BuildTarget(entries=tuple(entries), output_dir="assets/build"),
+            BuildTarget(
+                entries=(),
+                output_dir="assets/build",
+                source_dir=source_dir,
+                flags=(
+                    "--webpack-copy-php",
+                    f"--webpack-src-dir={source_dir}",
+                    "--experimental-modules",
+                ),
+            ),
+        )
+
     entries = [f"index={prefix}index.js"]
     entries.extend(f"{name}={prefix}{relative}" for name, relative in block_entries)
-
-    # Extra bundles: the top-level modules under `assets/src/js/` that nothing
-    # else imports. This is what used to justify a hand-written
-    # `webpack.config.js` in updatronix-pro.
-    extras = source_root / "js"
-    if extras.is_dir():
-        imported = _imported_modules(source_root)
-        entries.extend(
-            f"{module.stem}={prefix}js/{module.name}"
-            for module in sorted(extras.glob("*.js"))
-            if module.is_file() and module.stem not in imported
-        )
+    entries.extend(_extra_entries(source_root, prefix))
 
     flags: list[str] = []
     if block_entries:
         flags.extend(["--webpack-copy-php", f"--webpack-src-dir={source_dir}"])
-    if needs_modules:
-        flags.append("--experimental-modules")
 
     return (
         BuildTarget(
@@ -583,6 +620,24 @@ def detect_build_targets(root: Path) -> tuple[BuildTarget, ...]:
             flags=tuple(flags),
         ),
     )
+
+
+def _extra_entries(source_root: Path, prefix: str) -> list[str]:
+    """Extra bundles: the top-level modules under `<prefix>js/` that nothing
+    else imports.
+
+    This is what used to justify a hand-written `webpack.config.js` in
+    updatronix-pro.
+    """
+    extras = source_root / "js"
+    if not extras.is_dir():
+        return []
+    imported = _imported_modules(source_root)
+    return [
+        f"{module.stem}={prefix}js/{module.name}"
+        for module in sorted(extras.glob("*.js"))
+        if module.is_file() and module.stem not in imported
+    ]
 
 
 def _imported_modules(directory: Path) -> set[str]:
@@ -625,15 +680,37 @@ def _imported_modules(directory: Path) -> set[str]:
 # `assets/build`, so the project needed two `wp-scripts build` invocations, two
 # output trees for PHP to reference, and a special case here to know about the
 # second one. The block moved under `assets/src/` and one invocation now covers
-# both; see the `detect_build_targets` above.
+# both -- except for a block that declares a script module, where the tool
+# cannot be asked for both at once and two invocations write one output tree
+# (ADR 0022); see the `detect_build_targets` above.
+
+
+def _invocation(
+    verb: str, target: BuildTarget, *, no_clean: bool = False
+) -> str:
+    """One `wp-scripts <verb>` command line for one target.
+
+    `no_clean` asks for the only lever `wp-scripts` offers over its own
+    `output.clean`: with `--experimental-modules` it skips cleaning, because a
+    build that runs the module pass would otherwise have its two passes clean
+    each other's output. An invocation that already carries the flag needs
+    nothing added.
+    """
+    parts = ["wp-scripts", verb, *target.entries, *target.flags]
+    if no_clean and "--experimental-modules" not in parts:
+        parts.append("--experimental-modules")
+    parts.append(f"--output-path={target.output_dir}")
+    return " ".join(parts)
 
 
 def build_command(targets: tuple[BuildTarget, ...]) -> str:
     """The `npm run build` body for these targets.
 
-    One `wp-scripts build` per target. There is one target for every project in
-    the fleet now, and the `&&` is kept because the shape allows more than one
-    rather than because anything uses it.
+    One `wp-scripts build` per target, run in order. For a block with a script
+    module that order is load-bearing: the project's target comes first and is
+    the one that cleans `assets/build`, and the block's target, carrying
+    `--experimental-modules`, leaves the directory alone. Declared the other way
+    round, the block would be built and then deleted.
 
     The entry list is what replaces the hand-written `webpack.config.js`:
     `@wordpress/scripts` takes named `name=path` pairs, so more than one bundle
@@ -642,27 +719,30 @@ def build_command(targets: tuple[BuildTarget, ...]) -> str:
     """
     if not targets:
         return "wp-scripts build"
-    commands: list[str] = []
-    for target in targets:
-        parts = ["wp-scripts", "build", *target.entries, *target.flags]
-        parts.append(f"--output-path={target.output_dir}")
-        commands.append(" ".join(parts))
-    return " && ".join(commands)
+    return " && ".join(_invocation("build", target) for target in targets)
 
 
 def start_command(targets: tuple[BuildTarget, ...]) -> str:
-    """The `npm start` body, which watches the first target.
+    """The `npm start` body, which watches every target the build builds.
 
-    Same invocation as the build, with `start` in place of `build`: a watch that
-    does not carry the flags builds different output from the build it is
+    Same invocations as the build, with `start` in place of `build`: a watch
+    that does not carry the flags builds different output from the build it is
     supposed to be previewing.
+
+    A block with a script module has two, and they run at the same time rather
+    than in sequence, because a watch never returns. Both are therefore asked
+    not to clean: two watchers sharing one `--output-path` clean each other's
+    files out from under each other, and the loser stays missing until the
+    next edit. `wait` keeps `npm start` in the foreground with both watching.
     """
     if not targets:
         return "wp-scripts start"
-    target = targets[0]
-    parts = ["wp-scripts", "start", *target.entries, *target.flags]
-    parts.append(f"--output-path={target.output_dir}")
-    return " ".join(parts)
+    if len(targets) == 1:
+        return _invocation("start", targets[0])
+    return (
+        " & ".join(_invocation("start", target, no_clean=True) for target in targets)
+        + " & wait"
+    )
 
 
 def _glob_list(dirs: tuple[str, ...], pattern: str) -> str:
