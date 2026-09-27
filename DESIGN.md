@@ -242,6 +242,32 @@ standalone developer with one setup command.
 neither committed nor cloned — so wiring is a per-clone action performed by
 `bin/harness setup`, never something `sync` could do.
 
+### The generator's own gate, and what its checks are for
+
+The generator is not exempt from the gates it ships, and until `C5` of
+`docs/AUDIT-TASKS.md` it very nearly was: its `pre-commit` ran the suite and
+`sync --check`, and neither can see a project. `doctor` was the only caller of
+`harness/inspect.py`'s checks, `doctor` was typed by hand, and the measurement of
+what that costs is twenty-one findings — three `tracked-but-ignored`, nine
+`stale-lock`, nine `replicated` — sitting in a fleet whose last register called
+itself finished.
+
+The checks are one partition now (ADR 0021):
+
+| | what it is | who fails on it |
+|---|---|---|
+| `GATE_CHECKS` | a declaration and its use disagreeing, in a file the fleet is answerable for | the generator's suite, over every project in the registry |
+| `REPORT_CHECKS` | a **moment**, not a state: a killed run's substitution still in the tree, a run in progress, a lock the next run takes over | nobody — `doctor` prints it and the next `counterfactual` run repairs it |
+
+`tests/test_fleet_state.py` runs the gates over every project `load_projects`
+returns and asserts no findings, so a project's generated config that lost an
+include fails a commit without anyone running `doctor`. It is deliberately not
+`doctor` in `pre-commit`: `doctor` reports and never fails, which is the
+judgement the fleet's trust in it rests on, and it carries the replication scan.
+The suite test cannot be skipped by a `--no-verify` on a project, and it costs
+**15.3 s** against a **28 s** suite — most of it the two git calls per project
+that `tracked-but-ignored` makes.
+
 ---
 
 ## 5. Anti-tautology rules (machine-enforced)
@@ -567,6 +593,21 @@ returns `mixed`, `$wpdb` properties are dynamic — so what they report is mostl
 the type system asking to be told something, and the fix is to type the value
 where it enters the code. What each project pays is measured and recorded in
 `docs/TOOLCHAIN.md`.
+
+**A lock is read by its content, not by its clock** (ADR 0021). `stale-lock`
+compared mtimes until 2026-09-27, and the fleet measured the two ways a clock is
+wrong at once: nine themes reported because a `sync` had written `composer.json`
+later than `composer.lock` without changing anything the lock records, and
+`anrh-theme` stale and unreported because its two files share an mtime to the
+second. Measured with Composer's own `Locker::getContentHash` over the thirteen
+projects: **three match, ten differ** — the ten are the projects whose
+`composer.json` requires `php: >=8.1` while the lock recorded the `>=7.4` it was
+resolved for, the ADR 0017 floor raise with no `composer update --lock` after it.
+The check reads the lock's `content-hash` now, and for npm the four dependency
+maps its root entry mirrors, which is what `npm ci` refuses on. The merge does
+not own that file — it owns three `scripts` keys, and the hash covers the whole
+manifest — so "skip a file the merge owns" was the one answer that could not see
+the defect it was built for.
 
 **Packaging is `wp dist-archive` — for a plugin and a theme alike** (ADR 0004,
 ADR 0008). `wp-scripts plugin-zip` does not read `.distignore` at all; a second
