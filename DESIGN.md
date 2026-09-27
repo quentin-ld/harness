@@ -317,6 +317,7 @@ classified rather than survived. A mutant Infection skips needs no such marker;
 a substitution that survives on a shape `docs/TOOLCHAIN.md` calls the wrong
 default does, and it fails until someone says which it is.
 
+
 ### What the reader accepts on a changed line
 
 The substitution command reads a line of source, so where the token is replaced
@@ -367,6 +368,7 @@ optimisation is still paying for itself:
 | `N substitutable changed line(s), M of them executed by the suite` | what the diff holds, before the cap |
 | `C of them carry the token only inside their classification comment …` | lines the gate could not ask about (`comment_only`) |
 | `C of them carry the token only inside a string literal or a comment …` | the same for a quoted string or a comment (`outside_code`) |
+| `C of them carry \`<=\` only inside a \`<=\>\` …` | the spaceship operator, which the gate refuses to substitute (`spaceship_only`) |
 | `X ran the covering tests alone, Y ran the whole suite` | which suite answered each substitution |
 | `P covering subset(s) proved green on their own, Q answered from the cache — Q run(s) saved` | what the proof that precedes a substitution cost, and what the cache saved |
 | `W substitution(s) fell back to the whole suite` | the coverage report named no test PHPUnit could select for the line |
@@ -409,7 +411,12 @@ It is deliberately blunt and weaker than Infection: Infection rewrites an AST no
 and knows the mutant parses, this rewrites text and has to check, so `php -l` runs
 after each substitution and a mutation that does not parse is discarded rather
 than counted as a kill. The patterns are the unambiguous ones; bare `<` and `>`
-are absent because they also occur in `=>` and `->`.
+are absent because they also occur in `=>` and `->`. `<=` stays, and it is
+refused where it is half of a `<=>`: substituting there produces `<>`, which
+parses and compares differently, so the gate would have checked an operator the
+line does not carry — measured on `updatronix`, whose line 190 carries a
+spaceship and came out as a survivor for it. A line the refusal passes over is
+counted (`spaceship_only`), like every other line the gate did not ask about.
 
 **It is wired into `pre-push`, next to `mutation`.** The two hand over to each
 other: when Infection has nothing to judge it says so and exits 0, and

@@ -2322,3 +2322,105 @@ printf 'base=[%s]\\n' "$(_mutation_base)"
         self.assertIn("@{upstream}", helper)
         # And neither command still carries the default this replaced.
         self.assertNotIn("HARNESS_MUTATION_BASE:-origin/HEAD", self.text)
+
+
+class CounterfactualSpaceshipTest(unittest.TestCase):
+    """A `<=` that is half of a `<=>` — C1, by probe.
+
+    `<=` is in the substitution list because `$a <= $b` is a comparison worth
+    substituting. `<=>` is a different operator, and substituting its first `<=`
+    produces `<>`: it parses, and it compares differently. Measured on
+    `updatronix/inc/classes/class-updatronix-security.php:190`, whose line
+    carries only a spaceship — the gate substituted it, `php -l` accepted the
+    mutant, and the line came out of the run as a survivor, a finding that is
+    not one. `updatronix-pro` has no spaceship operator, which is why it was
+    invisible there.
+
+    The functions are sourced from the template with the dispatcher removed, as
+    the marker and substitution-site tests above do.
+    """
+
+    SPACESHIP = (
+        "usort( $path_prefixes, static fn ( string $a, string $b ): int => "
+        "strlen( $b ) <=> strlen( $a ) );"
+    )
+    COMPARISON_THEN_SPACESHIP = "if ( $a <= $b ) { return $c <=> $d; }"
+    SPACESHIP_THEN_COMPARISON = "return $a <=> $b <= $c;"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        text = RUNTIME.read_text(encoding="utf-8")
+        cls.text = text
+        body, _, _ = text.rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.lib = Path(cls.tmp.name) / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def bash(self, script: str, **env: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c", 'source "$LIB"; ' + script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.tmp.name), **env),
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def substituted(self, line: str, pattern: str = "<=", replacement: str = "<") -> str:
+        """The line a substitution would produce, or `NO-MATCH` when there is none."""
+        return self.bash(
+            'off="$(_counterfactual_find "$LINE" "$PAT" || true)"; '
+            'if [[ -z "$off" ]]; then printf %s "NO-MATCH"; '
+            'else printf %s "${LINE:0:off}${REP}${LINE:off+${#PAT}}"; fi',
+            LINE=line,
+            PAT=pattern,
+            REP=replacement,
+        )
+
+    def refused_token(self, line: str) -> str:
+        return self.bash(
+            'printf %s "$(_counterfactual_spaceship_only "$LINE")"', LINE=line
+        )
+
+    def test_a_line_carrying_only_a_spaceship_is_not_asked_about(self) -> None:
+        self.assertEqual(self.substituted(self.SPACESHIP), "NO-MATCH")
+
+    def test_a_line_carrying_only_a_spaceship_is_counted(self) -> None:
+        # A line the gate did not ask about has to be a number in the report,
+        # not an absence that reads like a line which was asked about.
+        self.assertEqual(self.refused_token(self.SPACESHIP), "<=")
+
+    def test_a_real_comparison_beside_a_spaceship_is_substituted_at_the_real_one(self) -> None:
+        # Both orders, because "the first `<=` on the line" is what the defect
+        # was: the substitution happens at the offset `_counterfactual_find`
+        # chooses, so the spaceship has to be passed over rather than picked.
+        self.assertEqual(
+            self.substituted(self.COMPARISON_THEN_SPACESHIP),
+            "if ( $a < $b ) { return $c <=> $d; }",
+        )
+        self.assertEqual(
+            self.substituted(self.SPACESHIP_THEN_COMPARISON),
+            "return $a <=> $b < $c;",
+        )
+
+    def test_a_line_with_a_real_comparison_is_not_counted_as_refused(self) -> None:
+        for line in (self.COMPARISON_THEN_SPACESHIP, self.SPACESHIP_THEN_COMPARISON):
+            with self.subTest(line=line):
+                self.assertEqual(self.refused_token(line), "")
+
+    def test_a_real_comparison_is_still_substituted(self) -> None:
+        # The `<=` -> `<` pair stays: it is the right substitution for a real
+        # comparison, and `updatronix` carries both, on different lines.
+        self.assertEqual(self.substituted("if ( $a <= $b ) {"), "if ( $a < $b ) {")
+
+    def test_the_run_counts_it_and_says_what_the_count_is(self) -> None:
+        # A count nobody prints is the same as no count, and the sentence is
+        # what tells a reader the gate refused rather than missed.
+        command = self.text[self.text.index("cmd_counterfactual() {"):]
+        command = command[: command.index("\n}\n")]
+        self.assertIn("spaceship_only=0", command)
+        self.assertIn('if [[ "$spaceship_only" -gt 0 ]]', command)
+        self.assertIn("the spaceship operator, not a comparison", command)
+
