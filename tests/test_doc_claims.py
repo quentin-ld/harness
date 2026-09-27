@@ -19,6 +19,7 @@ from pathlib import Path
 
 from harness import inspect
 from harness.registry import DEFAULT_SITE, load_projects
+from harness.sources import SOURCES
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLCHAIN = REPO / "docs/TOOLCHAIN.md"
@@ -54,6 +55,26 @@ NUMBER_WORDS = {
 # fleet, not about its size. `all thirteen projects` and `across thirteen
 # projects` are the two claims the section makes, and both were `seven` until
 # they were corrected.
+# `twenty-four`, `sixteen` — a document may write a number either way, so the
+# word is turned into one here rather than listed twice.
+TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+        "seventy": 70, "eighty": 80, "ninety": 90}
+
+
+def count_word(word: str) -> int:
+    """A number as a document writes it: `sixteen`, `twenty-four`."""
+    parts = word.lower().split("-")
+    total = 0
+    for part in parts:
+        if part in NUMBER_WORDS:
+            total += NUMBER_WORDS[part]
+        elif part in TENS:
+            total += TENS[part]
+        else:
+            raise AssertionError(f"no number for {part!r}")
+    return total
+
+
 COUNT_CLAIM = re.compile(
     r"\b(?:all|across|against)\s+(" + "|".join(NUMBER_WORDS) + r")\s+projects?\b",
     re.IGNORECASE,
@@ -147,3 +168,76 @@ class InspectCheckCountTest(unittest.TestCase):
         defined = set(re.findall(r"^(def _[a-z_]+\(project: Project\))", source, re.MULTILINE))
         listed = {f"def {check.__name__}(project: Project)" for check in inspect.CHECKS}
         self.assertEqual(defined, listed)
+
+
+class DocumentedCountsTest(unittest.TestCase):
+    """Prose counts, read back from the modules they describe.
+
+    Two of them had drifted the same way, and both were read rather than
+    counted: `docs/TOOLCHAIN.md` said `inspect.py` "has eight checks" while the
+    module ran fourteen, and "Eight of its twelve checks are floor-related" while
+    the tuple of floor checks held nine — and its list was missing the check
+    added in between. A count in prose is a copy of a fact, and a copy drifts;
+    these read the source.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.toolchain = TOOLCHAIN.read_text(encoding="utf-8")
+        cls.manifest = (REPO / "docs/MANIFEST.md").read_text(encoding="utf-8")
+
+    def test_the_inspect_count_in_the_toolchain_document(self) -> None:
+        match = re.search(
+            r"`harness/inspect\.py` has (\w+(?:-\w+)?) checks\b", self.toolchain
+        )
+        self.assertIsNotNone(match, "TOOLCHAIN.md states no number of checks")
+        self.assertEqual(
+            count_word(match.group(1)), len(inspect.CHECKS), match.group(0)
+        )
+
+    def test_the_floor_check_count_in_the_toolchain_document(self) -> None:
+        match = re.search(
+            r"(\w+(?:-\w+)?) of its (\w+(?:-\w+)?) checks are floor-related",
+            self.toolchain,
+        )
+        self.assertIsNotNone(match, "TOOLCHAIN.md states no floor-related count")
+        self.assertEqual(
+            count_word(match.group(1)), len(inspect.FLOOR_CHECKS), match.group(0)
+        )
+        self.assertEqual(count_word(match.group(2)), len(inspect.CHECKS), match.group(0))
+
+    def test_every_floor_check_is_named_in_the_toolchain_document(self) -> None:
+        # The count is only half of it: the list under it is what a reader uses,
+        # and `php-floor` was missing from that list while the count said eight.
+        # The names are the `check` each Finding carries, which is also what
+        # `doctor` prints, so they are spelled out here rather than derived from
+        # a tuple of functions that does not carry them.
+        section = self.toolchain[self.toolchain.index("## What the checks do with this"):]
+        section = section[: section.index("\n## ", 1)]
+        for name in (
+            "phpstan-level",
+            "package-json",
+            "stale-lock",
+            "legacy-toolchain",
+            "phpstan-floor",
+            "phpcs-floor",
+            "php-floor",
+            "script-target",
+            "front-end-shadow",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(f"`{name}`", section)
+
+    def test_the_source_and_skill_counts_in_the_manifest(self) -> None:
+        match = re.search(
+            r"(\w+(?:-\w+)?) sources, plus every skill under `sources/skills/` "
+            r"\((\w+(?:-\w+)?) today\)",
+            self.manifest,
+        )
+        self.assertIsNotNone(match, "MANIFEST.md states no source or skill count")
+        self.assertEqual(count_word(match.group(1)), len(SOURCES), match.group(0))
+        self.assertEqual(
+            count_word(match.group(2)),
+            len([p for p in (REPO / "sources/skills").iterdir() if p.is_dir()]),
+            match.group(0),
+        )

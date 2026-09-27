@@ -13,8 +13,17 @@ The work order that runs this register is `docs/GATES-PROMPT.md`.
 `docs/GATES-ROUND-2-PROMPT.md`.** This register is closed; its §0 verdict and
 §1 evidence are what round two is measured against, and one claim in it (§2, G2's
 "seventeen pattern/twin pairs") is wrong — the list has sixteen, and
-`tests/test_runtime.py` is now the authority. Its line references are against the
-file as it stood in `7da9977`.
+`tests/test_runtime.py` is now the authority.
+
+**Every line reference in this document is a reading of
+`sources/common/runtime/bin__harness` as it stood at `7da9977`, and nothing
+rebases them.** The round that closed this register moved nearly every one of
+them, so a reference here is a *name* and a historical position rather than a
+place to open. To place one against the file as it is now, ask the file:
+`git show 7da9977:sources/common/runtime/bin__harness | sed -n '<n>p'` is what the
+number described, and `grep -n '^cmd_counterfactual()' …` — or the name of the
+function the reference sits in — is where that function is today. Counting lines
+in this document instead of asking the file is how it went stale the first time.
 
 ---
 

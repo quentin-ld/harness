@@ -232,8 +232,8 @@ a docblock is shaped right and nothing checks that it is true, so these had been
 wrong for releases with every gate green.
 
 **One gate is still missing and it is the one that would have caught them.**
-`harness/inspect.py` has eight checks and none compares a docblock to the code it
-describes. `bin/harness prose` reports a comment-only diff, which is the other
+`harness/inspect.py` has sixteen checks and none compares a docblock to the code
+it describes. `bin/harness prose` reports a comment-only diff, which is the other
 half of the same problem. zenpress went from 1 to 0 by correcting two docblocks:
 `array<string>` where the code passes `ZenPress_Autoptimize::class` and hands it
 to `ReflectionClass`, which wants a `class-string`. Two words, and PHPStan had
@@ -266,7 +266,7 @@ happened while writing step 3. Nothing is changed on an unmeasured project now.
 ## What the checks do with this
 
 `harness/inspect.py` compares declarations against reality and `doctor` reports.
-Eight of its twelve checks are floor-related or become so:
+Nine of its sixteen checks are floor-related or become so:
 
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
@@ -285,13 +285,18 @@ Eight of its twelve checks are floor-related or become so:
   and `VariableAnalysis` in every project while the generated ruleset referenced
   `WordPress` alone, and `phpstan-strict-rules` was installed in all thirteen and
   included in none.
+- **`php-floor`** — the PHP floor declared twice, in the header and in
+  `composer.json`, with the two disagreeing. Six themes carried `Requires PHP:
+  5.7`, a version that has never existed; the cost stayed invisible until ADR
+  0017 referenced `PHPCompatibilityWP`, whose `testVersion` is built from the
+  header.
 - **`script-target`** — a `package.json` script naming a `.config/` file the
   project does not have. `legacy-toolchain` looks for the *files*; the residue
   ADR 0019 was written for is the *references* to files a migration deleted, and
   a reference is not a file.
-- **`front-end-shadow`** and **`front-end-version`** — a front-end devDependency
-  that shadows what `@wordpress/scripts` ships, or one that disagrees with the
-  range `@wordpress/scripts` pins. Measured before ADR 0017: three majors of
+- **`front-end-shadow`** and **`front-end-version`** — one check, two reports: a
+  front-end devDependency that shadows what `@wordpress/scripts` ships, or one
+  that disagrees with the range `@wordpress/scripts` pins. Measured before ADR 0017: three majors of
   `@wordpress/eslint-plugin`, two of `stylelint`, and five projects resolving a
   bare `prettier`, which stops `wp-scripts format` outright.
 

@@ -781,6 +781,27 @@ def _tracked_files_the_ignore_rules_exclude(project: Project) -> list[Finding]:
     ]
 
 
+# The checks that read the toolchain the floor installs, which
+# `docs/TOOLCHAIN.md` lists under "What the checks do with this".
+#
+# Named here rather than counted in the document, because the document counted
+# them by hand and the count had drifted: it said "Eight of its twelve checks"
+# while the module ran fourteen and this tuple nine. Its list was missing
+# `php-floor` for the same reason — a check added to the module and not to the
+# sentence that counts the module.
+FLOOR_CHECKS = (
+    _phpstan_level_at_or_above_the_floor,
+    _package_json_version_is_a_string,
+    _lock_newer_than_manifest,
+    _legacy_toolchain_beside_the_wordpress_one,
+    _phpstan_config_carries_the_floor,
+    _phpcs_ruleset_carries_the_floor,
+    _scripts_name_files_that_exist,
+    _front_end_toolchain_agrees_with_the_scripts,
+    _php_floor_declaration_agrees,
+)
+
+
 # Every check, in order, and in one place.
 #
 # `inspect()` walks this, and so does the test that reads the count out of the
