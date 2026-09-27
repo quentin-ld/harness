@@ -84,8 +84,9 @@ External skills are untrusted prompts. They never reach a project directly:
 
 `distil` writes a brief to `distilled/` with the upstream text, its provenance
 and a quarantine report. Every `TODO( ... )` in the brief is a question a human
-or an agent must answer. `promote` refuses a brief that still contains one, so
-an unfinished distillation cannot become a skill by accident.
+or an agent must answer. `promote` refuses a brief that still contains one, and
+refuses one the deterministic scan blocks, so neither an unfinished distillation
+nor a hostile one becomes a skill by accident.
 
 ## Facts worth knowing before you change the harness
 

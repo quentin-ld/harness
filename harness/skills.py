@@ -157,6 +157,31 @@ def parse_package(package: str) -> tuple[str, str, str]:
     )
 
 
+def choose_skill_path(paths: list[str], skill: str, repo: str) -> str | None:
+    """Pick the ``SKILL.md`` a skills.sh id refers to, from a repository's blobs.
+
+    Two layouts exist. The common one is a folder named after the skill, so the
+    file is ``<anything>/<skill>/SKILL.md``; the shallowest match wins when a
+    repository ships the same id twice, and a top-level ``<skill>/SKILL.md``
+    counts like any other. The second is a repository that *is* the skill —
+    ``blader/humanizer`` keeps its ``SKILL.md`` at the root and has no
+    ``humanizer/`` folder at all — so a root file is accepted, but only when the
+    repository name equals the skill name. Without that guard an id that names a
+    sub-skill of a single-skill repository would silently resolve to whatever
+    the root happens to hold.
+    """
+    candidates = [
+        path
+        for path in paths
+        if path.endswith("/SKILL.md") and path.split("/")[-2] == skill
+    ]
+    if candidates:
+        return min(candidates, key=lambda path: (path.count("/"), len(path)))
+    if repo == skill and "SKILL.md" in paths:
+        return "SKILL.md"
+    return None
+
+
 def resolve_skill_path(owner: str, repo: str, skill: str) -> tuple[str, str]:
     """Return ``(ref, path)`` for the skill's ``SKILL.md``.
 
@@ -167,18 +192,13 @@ def resolve_skill_path(owner: str, repo: str, skill: str) -> tuple[str, str]:
     ref = repo_meta.get("default_branch") or "main"
 
     tree = json.loads(_get(TREE_API.format(owner=owner, repo=repo, ref=ref)))
-    wanted = f"/{skill}/SKILL.md"
-    candidates = [
-        entry["path"]
-        for entry in tree.get("tree", [])
-        if entry.get("type") == "blob" and entry["path"].endswith(wanted)
+    paths = [
+        entry["path"] for entry in tree.get("tree", []) if entry.get("type") == "blob"
     ]
-    if not candidates:
+    chosen = choose_skill_path(paths, skill, repo)
+    if chosen is None:
         raise SkillError(f"{owner}/{repo}: no */{skill}/SKILL.md in {ref}")
-    if len(candidates) > 1:
-        shallowest = min(candidates, key=lambda path: (path.count("/"), len(path)))
-        return ref, shallowest
-    return ref, candidates[0]
+    return ref, chosen
 
 
 def fetch(package: str, *, cache_dir: Path = CACHE_DIR, force: bool = False) -> Path:
@@ -343,7 +363,16 @@ def distil(package: str, *, cache_dir: Path = CACHE_DIR, out_dir: Path = DISTILL
 
 
 def promote(brief: Path, *, agents_dir: Path) -> Path:
-    """Move a completed brief into ``.agents/skills``. Refuses unfinished work."""
+    """Move a completed brief into ``.agents/skills``. Refuses unfinished work.
+
+    Two gates, and both are refusals rather than warnings. An unresolved
+    ``TODO(`` means nobody read the brief. A blocking finding means the content
+    about to become a live prompt — one the agent will obey — carries a
+    credential, an instruction override or an executable payload. `distil`
+    already records the findings, but a report is not a gate; the scan runs
+    again here, on the text being installed, so the security rule is enforced at
+    the one moment that matters.
+    """
     if not brief.is_file():
         raise SkillError(f"no such brief: {brief}")
     text = brief.read_text(encoding="utf-8")
@@ -352,6 +381,13 @@ def promote(brief: Path, *, agents_dir: Path) -> Path:
         raise SkillError(
             f"{brief.name} still has {len(remaining)} unresolved TODO(s): "
             + "; ".join(item[:60] for item in remaining[:3])
+        )
+    result = scan_text(text)
+    if result.blocking:
+        raise SkillError(
+            f"{brief.name} fails the deterministic scan with "
+            f"{len(result.blocking)} blocking finding(s): "
+            + "; ".join(f"{f.rule} L{f.line}" for f in result.blocking[:3])
         )
     name = brief.stem
     target_dir = agents_dir / name
