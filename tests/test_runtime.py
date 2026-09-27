@@ -1486,3 +1486,61 @@ class CounterfactualCoveringSuiteMechanismTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrePushBudgetTest(unittest.TestCase):
+    """The hook reports what it cost, against a target it can justify.
+
+    The header read `budget < 90 s` for as long as the hook existed and nothing
+    measured it: `pre-commit` prints its overrun and its failure, `pre-push`
+    printed nothing at all. A target nobody measures is decoration, and this one
+    was wrong besides — the fleet's slowest project spends several minutes on a
+    diff that touches one line, because Infection runs its suite once per mutant
+    and the counterfactual runs the covering tests once per substitution.
+    """
+
+    HOOK = SOURCES_DIR / "common/hooks/pre-push"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = cls.HOOK.read_text(encoding="utf-8")
+        cls.header = cls.text[: cls.text.index("\nBUDGET=")]
+        cls.budget = int(re.search(r"^BUDGET=(\d+)$", cls.text, re.MULTILINE).group(1))
+
+    def test_the_header_states_a_number_the_hook_then_uses(self) -> None:
+        self.assertIn('"$SECONDS" "$BUDGET"', self.text)
+        self.assertIn("BUDGET=%d" % self.budget, self.text)
+
+    def test_every_way_out_reports_the_elapsed_time(self) -> None:
+        # Failing, over target, and passing inside it. `pre-commit` stays quiet
+        # on the last one; this hook does not, because a budget nobody ever
+        # sees is how "< 90 s" survived here while the fleet spent four times
+        # it, and the print is deliberately the whole measurement.
+        self.assertIn("pre-push failed after %ss (target %ss)", self.text)
+        self.assertIn("pre-push passed in %ss, over the %ss target", self.text)
+        self.assertIn("pre-push passed in %ss (target %ss)", self.text)
+
+    def test_the_header_carries_the_measurement_the_target_came_from(self) -> None:
+        self.assertIn("Measured by running this hook", self.header)
+        self.assertIn("updatronix-pro", self.header)
+
+    def test_the_measured_slowest_project_fits_inside_the_target(self) -> None:
+        # The header states what the hook cost in the two slowest projects. If
+        # the slowest of them is at or above the budget, the header contradicts
+        # itself and the number is an aspiration again.
+        measured = re.search(
+            # The two lines are comment lines, so the separator is `#` and
+            # whitespace, not only whitespace.
+            r"updatronix\s+(\d+) s[\s#]+updatronix-pro\s+(\d+) s",
+            self.header,
+        )
+        self.assertIsNotNone(measured, "the header no longer states the timings")
+        slowest = max(int(group) for group in measured.groups())
+        self.assertLess(slowest, self.budget)
+        self.assertGreater(
+            slowest, self.budget / 2, "the target is no longer close to the measurement"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
