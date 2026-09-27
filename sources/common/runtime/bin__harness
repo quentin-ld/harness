@@ -2281,8 +2281,29 @@ _counterfactual_recover() {
 		info "${file}:${line} is already the pre-image — the killed run had put it back"
 		rm -f "$path"
 	else
+		# The number no longer holds the mutation, because the file gained or
+		# lost lines after the kill. The number is a hint; the substituted line
+		# itself is the identity, and if it occurs exactly once in the file the
+		# tree can still be put back without guessing. Zero times or more than
+		# once and this refuses, as it did before: a wrong repair costs more
+		# than the search that avoided it.
+		local hits found count
+		hits="$(grep -n -F -x -- "$mutated" "$PROJECT_ROOT/$file" 2>/dev/null || true)"
+		count="$(printf '%s' "$hits" | grep -c . || true)"
+		if [[ "$count" -eq 1 ]]; then
+			found="${hits%%:*}"
+			if sed -i "${found}s|.*|$(_sed_replacement "$original")|" "$PROJECT_ROOT/$file"; then
+				info "restored ${file}:${found} — the journal named line ${line}, which has moved"
+				rm -f "$path"
+			else
+				warn "could not restore ${file}:${found}. The pre-image is still in"
+				warn "${COUNTERFACTUAL_JOURNAL_REL}."
+			fi
+			return 0
+		fi
 		warn "${file}:${line} is neither the journal's pre-image nor its substitution,"
-		warn "so it was left alone — it has been edited since the killed run."
+		warn "and the substitution occurs ${count} time(s) in ${file}, so it was left"
+		warn "alone — it has been edited since the killed run."
 		warn "Remove the journal once the tree is known good: rm -f ${COUNTERFACTUAL_JOURNAL_REL}"
 	fi
 	return 0

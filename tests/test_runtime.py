@@ -911,7 +911,15 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
             env=env,
         )
 
-    def seed(self, *, current: str, mutated: str, original: str, path: str | None = None) -> None:
+    def seed(
+        self,
+        *,
+        current: str,
+        mutated: str,
+        original: str,
+        path: str | None = None,
+        at: int = 1,
+    ) -> None:
         """A tree, and a journal, as a run killed mid-substitution leaves them."""
         source = self.root / (path or self.SOURCE)
         source.parent.mkdir(parents=True, exist_ok=True)
@@ -919,7 +927,7 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
         journal = self.root / self.JOURNAL
         journal.parent.mkdir(parents=True, exist_ok=True)
         journal.write_text(
-            f"{path or self.SOURCE}\n1\n{mutated}\n{original}\n", encoding="utf-8"
+            f"{path or self.SOURCE}\n{at}\n{mutated}\n{original}\n", encoding="utf-8"
         )
 
     def read(self, path: str | None = None) -> str:
@@ -966,6 +974,39 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
         result = self.run_harness("counterfactual")
         self.assertIn("neither the journal's pre-image nor its substitution", result.stderr)
         self.assertEqual(self.read(), "$x = 'someone edited this';\n")
+        self.assertTrue((self.root / self.JOURNAL).exists())
+
+    def test_a_file_that_gained_a_line_is_repaired_where_the_mutation_is(self) -> None:
+        # R5. The journal records a line number, and the file gained a line
+        # after the kill, so the number no longer holds the mutation. The number
+        # is a hint; the substituted line is the identity, and it occurs exactly
+        # once, so the tree can be put back without guessing — which is the cost
+        # the journal exists to remove.
+        self.seed(
+            current="\n" + self.SUBSTITUTED,
+            mutated=self.SUBSTITUTED,
+            original=self.PRE_IMAGE,
+        )
+        result = self.run_harness("counterfactual")
+        self.assertIn("which has moved", result.stdout + result.stderr)
+        self.assertIn(f"{self.SOURCE}:2", result.stdout + result.stderr)
+        self.assertEqual(self.read(), "\n" + self.PRE_IMAGE + "\n")
+        self.assertFalse((self.root / self.JOURNAL).exists())
+
+    def test_a_substitution_that_occurs_twice_is_refused(self) -> None:
+        # Twice is not an identity: either one of them could be the mutation, and
+        # repairing the wrong one throws away an edit. Refused, as it was before
+        # the search — with the count, so the reader knows which case they are in.
+        self.seed(
+            current="\n" + self.SUBSTITUTED + "\n" + self.SUBSTITUTED,
+            mutated=self.SUBSTITUTED,
+            original=self.PRE_IMAGE,
+        )
+        result = self.run_harness("counterfactual")
+        self.assertIn("occurs 2 time(s)", result.stdout + result.stderr)
+        self.assertEqual(
+            self.read(), "\n" + self.SUBSTITUTED + "\n" + self.SUBSTITUTED + "\n"
+        )
         self.assertTrue((self.root / self.JOURNAL).exists())
 
     def test_a_journal_for_a_file_that_is_gone_is_dropped(self) -> None:
