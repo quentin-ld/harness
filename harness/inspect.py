@@ -1108,9 +1108,18 @@ def _tracked_files_the_ignore_rules_exclude(project: Project) -> list[Finding]:
 # `last_checked` and **every** mention is a write. A shim that reads it first —
 # `isset( $current->last_checked )`, `time() - $current->last_checked < …` — is
 # a shim that answers the guard, and is not reported.
+#
+# The read may sit in a helper the body calls, one hop away in the same file,
+# which is how `updatronix-pro` answers it: three shims call
+# `updatronix_test_update_is_recent( '<key>' )`, one guard for three. That shape
+# was measured as a false positive of the first version of this check — it
+# reported three shims that read `last_checked` — and a check that fires on
+# correct code is worse than no check. One hop, same file, called from the body:
+# a chain of two is not followed, and would be reported.
 _WORDPRESS_SHIMS = ("wp_update_plugins", "wp_update_themes", "wp_version_check")
 _BOOTSTRAP = "tests/bootstrap.php"
 _SHIM_WRITE = re.compile(r"last_checked\s*=")
+_CALLED_NAME = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 
 
 def _shim_body(text: str, name: str) -> str:
@@ -1121,6 +1130,15 @@ def _shim_body(text: str, name: str) -> str:
     rest = text[match.end():]
     end = re.search(r"^\}", rest, re.MULTILINE)
     return rest[: end.start()] if end else rest
+
+
+def _a_called_function_reads_last_checked(text: str, body: str) -> bool:
+    """Whether a function the body calls reads `last_checked` in this file."""
+    for name in set(_CALLED_NAME.findall(body)):
+        helper = _shim_body(text, name)
+        if helper and "last_checked" in helper:
+            return True
+    return False
 
 
 def _wordpress_shim_writes_last_checked_unconditionally(project: Project) -> list[Finding]:
@@ -1137,18 +1155,21 @@ def _wordpress_shim_writes_last_checked_unconditionally(project: Project) -> lis
         if not body:
             continue
         mentions = len(re.findall(r"last_checked", body))
-        if mentions and len(_SHIM_WRITE.findall(body)) == mentions:
-            found.append(
-                Finding(
-                    "wordpress-shim",
-                    f"{name}() writes `last_checked` and never reads it, so no "
-                    "test can see a branch that depends on a recent one — Core "
-                    "returns early on a fresh `last_checked` and this shim never "
-                    "does. A stub answers the input shapes the code under test "
-                    "guards against (.agents/skills/test-author/SKILL.md)",
-                    _BOOTSTRAP,
-                )
+        if not mentions or len(_SHIM_WRITE.findall(body)) != mentions:
+            continue
+        if _a_called_function_reads_last_checked(text, body):
+            continue
+        found.append(
+            Finding(
+                "wordpress-shim",
+                f"{name}() writes `last_checked` and never reads it, so no test "
+                "can see a branch that depends on a recent one — Core returns "
+                "early on a fresh `last_checked` and this shim never does. A stub "
+                "answers the input shapes the code under test guards against "
+                "(.agents/skills/test-author/SKILL.md)",
+                _BOOTSTRAP,
             )
+        )
     return found
 
 
@@ -1212,17 +1233,19 @@ CHECKS = (
 # so a declaration that disagrees with reality is a failing commit rather than a
 # line nobody read.
 #
-# Three are not gates, for two different reasons:
+# Two are not gates, and for the same reason: they report a *moment* rather than
+# a state -- a killed run's substitution still in the tree, a run in progress, a
+# lock the next run takes over without a word. Each is repaired by the next
+# `counterfactual` run, and neither is a defect in a file, so a gate over them
+# would fail a fleet that is doing the right thing.
 #
-# - `counterfactual-journal` and `counterfactual-lock` report a *moment* rather
-#   than a state: a killed run's substitution still in the tree, a run in
-#   progress, a lock the next run takes over without a word. Each is repaired by
-#   the next `counterfactual` run, and none is a defect in a file -- a gate over
-#   them would fail a fleet that is doing the right thing.
-# - `wordpress-shim` reports the test layer, which DESIGN.md section 5 makes the
-#   project's decision. C3 asks for the report and says in as many words: report
-#   it, do not fail the project's push. A fleet-wide gate over it would ask the
-#   generator to rewrite a project's oracle, which is not the generator's call.
+# `wordpress-shim` was the third and is a gate now. C3 asked for the report and
+# said "do not fail the project's push", because a gate over it would ask the
+# generator to rewrite a project's oracle. Measured after that round: the fleet
+# had exactly three such findings, all `updatronix-pro`'s, and that project's
+# three shims read `last_checked` first now -- so the gate covers it and a
+# regression goes red instead of being reported. The decision, and the reason it
+# changed, are in ADR 0021.
 #
 # The two tuples and `CHECKS` are read together: a check is one or the other, and
 # `tests/test_fleet_state.py` asserts that rather than leaving the reader to
@@ -1230,7 +1253,6 @@ CHECKS = (
 REPORT_CHECKS = (
     _counterfactual_journal_left_behind,
     _counterfactual_lock_left_behind,
-    _wordpress_shim_writes_last_checked_unconditionally,
 )
 
 GATE_CHECKS = tuple(check for check in CHECKS if check not in REPORT_CHECKS)

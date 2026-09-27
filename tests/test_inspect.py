@@ -1031,6 +1031,22 @@ function wp_update_plugins(): bool {
 }
 """
 
+    DELEGATING = """<?php
+function helper_is_recent( string $key ): bool {
+	global $t;
+	$current = $t[ $key ] ?? null;
+	return is_object( $current ) && isset( $current->last_checked );
+}
+
+function wp_update_plugins(): bool {
+	if ( helper_is_recent( 'update_plugins' ) ) {
+		return false;
+	}
+	$t['update_plugins']->last_checked = time();
+	return true;
+}
+"""
+
     READS_FIRST = """<?php
 function wp_update_plugins(): bool {
 	$current = get_site_transient( 'update_plugins' );
@@ -1081,3 +1097,27 @@ function wp_update_plugins(): bool {
         # mention that is not a write is the shim answering the guard.
         self.assertTrue(I._SHIM_WRITE.search("$t->last_checked = time();"))
         self.assertIsNone(I._SHIM_WRITE.search("isset( $t->last_checked )"))
+
+    def test_a_read_in_a_called_helper_counts_as_a_read(self) -> None:
+        # Measured on updatronix-pro: three shims call one guard,
+        # `updatronix_test_update_is_recent( '<key>' )`, and the first version of
+        # this check reported all three. A check that fires on code which reads
+        # the value is a check that cries wolf.
+        project = self.plugin()
+        self.write(project, "tests/bootstrap.php", self.DELEGATING)
+        self.assertEqual(self.checks(project, "wordpress-shim"), [])
+
+    def test_a_called_helper_that_never_mentions_it_is_still_a_finding(self) -> None:
+        # The one hop is not a blanket excuse: the helper has to be the thing
+        # that reads it, or the shim is reported as before.
+        project = self.plugin()
+        self.write(
+            project,
+            "tests/bootstrap.php",
+            self.DELEGATING.replace(
+                "return is_object( $current ) && isset( $current->last_checked );",
+                "return is_object( $current );",
+            ),
+        )
+        (found,) = self.checks(project, "wordpress-shim")
+        self.assertIn("wp_update_plugins()", found.detail)
