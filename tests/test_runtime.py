@@ -2450,16 +2450,22 @@ class CounterfactualOtherGateTest(unittest.TestCase):
         cls.lib = cls.root / "runtime.bash"
         cls.lib.write_text(body, encoding="utf-8")
 
-    def note(self, line: str) -> str:
+    def note(self, line: str, previous: str = "") -> str:
         result = subprocess.run(
             # `PROJECT_ROOT` is set *after* the source: the runtime derives it
             # from its own location, which here is the temporary library.
             ["bash", "-c",
              'source "$LIB"; PROJECT_ROOT="$ROOT"; '
-             'printf %s "$(_counterfactual_other_gate_note "$LINE")"'],
+             'printf %s "$(_counterfactual_other_gate_note "$LINE" "$PREVIOUS")"'],
             capture_output=True,
             text=True,
-            env=dict(os.environ, LIB=str(self.lib), ROOT=str(self.root), LINE=line),
+            env=dict(
+                os.environ,
+                LIB=str(self.lib),
+                ROOT=str(self.root),
+                LINE=line,
+                PREVIOUS=previous,
+            ),
             timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2484,6 +2490,22 @@ class CounterfactualOtherGateTest(unittest.TestCase):
         annotated = self.LINE + " // @infection-ignore-all. counterfactual: equivalent — the operand is an int"
         self.assertEqual(self.note(annotated), "")
 
+    def test_the_annotation_on_the_line_above_is_read_too(self) -> None:
+        # Measured on updatronix's class-updatronix-export-body-builder.php: the
+        # statement on 627 is annotated by `// @infection-ignore-all.` on 626,
+        # which is where a sweep writes it and where Infection reads it. A note
+        # asked only about 627 told the reader an annotated statement was not
+        # annotated, and Infection generated no mutant for it.
+        self.with_infection(True)
+        marked = self.LINE + " // counterfactual: equivalent — the operand is an int"
+        self.assertNotEqual(self.note(marked), "", "the note must fire without an annotation")
+        self.assertEqual(self.note(marked, "	// @infection-ignore-all."), "")
+
+    def test_a_previous_line_without_the_annotation_does_not_silence_it(self) -> None:
+        self.with_infection(True)
+        marked = self.LINE + " // counterfactual: equivalent — the operand is an int"
+        self.assertNotEqual(self.note(marked, "$seen[ $label ] = true;"), "")
+
     def test_a_project_with_no_infection_config_gets_no_note(self) -> None:
         # The other gate is not there to run, so naming it would be noise.
         self.with_infection(False)
@@ -2492,13 +2514,13 @@ class CounterfactualOtherGateTest(unittest.TestCase):
     def test_the_command_prints_the_note_only_where_it_prints_a_classification(self) -> None:
         command = self.text[self.text.index("cmd_counterfactual() {"):]
         command = command[: command.index("\n}\n")]
-        self.assertIn("_counterfactual_other_gate_note", command)
-        # On the classification branch, not on the survivor branch: the note is
-        # about a claim, and a plain survivor has not made one.
-        self.assertLess(
-            command.index('"CLASSIFIED equivalent"'),
-            command.index("_counterfactual_other_gate_note"),
-        )
+        # The *call*, not the name: the comment beside it names the helper too,
+        # and a claim about where a call sits is the claim worth making. On the
+        # classification branch and not on the survivor one -- the note is about
+        # a claim, and a plain survivor has not made one.
+        call = '_counterfactual_other_gate_note "$pre_image" "$previous_line"'
+        self.assertIn(call, command)
+        self.assertLess(command.index('"CLASSIFIED equivalent"'), command.index(call))
 
     def test_one_answer_for_whether_the_project_has_an_infection_config(self) -> None:
         # `cmd_mutation` needs the file to run and the report needs to know
