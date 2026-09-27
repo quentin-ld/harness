@@ -26,7 +26,7 @@ the bug.
 | 4 gates | ADR 0002, 0009, 0010 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017 |
-| 7 skill pipeline | ADR 0005, 0012 |
+| 7 skill pipeline | ADR 0005, 0012, 0020 |
 | 8 documentation mirrors | ADR 0012 |
 | 9 the harness harnesses itself | ADR 0011, 0012 |
 | 10 rollout | ADR 0001, 0002 |
@@ -440,6 +440,43 @@ nobody can act on: twelve of thirty-two does not say whether to raise the cap fo
 this run or to go and read the code. It names them now — up to ten, then how many
 more — and names the cap that would cover the whole diff.
 
+**What bounds `mutation`, and the answer is nothing in this harness.** The cap
+above exists because `counterfactual` runs the covering tests once per
+substitution and cannot go below the coverage run that decides which lines are
+worth asking about. `mutation` has no equivalent: Infection builds a mutant for
+every operator on every line the diff changed and runs the project's suite once
+per mutant, and nothing here bounds either the lines or the mutants per line.
+Measured on 2026-09-27 on `updatronix-pro`, the two stages timed apart on a
+working tree that touches a stated number of covered lines of PHP:
+
+| changed covered lines | `counterfactual` | `mutation` |
+|---|---|---|
+| 50 | 690 s | 198 s |
+| 100 | 915 s | 249 s |
+
+Which is the register's premise corrected by the measurement rather than
+confirmed: `mutation` is the *cheaper* of the two at both sizes. Infection runs
+its mutants in parallel across `nproc` threads and one push's diff is a small
+part of a project, so its cost grows with the diff and stays under a stage that
+spends a coverage run plus one suite per substitution in series.
+
+The decision is to leave it unbounded, and the reason is what the gate is for.
+The diff scope is the whole point of `--git-diff-lines`: it judges the change,
+and the alternative to judging all of it is judging part of it. A cap shaped
+like `HARNESS_COUNTERFACTUAL_MAX` would name the lines it did not judge, and it
+would still be a mutation gate declining to answer the question it was asked.
+`counterfactual`'s cap is a *cost* decision over lines Infection cannot reach at
+all, and it is affordable to raise and to report for exactly that reason;
+`mutation`'s cost is the project's own suite, which is a property of the project
+rather than of the diff.
+
+What holds the cost is the budget, and the budget is now a measurement of the
+diff size it claims to hold: `sources/common/hooks/pre-push` names the twelve
+covered lines its target was measured at and carries these figures beside it. A
+larger push costs more and the hook says so on the way out rather than failing
+on it — which is what "the budget is a target" has always meant, and it is now
+written down next to the numbers it is about.
+
 Version constraints verified, not assumed: Infection `>= 0.32.7` for PHP 8.4,
 supports PHPUnit 9 through 12, requires Xdebug/phpdbg/**pcov** plus
 `pcntl`/`posix` in the container.
@@ -557,8 +594,22 @@ harness skills list              show the quarantine
 Only the distillate reaches `.agents/skills/`, and only `harness sync` reaches a
 project. `install_source` requires a **direct `SKILL.md` URL**, not a GitHub
 directory, so fetch resolves `owner/repo/skill` through the GitHub tree API
-first. `promote` refuses a brief that still contains `TODO(`, so an unfinished
-distillation cannot become a skill by accident.
+first.
+
+**Fetch reads both repository layouts** (ADR 0020). The common one is a folder
+named after the id — `<anything>/<skill>/SKILL.md`, shallowest match wins. The
+second is a repository that *is* the skill: `blader/humanizer` keeps its
+`SKILL.md` at the root and has no `humanizer/` folder, so a root file is accepted
+when the repository name equals the skill name. Treating that as "no `SKILL.md`
+at the declared path" is what kept a working English humanizer out of the
+catalogue for two rounds.
+
+**`promote` has two gates, and both refuse** (ADR 0020). A brief still containing
+`TODO(` is an unread brief. A brief the deterministic scan blocks — a credential,
+an instruction override, an executable payload — is a live prompt that would run
+with the owner's permissions, so the same rules are re-run over the text being
+installed rather than left in the report `distil` wrote. An advisory finding is
+still a finding a person decides on.
 
 External skills are treated as **untrusted input**: they are prompts that would
 otherwise execute with the owner's permissions.
