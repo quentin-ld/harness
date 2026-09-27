@@ -681,5 +681,91 @@ class DiffBaseTest(InspectFixture):
         self.assertIn("@{upstream}", runtime)
 
 
+class TrackedButIgnoredTest(InspectFixture):
+    """A file in version control that the repository's own rules exclude.
+
+    Ten of the thirteen projects carried `.reasonix/` — twelve files each —
+    while their `.gitignore` excluded it, so a declaration and its use disagreed
+    in ten repositories at once. Nothing else looks: `git status` is clean, since
+    a tracked file that is ignored is still tracked; `sync --check` is satisfied,
+    because the files on disk are current; and the next sync regenerates them
+    either way. This is the one place that says so.
+
+    The fixture is a real repository, because the question is about the index.
+    """
+
+    def repo(self, slug: str = "updatronix") -> Project:
+        project = self.plugin(slug)
+        self.git(project, "init", "-q")
+        return project
+
+    def git(self, project: Project, *args: str) -> str:
+        import subprocess
+
+        result = subprocess.run(
+            ["git", "-C", str(project.root), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def mirror(self, project: Project, tracked: bool = True) -> Path:
+        """The state the ten projects were in: the file on disk, and in the index.
+
+        `-f`, because `git add` refuses an ignored path — which is the whole
+        point, and how a file comes to be tracked and ignored at once.
+        """
+        path = self.write(project, ".reasonix/skills/mutation-testing/SKILL.md", "# local mirror\n")
+        self.write(project, ".gitignore", "node_modules/\n.reasonix/\n")
+        self.git(project, "add", ".gitignore")
+        if tracked:
+            self.git(project, "add", "-f", ".reasonix")
+        return path
+
+    def test_a_tracked_file_the_ignore_rules_exclude_is_reported(self) -> None:
+        project = self.repo()
+        self.mirror(project, tracked=True)
+        (found,) = self.checks(project, "tracked-but-ignored")
+        self.assertIn(".reasonix/skills/mutation-testing/SKILL.md", found.detail)
+        self.assertIn("git rm --cached", found.detail)
+        self.assertEqual(found.where, ".reasonix/skills/mutation-testing/SKILL.md")
+
+    def test_the_same_file_untracked_is_not_reported(self) -> None:
+        # The repair, as a state: on disk, current, and not in the index.
+        project = self.repo()
+        self.mirror(project, tracked=False)
+        self.assertEqual(self.checks(project, "tracked-but-ignored"), [])
+
+    def test_a_tracked_file_the_rules_keep_is_not_reported(self) -> None:
+        project = self.repo()
+        self.write(project, ".gitignore", "node_modules/\n")
+        self.write(project, "inc/core.php", "<?php\n")
+        self.git(project, "add", ".gitignore", "inc/core.php")
+        self.assertEqual(self.checks(project, "tracked-but-ignored"), [])
+
+    def test_not_a_repository_is_not_reported(self) -> None:
+        # `doctor` runs in checkouts of every shape, and a directory that is not
+        # a repository has no index to disagree with.
+        project = self.plugin()
+        self.write(project, ".gitignore", ".reasonix/\n")
+        self.write(project, ".reasonix/skills/x/SKILL.md", "# x\n")
+        self.assertEqual(self.checks(project, "tracked-but-ignored"), [])
+
+    def test_the_report_names_how_many_there_are(self) -> None:
+        # One finding per project, not twelve: what the reader needs is the rule
+        # they broke and the size of the repair.
+        project = self.repo()
+        self.write(project, ".gitignore", ".reasonix/\n")
+        for name in ("a", "b", "c", "d"):
+            self.write(project, f".reasonix/skills/{name}/SKILL.md", "# x\n")
+        self.git(project, "add", ".gitignore")
+        self.git(project, "add", "-f", ".reasonix")
+        (found,) = self.checks(project, "tracked-but-ignored")
+        self.assertIn("4 file(s)", found.detail)
+        self.assertIn("and 1 more", found.detail)
+
+
 if __name__ == "__main__":
     unittest.main()

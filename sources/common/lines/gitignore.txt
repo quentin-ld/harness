@@ -29,3 +29,12 @@ test-results/
 **/test-results/
 artifacts/
 **/artifacts/
+
+# The agent mirror, which `harness sync` regenerates from the canonical
+# `.agents/skills/` copy on every run. Local by nature and regenerable, and three
+# of the thirteen projects had written the line out by hand while ten had not —
+# those ten then tracked the mirror, because a regenerated file that is neither
+# ignored nor committed is untracked junk in `git status`, and committing it was
+# what kept the tree clean. The rule belongs with the rest of the harness's local
+# artifacts, which is here.
+.reasonix/

@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Fifteen checks, each read from files and compared, none of which runs anything.
+Sixteen checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -8,10 +8,11 @@ in another, with nothing comparing them.
 
 The text domain is in `style.css` and again in `load_theme_textdomain()`. The
 version is in a header, a constant and two manifests. The package name is in a
-docblock. The slug is in a directory name and again in `composer.json`. When they
-disagree, nothing anywhere says so.
+docblock. The slug is in a directory name and again in `composer.json`. The ignore
+rules in `.gitignore` say a mirror is local and the index says it is committed.
+When they disagree, nothing anywhere says so.
 
-Nine of the fifteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
+Nine of the sixteen are the toolchain floor in `docs/TOOLCHAIN.md`, in the one
 form a machine can check: the standards the generated ruleset references, the
 rule packages the generated PHPStan config includes, a script naming a file the
 project does not have, a front-end package that shadows the copy
@@ -709,6 +710,77 @@ def _diff_base_comes_from_the_branch_upstream(project: Project) -> list[Finding]
     ]
 
 
+def _git(project: Project, *args: str, stdin: str | None = None) -> str:
+    """The output of a git command in the project, or "" when git cannot run.
+
+    `""` is the answer for "no git" as well as for "nothing to report": a check
+    that fires when it cannot read is a check that cries wolf, and these earn
+    their place by being trusted first.
+    """
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(project.root), *args],
+            capture_output=True,
+            text=True,
+            input=stdin,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout
+
+
+# A file in version control that the repository's own ignore rules exclude.
+#
+# Ten of the thirteen projects carried `.reasonix/` — twelve files each — while
+# their own `.gitignore` excluded it. The mirror is local by nature: it is
+# regenerated from the canonical `.agents/skills/` copy on every sync, and the
+# rule that says so was written by the projects rather than by the harness.
+#
+# Nothing else could notice, which is why it lasted. `git status` says nothing —
+# a tracked file that is ignored is still tracked. `sync --check` is satisfied,
+# because the files on disk are current. And the next sync rewrites them either
+# way. It is the defect this module exists for, one file further out: the same
+# declaration in two places, `.gitignore` saying local and the index saying
+# committed, with nothing comparing them.
+#
+# `--no-index` is load-bearing: without it git answers "no" for every tracked
+# file, which is the one question being asked.
+def _tracked_files_the_ignore_rules_exclude(project: Project) -> list[Finding]:
+    tracked = [
+        path for path in _git(project, "ls-files", "-z").split("\0") if path
+    ]
+    if not tracked:
+        return []
+    excluded = _git(
+        project,
+        "check-ignore",
+        "--no-index",
+        "-z",
+        "--stdin",
+        stdin="".join(f"{path}\0" for path in tracked),
+    )
+    paths = sorted(path for path in excluded.split("\0") if path)
+    if not paths:
+        return []
+    shown = ", ".join(paths[:3])
+    if len(paths) > 3:
+        shown += f" and {len(paths) - 3} more"
+    return [
+        Finding(
+            "tracked-but-ignored",
+            f"{len(paths)} file(s) are in version control and excluded by this "
+            f"repository's own `.gitignore` ({shown}) — a local mirror is local, "
+            "so untrack them with `git rm --cached` and let `harness sync` write "
+            "them again on disk",
+            paths[0],
+        )
+    ]
+
+
 # Every check, in order, and in one place.
 #
 # `inspect()` walks this, and so does the test that reads the count out of the
@@ -730,4 +802,5 @@ CHECKS = (
     _php_floor_declaration_agrees,
     _counterfactual_journal_left_behind,
     _diff_base_comes_from_the_branch_upstream,
+    _tracked_files_the_ignore_rules_exclude,
 )
