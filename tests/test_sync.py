@@ -7,6 +7,7 @@ owns and must leave everything else exactly as it found it.
 from __future__ import annotations
 
 import json
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,8 @@ from harness.render import BLOCK_END, BLOCK_START
 from harness.sources import audit_skills, for_project, SEED
 from harness.sync import (
     CREATED,
+    _dump_manifest,
+    _write,
     MANIFEST_REL,
     UNCHANGED,
     UPDATED,
@@ -944,6 +947,50 @@ class MergeRemovalTest(SyncFixture):
         before = self.read("package.json")
         sync_project(self.project, apply=False)
         self.assertEqual(self.read("package.json"), before)
+
+
+class AtomicWriteTest(unittest.TestCase):
+    """A generated file is replaced whole, because something may be reading it.
+
+    Observed while working on the second gate round: a push runs a project's
+    `bin/harness` while a `harness sync` rewrites it, and the reader was handed a
+    partial file — `bin/harness: ligne 2884: erreur de syntaxe`, from a pre-push
+    that had parsed the same file a second earlier and parsed it again a second
+    later. `write_text` truncates in place, and the generated files are exactly
+    the ones a gate is about to execute.
+    """
+
+    def test_a_reader_holding_the_file_keeps_the_old_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "bin/harness"
+            _write(target, "old\n", 0o755)
+            with target.open(encoding="utf-8") as reader:
+                _write(target, "new\n", 0o755)
+                # `os.replace` leaves an open descriptor on the old inode. A
+                # truncate-and-write would have handed this reader "new", or the
+                # first half of it.
+                self.assertEqual(reader.read(), "old\n")
+            self.assertEqual(target.read_text(encoding="utf-8"), "new\n")
+            self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o755)
+
+    def test_a_write_leaves_no_temporary_and_no_other_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "inc/harness"
+            _write(target, "one\n", None)
+            _write(target, "two\n", None)
+            self.assertEqual(
+                sorted(p.name for p in target.parent.iterdir()), [target.name]
+            )
+
+    def test_the_manifest_is_written_through_the_same_door(self) -> None:
+        # `doctor` and `inspect.py` read the manifest, and half of one reads as
+        # drift. Asserted rather than trusted, because it is a call and not a
+        # shape: the value has to come out of `_dump_manifest`.
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = {"files": {"bin/harness": {"class": "owned"}}}
+            path = _dump_manifest(Path(tmp), manifest)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), manifest)
+            self.assertEqual([p.name for p in path.parent.iterdir()], [Path(MANIFEST_REL).name])
 
 
 if __name__ == "__main__":

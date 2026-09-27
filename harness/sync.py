@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -103,10 +104,24 @@ def _read(path: Path) -> str:
 
 
 def _write(path: Path, content: str, mode: int | None) -> None:
+    """Write a generated file whole, or not at all.
+
+    `write_text` truncates in place, and another process may be reading the file
+    this one replaces: a push runs a project's `bin/harness`, a sync rewrites it,
+    and the reader gets a partial file. Observed while working on the second gate
+    round — `bin/harness: ligne 2884: erreur de syntaxe` from a pre-push whose
+    sync was a second ahead of it, on a file that parsed before and after.
+
+    A temporary beside the target and `os.replace`, which is atomic within a
+    filesystem, is the fix: the reader sees the old file or the new one, and the
+    writes that matter most are the ones a gate is about to execute.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    temporary = path.with_name(f"{path.name}.sync-tmp")
+    temporary.write_text(content, encoding="utf-8")
     if mode is not None:
-        path.chmod(mode)
+        temporary.chmod(mode)
+    os.replace(temporary, path)
 
 
 def _load_manifest(root: Path) -> dict[str, Any]:
@@ -121,11 +136,13 @@ def _load_manifest(root: Path) -> dict[str, Any]:
 
 
 def _dump_manifest(root: Path, manifest: dict[str, Any]) -> Path:
+    # Through `_write`, so the manifest is replaced whole too: `doctor` and
+    # `inspect.py` read it, and half of a manifest reads as drift.
     path = root / MANIFEST_REL
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
+    _write(
+        path,
         json.dumps(manifest, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
-        encoding="utf-8",
+        None,
     )
     return path
 
