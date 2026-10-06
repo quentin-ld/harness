@@ -38,3 +38,24 @@ artifacts/
 # what kept the tree clean. The rule belongs with the rest of the harness's local
 # artifacts, which is here.
 .reasonix/
+
+# graft's code graph: a local, regenerable cache the tools refresh before they
+# answer, rebuilt by `bin/harness setup`, and never a commit. It is 7.7 MB in
+# `updatronix` -- measured -- and `graft build` appends this line itself, so the
+# two projects that had a graph had already written it by hand; the other twelve
+# would have shown it as untracked junk the first time anyone asked a question.
+#
+# Root-anchored like `/build/` above: the graph is always at the project root,
+# and an unanchored `graft/` would also hide a `graft/` directory a project keeps
+# on purpose. `.distignore` carries the unanchored pair, because a packager
+# matches its patterns at any depth and cannot anchor.
+/graft/
+
+# `.ignore` is graft's too: it re-admits the cards under `graft/` to ripgrep
+# searches (ripgrep reads `.ignore` before `.gitignore`), so it has to exist
+# and it has to not be a commit. `graft build` writes the file, and three
+# projects had already written the ignore line for it by hand in two different
+# spellings (`.ignore` and `/.ignore`) while eleven showed it as untracked junk
+# the first time a graph was built in them. It never ships: `.distignore` has
+# carried it since the migration.
+/.ignore

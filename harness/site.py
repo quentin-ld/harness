@@ -28,6 +28,7 @@ import re
 from pathlib import Path
 
 from harness import HARNESS_VERSION
+from harness.graft import GRAFT_SPEC
 from harness.project import Project
 from harness.registry import load_projects
 from harness.sources import ALL, BLOCK, OWNED, SourceFile
@@ -35,7 +36,9 @@ from harness.sync import SyncResult, sync_root
 
 SITE_AGENTS_BLOCK = "site/blocks/AGENTS.site.md"
 FLEET_SKILL = "site/reasonix/fleet/SKILL.md"
+GRAFT_SKILL = "site/reasonix/graft/SKILL.md"
 HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
+DDEV_DOCKERFILE = "site/ddev/web-build/Dockerfile"
 
 # What `registry.load_projects` returns: the projects it understood, and the
 # directories it skipped. Carried together because the fleet table reports both.
@@ -68,6 +71,24 @@ def site_sources() -> list[SourceFile]:
             dest=".reasonix/skills/harness/SKILL.md",
             scope=scope,
             note="managing the harness itself",
+        ),
+        SourceFile(
+            klass=OWNED,
+            src=GRAFT_SKILL,
+            dest=".reasonix/skills/graft/SKILL.md",
+            scope=scope,
+            note="the code graph: which project's, how to invoke it, when",
+        ),
+        # The container, not a project. graft has to answer where the projects
+        # are read, and the site root is the only place the fleet shares an
+        # image: one install here serves all fourteen projects, and the runtime
+        # resolves it through the backend like every other tool.
+        SourceFile(
+            klass=OWNED,
+            src=DDEV_DOCKERFILE,
+            dest=".ddev/web-build/Dockerfile",
+            scope=scope,
+            note="graft in the DDEV web image, so no command leaves the container",
         ),
     ]
 
@@ -132,6 +153,9 @@ def site_facts(site: Path, discovery: Discovery | None = None) -> dict[str, str]
         "FLEET_COUNT": str(len(projects)),
         "FLEET_TABLE": fleet_table(site, discovery),
         "FLEET_SLUGS": ", ".join(f"`{p.root.name}`" for p in projects),
+        # The image installs what `harness/graft.py` pins; the runtime and the
+        # projects' `package.json` read the same declaration.
+        "GRAFT_SPEC": GRAFT_SPEC,
     }
 
 

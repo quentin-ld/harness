@@ -45,10 +45,13 @@ project already decided against.
    `<project>/bin/harness graft ask "<question>" --source`. The result inlines
    the crux of each hit at `file:line`. Reading whole files to rebuild
    understanding the graph already has is the most common way to waste a
-   context window.
+   context window. The `/graft` skill is the rule and the command table; each
+   project carries the full playbook at `.agents/skills/graft/SKILL.md`.
 4. **Load the role playbook.** The project keeps them in
    `.agents/skills/<role>/SKILL.md` and mirrors them into `.reasonix/skills/`.
-   Read the file; the mirror is what Reasonix indexes.
+   Read the file; the mirror is what Reasonix indexes. `fleet`, `harness` and
+   `graft` are loadable here, at the workspace root, because they are about the
+   fleet rather than about one project.
 
 | the task is | the playbook |
 |---|---|
@@ -57,7 +60,7 @@ project already decided against.
 | before shipping | `reviewer`, then `security` |
 | adversarial audit | `qa` |
 | cutting a release | `release` |
-| finding code | `graft` |
+| finding code, or any task that starts with a question | `/graft` |
 
 Loading the wrong one is not a style error: `architect` plans and implements,
 `qa` and `security` are forbidden from implementing. An audit thread that starts

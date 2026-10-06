@@ -196,11 +196,40 @@ where it read as an afterthought.
   its exports and nothing else.
 - `php`, `composer`, `node`, `npm`, `wp` all resolve through the backend. The
   host is never used implicitly.
-- One command is exempt: **graft runs on the host**, because it is an
-  nvm-installed Node binary (`~/.nvm/versions/node/*/bin/graft`) that does not
-  exist inside the container. The runtime resolves the newest nvm node
-  explicitly instead of trusting `PATH` — a bare `graft` is invisible to an agent
-  whose shell never sourced nvm.
+- **graft resolves through the backend too** (ADR 0026). It used to be the one
+  exemption — an nvm-installed Node binary under
+  `~/.nvm/versions/node/*/bin/graft`, run on the host against a checkout the
+  runtime otherwise refuses to touch from outside. The DDEV web image installs
+  it now, from a generated `.ddev/web-build/Dockerfile`, so one install serves
+  every project in the site; each project also declares the same version as a
+  `devDependency`, which is what makes a single-clone checkout standalone
+  (DESIGN 0). Both read one declaration, `harness/graft.py`. Measured, the
+  container path is faster than the one it replaced (1.5 s against 1.9 s per
+  query): resolving the newest nvm node cost more than entering the container.
+  The runtime prefers the project's own `node_modules/.bin/graft` because that
+  is the version the project declares.
+
+### The code graph is part of the toolchain
+
+`graft ask` is not a convenience; it is how an agent reads a project without
+reading it whole. Three things in the runtime exist for that and nothing else:
+
+- `bin/harness graft ensure` builds the graph **only if there is none**. It runs
+  in `pre-commit`, where it is a no-op on a checkout that has ever answered a
+  query and the 10 s budget is untouched.
+- `bin/harness graft check` **refreshes, then verifies**. Upstream `graft check`
+  never refreshes, so a plain call reports drift for every file edited since the
+  last query — every push that changes code — and a gate that fires wrongly is a
+  gate that gets bypassed. The pair answers what a push can: does the cache
+  describe this tree, and can it be rebuilt when it does not? It runs in
+  `pre-push` (ADR 0027).
+- `bin/harness setup` builds it, so the cost is paid once, visibly, instead of
+  inside the first answer that needed it.
+
+A missing graph is a **warning** in `setup` and a **failure** in the gates. That
+asymmetry is deliberate: `setup` is the command you run when something is
+already wrong, and turning it into a second failure is how a broken checkout
+stops being repairable.
 
 ---
 
@@ -784,9 +813,17 @@ This repo is not exempt from its own rules. It gets:
 Two things it deliberately does not have. It has **no `.agents/skills/`**: a
 skill in this repository is invisible in the owner's own sessions, because
 Reasonix resolves from the workspace root. And it is **not indexed by `graft`**:
-graft builds a code graph for PHP and JavaScript, and the generator is Python —
-the projects are what it is pointed at, with `doctor` reporting the resolved
+the projects are what the graph is pointed at, and `doctor` reports the resolved
 binary and index for each.
+
+The reason this file used to give for that — "graft builds a code graph for PHP
+and JavaScript, and the generator is Python" — was wrong, and was wrong when it
+was written. graft parses Python at full fidelity (twenty-three languages, since
+0.21.1). Nothing about the decision changes: the generator's own navigation is
+`AGENTS.md`, its Layout table and its test suite, and it is 5,757 lines of
+straight-line stdlib Python whose graph would be read by nobody. The reason it
+is recorded here is that a decision defended by a false premise is a decision
+that reopens the wrong way the next time someone checks the premise.
 
 The repository has **one** hook and generates **three**. That is recorded as G2
 in `docs/PLUMBING-CONTROL.md`, not acted on: adding a `pre-push` here would be

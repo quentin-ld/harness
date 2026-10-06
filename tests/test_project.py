@@ -254,10 +254,12 @@ class FactsTest(ProjectFixture):
             "PROJECT_VERSION_CONST",
             "PROJECT_REMOTE",
             "PROJECT_WEB_ROOT_REL",
-            "PROJECT_GRAFT_SCOPE",
             "PROJECT_PHPUNIT_DIR",
             "PROJECT_SOURCE_DIRS",
             "PROJECT_SOURCE_DIRS_JSON",
+            "GRAFT_PACKAGE",
+            "GRAFT_SPEC",
+            "GRAFT_REQUIREMENT",
         ):
             self.assertIn(token, facts)
 

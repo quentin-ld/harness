@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Twenty checks, each read from files and compared, none of which runs anything.
+Twenty-one checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -1396,6 +1396,44 @@ def _placeholder_modifiers_have_an_extender(project: Project) -> list[Finding]:
     return found
 
 
+# --- 22 · the code graph, and the rule that tells an agent to use it --------
+# The harness does not write the graft rule. `graft init` owns the region
+# between its own `<!-- graft:start -->` / `<!-- graft:end -->` markers, and
+# rewriting it here would be a second writer inside a hand-written file — the
+# thing the `block` class exists to avoid, one marker pair over (ADR 0027).
+#
+# What the harness can see is whether the region is there at all, and in this
+# fleet it was not: eleven of fourteen projects had no rule, while the graph
+# those eleven did not have answered every question with "no matching nodes —
+# try different words" and exit 0. An agent reads the missing index as a bad
+# question and goes back to whole-file reads, which is the cost the graph exists
+# to remove. Nothing reported it either — `doctor` printed the index state and
+# raised no finding — so the fleet looked healthy at two graphs in fourteen.
+#
+# The block's *text* is not judged. It is graft's own documentation, it is
+# rewritten whenever graft's instructions change, and a check that held it to a
+# sentence would fail on the next release. The invocation the harness supports
+# — `bin/harness graft …`, which builds a missing index instead of answering
+# empty — is stated in the harness's own block, which is generated and therefore
+# already compared by `_generated_files_match_the_manifest`.
+def _graft_rule_is_written_down(project: Project) -> list[Finding]:
+    agents = project.root / "AGENTS.md"
+    if not agents.is_file():
+        return []
+    text = agents.read_text(encoding="utf-8", errors="replace")
+    if "<!-- graft:start -->" in text:
+        return []
+    return [
+        Finding(
+            "graft-block",
+            "no graft rule in AGENTS.md — the file every agent reads first says "
+            "nothing about the code graph, and `graft ask` without one answers "
+            "an empty index as 'no matching nodes'",
+            "AGENTS.md",
+        )
+    ]
+
+
 # The checks that read the toolchain the floor installs, which
 # `docs/TOOLCHAIN.md` lists under "What the checks do with this".
 #
@@ -1443,17 +1481,18 @@ CHECKS = (
     _counterfactual_lock_left_behind,
     _wordpress_shim_writes_last_checked_unconditionally,
     _placeholder_modifiers_have_an_extender,
+    _graft_rule_is_written_down,
 )
 
 
 # Which checks the fleet's own gate runs, and which only report — C5.
 #
-# `doctor` reports all twenty and fails on none of them, deliberately: a check
+# `doctor` reports all twenty-one and fails on none of them, deliberately: a check
 # that fires wrongly in front of thirteen repositories costs more than it
 # catches. But nothing *ran* those checks either -- `doctor` was typed by hand,
 # the generator's `pre-commit` ran a suite that cannot see a project at all, and
 # that is what A1's twenty-one findings cost. The generator's suite now runs the
-# eighteen below over every project in the registry (`tests/test_fleet_state.py`),
+# nineteen below over every project in the registry (`tests/test_fleet_state.py`),
 # so a declaration that disagrees with reality is a failing commit rather than a
 # line nobody read.
 #

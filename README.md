@@ -49,10 +49,13 @@ reproducible from this one, which is.
 | `.harness/manifest.json` | owned | what the generator owns, with hashes |
 | `.reasonix/skills/<name>/SKILL.md` | mirror | regenerated from `.agents/skills/<name>/SKILL.md` |
 | `AGENTS.md`, `workflow.md` | block | a marked region inside hand-written files |
-| `composer.json`, `package.json` | merge | declared script keys only |
+| `composer.json`, `package.json` | merge | declared script keys, plus the pinned `@nanonets/graft` devDependency |
+| `.gitignore`, `.distignore` | lines | exclusions appended, never reordered |
 
 At the site root it additionally produces `AGENTS.md` (the fleet table and the
-two non-negotiable rules) and the `fleet` and `harness` skills.
+two non-negotiable rules), the `fleet`, `harness` and `graft` skills, and
+`.ddev/web-build/Dockerfile` — the one install of `graft` that serves every
+project in the container they share (ADR 0026).
 
 Nothing else in a project is ever touched.
 

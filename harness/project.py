@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
+from harness.graft import GRAFT_PACKAGE, GRAFT_REQUIREMENT, GRAFT_SPEC
+
 HEADER_BYTES = 8192
 
 
@@ -210,8 +212,16 @@ class Project:
             "PROJECT_WEB_ROOT_REL": self.rel_web_root,
             "PROJECT_KIND_LABEL": "plugin" if self.kind == "plugin" else "theme",
             "PROJECT_SHAPE": self.shape,
-            "PROJECT_GRAFT_SCOPE": self.rel_web_root or self.slug,
             "PROJECT_PHPUNIT_DIR": self.phpunit_dir,
+            # graft is the one third-party tool the harness pins. The npm
+            # install in the DDEV image and the `devDependency` in every
+            # `package.json` read the same declaration in `harness/graft.py`, so
+            # the binary that answers and the version the project records cannot
+            # disagree. The spec is what `npm install -g` takes; the requirement
+            # is what `package.json` records.
+            "GRAFT_PACKAGE": GRAFT_PACKAGE,
+            "GRAFT_SPEC": GRAFT_SPEC,
+            "GRAFT_REQUIREMENT": GRAFT_REQUIREMENT,
             # The PHP the code is written for, from the same declaration the
             # generated ruleset's `testVersion` comes from.
             "PROJECT_PHPSTAN_VERSION": _phpstan_version(self.php_min or "8.1"),

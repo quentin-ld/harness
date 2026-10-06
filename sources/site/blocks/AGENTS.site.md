@@ -43,11 +43,23 @@ script looking for a gate.
 
 1. Name the project and read its `AGENTS.md`.
 2. Run `bin/harness doctor` there to learn its backend and available tools.
-3. Use `bin/harness graft ask "<question>" --source` before reading source
-   files. It returns ranked hits with exact `file:line` and costs a fraction of
-   a file read.
-4. Load the matching playbook from that project's `.agents/skills/<role>/SKILL.md`
-   (`architect`, `qa`, `reviewer`, `security`, `release`, `resume`, `graft`).
+3. Ask that project's code graph **before you grep or open a file**. Each
+   project has its own `graft/`, and there is no `bin/` or graph at this root,
+   so the query is run from the project through its own runtime:
+
+   ```bash
+   cd wp-content/plugins/<slug>          # or wp-content/themes/<slug>
+   bin/harness graft ask "<question>" --source
+   ```
+
+   It returns ranked hits with exact `file:line` and costs a fraction of a file
+   read. `/graft` carries the rule and the commands; the full playbook is
+   `<project>/.agents/skills/graft/SKILL.md`. When you used it, close the reply
+   with the total it reports — `🌱 graft saved ~12,400 tokens this turn (3
+   calls)` — because that line is the only place the saving is visible.
+4. Load the matching playbook: `/fleet`, `/harness`, `/graft` at this root, or
+   the project's own `.agents/skills/<role>/SKILL.md` (`architect`, `qa`,
+   `reviewer`, `security`, `release`, `resume`).
 
 The `/fleet` skill carries the routing rules; `/harness` covers changing the
 harness itself.

@@ -232,7 +232,7 @@ a docblock is shaped right and nothing checks that it is true, so these had been
 wrong for releases with every gate green.
 
 **One gate is still missing and it is the one that would have caught them.**
-`harness/inspect.py` has twenty checks and none compares a docblock to the code
+`harness/inspect.py` has twenty-one checks and none compares a docblock to the code
 it describes. `bin/harness prose` reports a comment-only diff, which is the other
 half of the same problem. zenpress went from 1 to 0 by correcting two docblocks:
 `array<string>` where the code passes `ZenPress_Autoptimize::class` and hands it
@@ -266,7 +266,7 @@ happened while writing step 3. Nothing is changed on an unmeasured project now.
 ## What the checks do with this
 
 `harness/inspect.py` compares declarations against reality and `doctor` reports.
-Nine of its twenty checks are floor-related or become so:
+Nine of its twenty-one checks are floor-related or become so:
 
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
@@ -309,6 +309,13 @@ The rest check declarations that have nothing to do with the toolchain but the
 same failure mode: a PHPUnit suite naming a directory with no test in it, a
 `composer.json` named after a different project, a theme loading its parent's
 text domain, tests on disk with no config pointing at them.
+
+**`graft-block`** is the same family one step further out: a project whose
+`AGENTS.md` never tells the agent that a code graph exists — or that the command
+which builds one is `bin/harness graft`, not a bare `graft`. `graft init` owns
+that region and the harness only reads it (ADR 0026), because a rule an agent is
+never told about is a rule that is skipped silently, which is what twelve of
+fourteen projects did while every gate was green.
 
 ---
 

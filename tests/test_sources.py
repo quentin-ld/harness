@@ -618,7 +618,20 @@ class ToolchainFloorSourcesTest(FixtureMixin):
                 # inherits the tool's rules instead of shadowing them. The
                 # `prettier` *key* goes too, because it names a package the
                 # project no longer has.
-                self.assertNotIn("devDependencies", body)
+                #
+                # The check is against the shadow set rather than against the
+                # `devDependencies` key existing at all: the merge declares
+                # `@nanonets/graft` there (ADR 0026), and it is not a package
+                # `@wordpress/scripts` ships, so declaring it shadows nothing.
+                # A name from `FRONT_END_SHADOWS` in this body still fails.
+                self.assertEqual(
+                    [
+                        name
+                        for name in sorted(set(body.get("devDependencies", {})))
+                        if name in inspect.FRONT_END_SHADOWS
+                    ],
+                    [],
+                )
                 self.assertNotIn("prettier", body)
                 self.assertEqual(remove[R.ROOT], ["prettier"])
                 for name in (
@@ -654,7 +667,16 @@ class ToolchainFloorSourcesTest(FixtureMixin):
                 )
                 # And the template declares none of them, which is the whole
                 # point: `inspect` reports a declaration, the merge deletes it.
-                self.assertNotIn("devDependencies", body)
+                # The one key it does declare is `@nanonets/graft`, and the
+                # assertion is that it is outside the set `inspect` walks.
+                self.assertEqual(
+                    sorted(
+                        name
+                        for name in body.get("devDependencies", {})
+                        if name in inspect.FRONT_END_SHADOWS
+                    ),
+                    [],
+                )
 
     def test_a_theme_supersedes_the_test_scripts_it_does_not_have(self) -> None:
         # A generated script is a statement that the project has the thing it

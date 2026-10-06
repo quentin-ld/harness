@@ -150,17 +150,23 @@ class InspectCheckCountTest(unittest.TestCase):
     and a check added without touching the sentence leaves a reader with a
     number that describes code nobody has. The checks are a tuple in the module
     now, so the count has a source and the prose can be held to it.
+
+    The number is read through `count_word`, like the document counts below and
+    for the same reason: the module ran twenty checks until ADR 0024, and a
+    lookup against the single-word lexicon could not express the twenty-first.
     """
 
     def test_the_docstring_counts_the_checks_that_run(self) -> None:
         source = (REPO / "harness/inspect.py").read_text(encoding="utf-8")
         docstring = source[: source.index('"""', 3)]
         match = re.search(
-            r"\b(" + "|".join(NUMBER_WORDS) + r")\s+checks\b", docstring, re.IGNORECASE
+            r"\b(" + "|".join(NUMBER_WORDS) + r"(?:-\w+)?)\s+checks\b",
+            docstring,
+            re.IGNORECASE,
         )
         self.assertIsNotNone(match, "the docstring states no count of its checks")
         self.assertEqual(
-            NUMBER_WORDS[match.group(1).lower()],
+            count_word(match.group(1)),
             len(inspect.CHECKS),
             "the docstring's count and the checks it describes have drifted apart",
         )

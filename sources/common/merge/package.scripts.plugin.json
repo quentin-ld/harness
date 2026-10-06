@@ -1,4 +1,7 @@
 {
+	"devDependencies": {
+		"{{GRAFT_PACKAGE}}": "{{GRAFT_REQUIREMENT}}"
+	},
 	"scripts": {
 		"build": "{{PROJECT_BUILD_CMD}}",
 		"build:all": "npm run test:all && composer run make:pot && npm run build",
