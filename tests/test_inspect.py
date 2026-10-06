@@ -1436,3 +1436,103 @@ class PlaceholderModifierTest(InspectFixture):
 """,
         )
         self.assertEqual(self.checks(project, "placeholder-modifier"), [])
+
+
+class ScriptReferenceTest(InspectFixture):
+    """A reference to a script the merge deleted, in a file the harness does not own.
+
+    `holdmywp-theme`'s release workflow called `zip-theme` after the merge had
+    deleted that key, and four themes' `workflow.md`/`README.md` described seven
+    scripts that no longer existed. `script-target` reads the other direction — a
+    script naming a file that is gone — so both shipped.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = self.theme()
+        self.write(
+            self.project, "package.json", json.dumps({"scripts": {"lint": "x"}})
+        )
+
+    def test_a_workflow_calling_a_deleted_script_is_reported(self) -> None:
+        self.write(
+            self.project,
+            ".github/workflows/build-release.yml",
+            "steps:\n  - run: npm run zip-theme\n",
+        )
+        found = self.checks(self.project, "script-reference")
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0].where, ".github/workflows/build-release.yml")
+        self.assertIn("'zip-theme'", found[0].detail)
+        self.assertIn("line 2", found[0].detail)
+
+    def test_a_script_that_exists_is_not_reported(self) -> None:
+        self.write(self.project, "README.md", "Run `npm run lint` before pushing.\n")
+        self.assertEqual(self.checks(self.project, "script-reference"), [])
+
+    def test_the_runtime_and_the_hooks_are_surfaces(self) -> None:
+        # Files with no suffix: `bin/harness` and `.githooks/*` are what a
+        # project has, and both tell a reader what to run.
+        self.write(self.project, ".githooks/pre-commit", "npm run zip-theme\n")
+        self.write(self.project, "bin/harness", "run npm run zip-theme\n")
+        names = {f.where for f in self.checks(self.project, "script-reference")}
+        self.assertEqual(names, {".githooks/pre-commit", "bin/harness"})
+
+    def test_a_php_string_is_not_a_surface(self) -> None:
+        # The command reaches a user through a translated string rather than
+        # through this project's own instructions.
+        self.write(
+            self.project, "inc/admin/enqueue.php", "<?php\n// npm run zip-theme\n"
+        )
+        self.assertEqual(self.checks(self.project, "script-reference"), [])
+
+    def test_a_vendored_tree_is_not_read(self) -> None:
+        # `vendor` ships READMEs of its own, and a finding inside one is a
+        # finding nobody can act on.
+        self.write(self.project, "vendor/pkg/README.md", "npm run zip-theme\n")
+        self.write(self.project, "node_modules/pkg/README.md", "npm run zip-theme\n")
+        self.assertEqual(self.checks(self.project, "script-reference"), [])
+
+    def test_the_mirror_is_not_read_twice(self) -> None:
+        # `.reasonix/` is generated from `.agents/`, so both copies would report
+        # the same reference and the fix belongs in neither.
+        self.write(self.project, ".agents/skills/qa/SKILL.md", "npm run zip-theme\n")
+        self.write(self.project, ".reasonix/skills/qa/SKILL.md", "npm run zip-theme\n")
+        found = self.checks(self.project, "script-reference")
+        self.assertEqual([f.where for f in found], [".agents/skills/qa/SKILL.md"])
+
+    def test_run_script_is_the_same_reference(self) -> None:
+        self.write(self.project, "Makefile", "all:\n\tnpm run-script zip-theme\n")
+        found = self.checks(self.project, "script-reference")
+        self.assertEqual([f.where for f in found], ["Makefile"])
+
+    def test_a_script_body_invoking_a_deleted_script_is_reported(self) -> None:
+        # `package.json` is both the declaration and, in a compound script, a
+        # reference: `build:all` runs other scripts by name.
+        self.write(
+            self.project,
+            "package.json",
+            json.dumps({"scripts": {"lint": "x", "build:all": "npm run zip-theme"}}),
+        )
+        found = self.checks(self.project, "script-reference")
+        self.assertEqual([f.where for f in found], ["package.json"])
+
+    def test_the_colon_is_part_of_the_name(self) -> None:
+        # `test:all` is one key. Reading it as a prefix of `test` would report a
+        # reference that resolves.
+        self.write(
+            self.project, "package.json", json.dumps({"scripts": {"test:all": "x"}})
+        )
+        self.write(self.project, "README.md", "npm run test:all\n")
+        self.assertEqual(self.checks(self.project, "script-reference"), [])
+
+    def test_one_reference_is_reported_once(self) -> None:
+        self.write(
+            self.project, "README.md", "npm run zip-theme\nnpm run zip-theme\n"
+        )
+        self.assertEqual(len(self.checks(self.project, "script-reference")), 1)
+
+    def test_a_project_without_a_manifest_says_nothing(self) -> None:
+        bare = self.theme(slug="bare")
+        self.write(bare, "README.md", "npm run anything\n")
+        self.assertEqual(self.checks(bare, "script-reference"), [])

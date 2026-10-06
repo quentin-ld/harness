@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Twenty-one checks, each read from files and compared, none of which runs anything.
+Twenty-two checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -1396,6 +1396,114 @@ def _placeholder_modifiers_have_an_extender(project: Project) -> list[Finding]:
     return found
 
 
+# --- 21 · a reference to a script that no longer exists ---------------------
+# `script-target` (11) reads one direction: a `package.json` script naming a
+# `.config/` file the project does not have. This reads the other, and it is the
+# one that reached a pipeline rather than a reader.
+#
+# `holdmywp-theme`'s `.github/workflows/build-release.yml` still called the
+# deleted `zip-theme` script, on a `release: published` trigger. `merge` deletes
+# the keys it supersedes (ADR 0019), so the script went; the workflow is not a
+# file the harness owns, is in no manifest, and is read by GitHub rather than by
+# anything in this fleet — so the key and its one consumer were never compared.
+# The job spent 33 s of its 50 s on `npm ci` for 1,513 packages, failed with
+# `Missing script`, and the release went out with no archive attached.
+#
+# The same shape sat in four themes' own prose: `workflow.md` and `README.md`
+# above the generated block, describing seven scripts that had not existed since
+# the migration. It is the residue ADR 0019 retired from `package.json`, one file
+# further out, and it is the "a declaration and its use are two things" class of
+# `docs/MANIFEST.md` section 5.
+#
+# The surfaces are the files that carry an *instruction*: prose, CI, shell, and
+# the files with no suffix, which in this fleet are the generated runtime and the
+# git hooks. Not `.php`, where the same command reaches the user through a
+# translated string rather than through this project's instructions.
+_INSTRUCTION_SUFFIXES = frozenset({".md", ".yml", ".yaml", ".sh"})
+_INSTRUCTION_NAMES = frozenset({"package.json", "composer.json"})
+
+# Pruned while walking, for the reason `_scss_sources` prunes: `node_modules` is
+# tens of thousands of files per project and `vendor` ships READMEs of its own,
+# and a finding in either is one nobody can act on. `.reasonix/` is the mirror
+# `sync` writes from `.agents/`, so both copies would report the same reference
+# and the fix belongs in neither.
+_INSTRUCTION_SKIP_DIRS = frozenset(
+    {
+        ".git",
+        ".cache",
+        ".reasonix",
+        "artifacts",
+        "build",
+        "dist",
+        "graft",
+        "node_modules",
+        "release",
+        "test-results",
+        "vendor",
+    }
+)
+
+# `npm run <name>` and `npm run-script <name>`. The name is read the way
+# `package.json` keys it, colons included: `test:all` is one name, not a prefix
+# of one.
+_NPM_RUN_REFERENCE = re.compile(r"\bnpm\s+run(?:-script)?\s+([A-Za-z0-9:_-]+)")
+
+
+def _instruction_files(root: Path) -> list[Path]:
+    """Every file in the project a reader or a runner takes as an instruction."""
+    found: list[Path] = []
+    for directory, subdirectories, files in os.walk(root):
+        subdirectories[:] = sorted(
+            name for name in subdirectories if name not in _INSTRUCTION_SKIP_DIRS
+        )
+        for name in sorted(files):
+            path = Path(directory) / name
+            if (
+                name in _INSTRUCTION_NAMES
+                or path.suffix in _INSTRUCTION_SUFFIXES
+                or not path.suffix
+            ):
+                found.append(path)
+    return found
+
+
+def _references_name_scripts_that_exist(project: Project) -> list[Finding]:
+    manifest = project.root / "package.json"
+    if not manifest.is_file():
+        return []
+    data = _read_json(manifest)
+    if data is None:
+        return []
+    scripts = data.get("scripts")
+    if not isinstance(scripts, dict):
+        return []
+
+    found: list[Finding] = []
+    seen: set[tuple[str, str]] = set()
+    for path in _instruction_files(project.root):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        relative = path.relative_to(project.root).as_posix()
+        for number, line in enumerate(text.splitlines(), 1):
+            for name in _NPM_RUN_REFERENCE.findall(line):
+                if name in scripts or (relative, name) in seen:
+                    continue
+                seen.add((relative, name))
+                found.append(
+                    Finding(
+                        "script-reference",
+                        f"line {number} tells a reader to run {name!r}, which "
+                        "`package.json` does not declare. `merge` deletes the "
+                        "keys it supersedes, so a migration can remove a script "
+                        "and leave every reference to it standing",
+                        relative,
+                    )
+                )
+    return found
+
+
 # --- 22 · the code graph, and the rule that tells an agent to use it --------
 # The harness does not write the graft rule. `graft init` owns the region
 # between its own `<!-- graft:start -->` / `<!-- graft:end -->` markers, and
@@ -1481,13 +1589,14 @@ CHECKS = (
     _counterfactual_lock_left_behind,
     _wordpress_shim_writes_last_checked_unconditionally,
     _placeholder_modifiers_have_an_extender,
+    _references_name_scripts_that_exist,
     _graft_rule_is_written_down,
 )
 
 
 # Which checks the fleet's own gate runs, and which only report — C5.
 #
-# `doctor` reports all twenty-one and fails on none of them, deliberately: a check
+# `doctor` reports all twenty-two and fails on none of them, deliberately: a check
 # that fires wrongly in front of thirteen repositories costs more than it
 # catches. But nothing *ran* those checks either -- `doctor` was typed by hand,
 # the generator's `pre-commit` ran a suite that cannot see a project at all, and
