@@ -561,6 +561,37 @@ class LineAppendTest(SyncFixture):
         sync_project(self.project)
         self.assertNotIn("#", self.read())
 
+    def test_the_template_no_longer_declares_vendor(self) -> None:
+        # `vendor/` and `vendor` were right for exactly as long as no project
+        # had a runtime dependency: every `require` map in the fleet was
+        # `{"php": ">=8.1"}`, so `vendor/` was 176 MB of PHPStan, PHPCS and
+        # PHPUnit.
+        #
+        # A project that requires a package is the opposite case, and the two
+        # lines are actively harmful there. `wp dist-archive` appends `/*` to a
+        # line naming a directory at the project root, so `vendor` compiles to
+        # `*/vendor/*` -- which in a zip pattern matches at any depth -- and the
+        # dependency is dropped from the archive with the command reporting
+        # success. A theme would update and then fail to load its updater.
+        #
+        # Removing them loses nothing for the thirteen: the list is append-only,
+        # so a project that already carries them keeps them. What replaces them
+        # is a decision the runtime makes from the manifest it can read.
+        template = (SOURCES_DIR / "common/lines/distignore.txt").read_text(
+            encoding="utf-8"
+        )
+        entries = {
+            line.strip()
+            for line in template.splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        }
+        self.assertNotIn("vendor", entries)
+        self.assertNotIn("vendor/", entries)
+        # The removal points at its replacement, so the next reader of this
+        # template does not reinstate the line as an obvious omission.
+        self.assertIn("_ARCHIVE_NEVER_AT_ROOT", template)
+        self.assertIn("_verify_shipped_vendor", template)
+
 
 class SkillMirrorTest(SyncFixture):
     """The `.agents/skills` -> `.reasonix/skills` transform.

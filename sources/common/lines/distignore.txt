@@ -88,8 +88,36 @@ src/
 src
 tests/
 tests
-vendor/
-vendor
+
+# --- vendor/ is NOT here, and why ---
+#
+# `vendor/` and `vendor` sat in the group above, and they were right for exactly
+# as long as no project had a runtime dependency: every `require` map in the
+# fleet was `{"php": ">=8.1"}`, so `vendor/` was 176 MB of PHPStan, PHPCS and
+# PHPUnit and belonged nowhere near a release.
+#
+# A project that requires a package is the opposite case. Its `vendor/` is its
+# dependency, `wp dist-archive` would ship it, and an exclusion here would drop
+# it from the archive with the command still reporting success -- a theme that
+# updates and then cannot load its updater.
+#
+# This list is append-only, so removing these two lines removes nothing from the
+# thirteen projects that already carry them. What replaces them is a decision the
+# runtime makes per project, from the manifest it can read:
+#
+#   - a project with no runtime dependency has `vendor/` moved aside before the
+#     walk, exactly as before, and `bin/harness zip` still refuses an archive
+#     that contains one (`_ARCHIVE_NEVER_AT_ROOT`);
+#   - a project that requires a package keeps its `vendor/`, installs a
+#     `--no-dev` tree into it for the duration of the archive, and the verifier
+#     refuses anything that is not a `--no-dev` install
+#     (`_verify_shipped_vendor` in bin/harness).
+#
+# One consequence is deliberate: a project whose `vendor/` was excluded by
+# pattern here, and that runs `HARNESS_ZIP_KEEP=1` with a development tree on
+# disk, used to come out silently correct and now fails loudly. The failure is
+# the honest one -- nothing was pruned, so the archive really did contain the
+# development tree -- and the message names `HARNESS_ZIP_KEEP` when it is set.
 
 # --- the harness's own files ---
 # `.harness` is declared once, above, in the tooling group with `.harness/`.

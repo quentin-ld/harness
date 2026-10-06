@@ -84,6 +84,22 @@ class Project:
     # second test suite into a fourteen second one.
     source_dirs: tuple[str, ...] = ()
 
+    # True when `composer.json` requires something that is not a platform
+    # package, i.e. something that has to be present for the code to run.
+    #
+    # This decides whether a release archive ships `vendor/`, which is the
+    # opposite of what `.distignore` declared for thirteen projects: `vendor/`
+    # and `vendor` are on the never-ship list, append-only, so the generator can
+    # never take them back off it. The list was written when no project had a
+    # runtime dependency and `vendor/` was 176 MB of static analysis tooling.
+    # That is a fact about the fleet's history, not a rule about vendor
+    # directories.
+    #
+    # Derived from the manifest rather than declared, so the day another project
+    # adds a runtime dependency it is packaged correctly without anyone
+    # remembering to say so.
+    ships_vendor: bool = False
+
     # One of the five shapes in docs/MANIFEST.md section 1: plugin,
     # plugin-multi-entry, theme, theme-block, theme-child. Derived from files
     # already present, so a new project is classified without being told about,
@@ -106,6 +122,22 @@ class Project:
     # covered without editing the generator -- which is the whole point of
     # taking these scripts away from the project.
     asset_dirs: tuple[str, ...] = ()
+
+    # The release archive's file name and the directory inside it, which are one
+    # string because `wp dist-archive` makes them one: it names the archive's
+    # root after `basename(realpath($path))` -- the project directory -- and
+    # takes the file name as its second argument, with no flag for either.
+    #
+    # Empty means "the project directory's own name", which is right for
+    # thirteen of them. `holdmywp-theme` is the exception and it is not a defect
+    # to fix: the deployed theme directory is `holdmywp`, the updater's asset
+    # filter names `holdmywp.zip`, and the repository has been checked out under
+    # two different directory names since it was created.
+    #
+    # Declared in `.harness/archive`, the same way `.harness/shape` overrides
+    # `detect_shape`: a fact only the project knows, in the directory the
+    # harness already owns and never ships.
+    archive_name: str = ""
 
     # One entry per `wp-scripts build` invocation. A tuple of a NamedTuple
     # rather than a dict so the dataclass stays hashable and comparable, which
@@ -183,6 +215,8 @@ class Project:
             uses_php_cs_fixer=(root / ".config/php-cs-fixer.php").is_file(),
             uses_custom_frontend=(root / ".config/esbuild.config.js").is_file(),
             source_dirs=detect_source_dirs(root),
+            ships_vendor=_composer_ships_vendor(root),
+            archive_name=detect_archive_name(root),
             phpunit_dir=detect_phpunit_dir(root),
             shape=detect_shape(root, kind),
             asset_dirs=detect_asset_dirs(root),
@@ -237,6 +271,15 @@ class Project:
             "PROJECT_SOURCE_DIRS_JSON": ", ".join(
                 f'"{name}"' for name in self.source_dirs
             ),
+            # "1" or "0" rather than a word: the runtime asks it with `[[ … == 1 ]]`
+            # in four places, and a template that renders a phrase into a string
+            # the shell then compares is how `_require_test_layer`'s sentence got
+            # run as a command once.
+            "PROJECT_SHIPS_VENDOR": "1" if self.ships_vendor else "0",
+            # The release archive's name, and the directory inside it. Falls back
+            # to the slug, which is the project directory's own name, which is
+            # what `wp dist-archive` would have used on its own.
+            "PROJECT_ARCHIVE_NAME": self.archive_name or self.slug,
             # Front-end tooling. These exist so the lint, style, format and
             # build scripts can be generated into `package.json` instead of
             # hand-written per project: a hand-written one is free to point at a
@@ -868,15 +911,79 @@ def _phpstan_version(php_min: str) -> str:
     minor = int(parts[1]) if len(parts) > 1 else 0
     return f"{major}{minor:02d}00"
 
-def _composer_php_min(root: Path) -> str | None:
+def detect_archive_name(root: Path) -> str:
+    """`.harness/archive`, or ``""`` when the project has declared none.
+
+    Read the same way `.harness/shape` is, and for the same reason: the
+    derivation is right for most projects and the one it is wrong for must not be
+    stuck with it. An empty file, a name with a separator in it, or a name that is
+    a path traversal is treated as absent rather than honoured -- the value lands
+    in a `zip` command line and in a directory name.
+    """
+    override = root / ".harness/archive"
+    if not override.is_file():
+        return ""
+    try:
+        declared = override.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    if not declared or declared in {".", ".."} or "/" in declared or "\\" in declared:
+        return ""
+    return declared
+
+
+def _composer_json(root: Path) -> dict:
+    """The project's `composer.json`, or an empty map.
+
+    A malformed manifest is treated as absent rather than fatal: this runs on
+    every `Project.load()`, and a project with a typo in its manifest should
+    still be readable enough to be diagnosed.
+    """
     composer = root / "composer.json"
     if not composer.is_file():
-        return None
+        return {}
     try:
         data = json.loads(composer.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+# Requirements that are satisfied by the runtime itself, so they say nothing
+# about whether the code needs a `vendor/` directory. PHP, its extensions and
+# PHP's own libraries are declarations about the interpreter; the two
+# `composer-*-api` entries are declarations about the tool that reads the
+# manifest. Everything else is a package that has to be installed.
+_PLATFORM_REQUIREMENT = re.compile(
+    r"^(?:php(?:-64bit)?|hhvm|ext-\S+|lib-\S+|composer|composer-(?:plugin|runtime)-api)$"
+)
+
+
+def _composer_ships_vendor(root: Path) -> bool:
+    """Does this project require a package that has to be there at run time?
+
+    `php: >=8.1` is a declaration, not a dependency. `yahnis-elsts/plugin-update-checker`
+    is a package: the code calls into it, so the archive has to carry it, and
+    `vendor/` stops being development-only for this project.
+
+    Measured before this existed: thirteen projects, thirteen `require` maps,
+    every one of them `{"php": ">=8.1"}` — which is why `.distignore` could
+    safely declare that `vendor/` never ships, and why it stopped being safe the
+    first time one project needed a dependency.
+    """
+    require = _composer_json(root).get("require")
+    if not isinstance(require, dict):
+        return False
+    return any(
+        not _PLATFORM_REQUIREMENT.match(str(name)) for name in require
+    )
+
+
+def _composer_php_min(root: Path) -> str | None:
+    requirement = _composer_json(root).get("require")
+    if not isinstance(requirement, dict):
         return None
-    requirement = (data.get("require") or {}).get("php")
+    requirement = requirement.get("php")
     if not isinstance(requirement, str):
         return None
     match = re.search(r"(\d+\.\d+)", requirement)

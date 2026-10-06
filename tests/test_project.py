@@ -402,5 +402,128 @@ class BuildTargetTest(ProjectFixture):
         self.assertNotIn("& wait", command)
 
 
+class ShipsVendorTest(ProjectFixture):
+    """Does the project's archive have to carry a `vendor/` directory?
+
+    Derived from `composer.json`'s `require`, because the alternative is a
+    thirteen-project exclusion list that was correct by coincidence. Every
+    `require` in the fleet was `{"php": ">=8.1"}` until one project needed a
+    dependency, and `.distignore` -- append-only -- cannot be walked back for the
+    one project that changes.
+
+    The distinction is platform versus package. `php`, `ext-*` and the two
+    `composer-*-api` entries are declarations about the interpreter and about the
+    tool reading the manifest; they are satisfied without a `vendor/` directory,
+    and they are why "is `require` non-empty" is the wrong question.
+    """
+
+    def with_manifest(self, manifest: dict, name: str = "basecoat") -> Path:
+        path = self.make_theme(name)
+        (path / "composer.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return path
+
+    def test_php_alone_is_not_a_dependency(self) -> None:
+        path = self.with_manifest({"require": {"php": ">=8.1"}})
+        project = Project.load(path)
+        self.assertFalse(project.ships_vendor)
+        self.assertEqual("0", project.facts("0.1.0")["PROJECT_SHIPS_VENDOR"])
+
+    def test_extensions_and_the_composer_api_are_not_dependencies(self) -> None:
+        path = self.with_manifest(
+            {
+                "require": {
+                    "php": ">=8.1",
+                    "ext-json": "*",
+                    "lib-curl": "*",
+                    "composer-runtime-api": "^2",
+                    "composer-plugin-api": "^2",
+                }
+            }
+        )
+        self.assertFalse(Project.load(path).ships_vendor)
+
+    def test_a_runtime_package_is_a_dependency(self) -> None:
+        path = self.with_manifest(
+            {
+                "require": {
+                    "php": ">=8.1",
+                    "yahnis-elsts/plugin-update-checker": "^5.7",
+                }
+            }
+        )
+        project = Project.load(path)
+        self.assertTrue(project.ships_vendor)
+        self.assertEqual("1", project.facts("0.1.0")["PROJECT_SHIPS_VENDOR"])
+
+    def test_a_development_package_is_not(self) -> None:
+        # PHPStan, PHPCS and PHPUnit all live in `require-dev`, and none of them
+        # belongs in a release archive. Reading `require-dev` here is how a
+        # project would end up publishing 176 MB of static analysis.
+        path = self.with_manifest(
+            {"require": {"php": ">=8.1"}, "require-dev": {"phpstan/phpstan": "^2.1"}}
+        )
+        self.assertFalse(Project.load(path).ships_vendor)
+
+    def test_a_project_with_no_manifest(self) -> None:
+        self.assertFalse(Project.load(self.make_theme()).ships_vendor)
+
+    def test_a_malformed_manifest_is_read_as_absent(self) -> None:
+        path = self.make_theme()
+        (path / "composer.json").write_text("{ not json", encoding="utf-8")
+        self.assertFalse(Project.load(path).ships_vendor)
+
+
+class ArchiveNameTest(ProjectFixture):
+    """What the release archive, and the directory inside it, is called.
+
+    `wp dist-archive` makes those one string: it roots the archive at
+    `basename(realpath($path))` and takes the file name as its second argument,
+    with no flag for either. So a project whose archive must be rooted somewhere
+    else has to say so, and `.harness/archive` is that -- the same shape as
+    `.harness/shape`, and in the directory the harness owns and never ships.
+
+    It is not a defect being papered over. The live site's theme directory is
+    `holdmywp`, the updater's asset filter names `holdmywp.zip`, and this
+    repository is checked out under two different directory names depending on
+    which site it is in. The archive has to match the deployed name, not the
+    checkout name.
+    """
+
+    def with_archive_name(self, declared: str) -> Path:
+        path = self.make_theme()
+        (path / ".harness").mkdir(parents=True, exist_ok=True)
+        (path / ".harness/archive").write_text(declared, encoding="utf-8")
+        return path
+
+    def test_a_project_that_declares_nothing_is_named_after_its_directory(self) -> None:
+        path = self.make_theme("holdmywp-theme")
+        project = Project.load(path)
+        self.assertEqual("", project.archive_name)
+        self.assertEqual("holdmywp-theme", project.facts("0.1.0")["PROJECT_ARCHIVE_NAME"])
+
+    def test_a_declared_name_wins(self) -> None:
+        path = self.with_archive_name("holdmywp\n")
+        project = Project.load(path)
+        self.assertEqual("holdmywp", project.archive_name)
+        self.assertEqual("holdmywp", project.facts("0.1.0")["PROJECT_ARCHIVE_NAME"])
+
+    def test_a_declaration_with_a_separator_is_ignored(self) -> None:
+        # The value becomes a directory name and an argument to `zip`, so a path
+        # in it is refused outright rather than resolved.
+        path = self.make_theme()
+        (path / ".harness").mkdir(parents=True, exist_ok=True)
+        override = path / ".harness/archive"
+        for declared in ("../elsewhere", "a/b", "..", "."):
+            with self.subTest(declared=declared):
+                override.write_text(declared, encoding="utf-8")
+                self.assertEqual("", Project.load(path).archive_name)
+
+    def test_an_empty_declaration_is_ignored(self) -> None:
+        path = self.make_theme()
+        (path / ".harness").mkdir(parents=True, exist_ok=True)
+        (path / ".harness/archive").write_text("   \n", encoding="utf-8")
+        self.assertEqual("", Project.load(path).archive_name)
+
+
 if __name__ == "__main__":
     unittest.main()

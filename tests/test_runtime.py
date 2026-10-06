@@ -767,14 +767,17 @@ class PackagingTest(unittest.TestCase):
         body = self.text.split("cmd_pcp()", 1)[1].split("\n}", 1)[0]
         for directory in (".cache", "artifacts", "test-results"):
             self.assertIn(directory, body, directory)
-        self.assertIn("${PROJECT_SLUG}.zip", body)
+        # The archive the walk leaves at the project root, named by the same fact
+        # `cmd_zip` names it with -- which is the project directory by default and
+        # `.harness/archive` where a project declares one.
+        self.assertIn("${PROJECT_ARCHIVE_NAME}.zip", body)
 
     def test_verification_is_anchored_to_the_archive_root(self) -> None:
         # The archive root is the project directory name. Without anchoring,
         # `<slug>/build/` and `<slug>/assets/build/` cannot be told apart --
         # the same defect that made the ignore list unreliable, so repeating it
         # in the check would prove nothing.
-        self.assertIn('prefix="${PROJECT_SLUG}/"', self.text)
+        self.assertIn('prefix="${PROJECT_ARCHIVE_NAME}/"', self.text)
 
     def test_refuses_an_empty_archive(self) -> None:
         self.assertIn("is empty or unreadable", self.text)
@@ -800,6 +803,218 @@ class PackagingTest(unittest.TestCase):
             "'generatepress-settings-all-2025-11-26.json'",
         ):
             self.assertIn(entry, self.text)
+
+    # --- a project that ships its vendor tree ------------------------------
+    #
+    # `vendor/` was on the never-ship list because thirteen projects required
+    # nothing but the platform, so `vendor/` was 176 MB of PHPStan, PHPCS and
+    # PHPUnit. A project that requires a package is the opposite case: `vendor/`
+    # is the dependency, and four behaviours flip with it. Each of the four was
+    # measured to matter -- the prune alone is what made a theme's vendored
+    # library ship only by accident, and the same accident dropped 17 entries of
+    # that library from the archive on the `HARNESS_ZIP_KEEP=1` path the release
+    # workflow used.
+
+    def never_at_root(self) -> str:
+        """The literal never-ship list, before the conditional append."""
+        return self.text.split("_ARCHIVE_NEVER_AT_ROOT=(", 1)[1].split("\n)", 1)[0]
+
+    def body_of(self, function: str) -> str:
+        return self.text.split(f"{function}() {{", 1)[1].split("\n}\n", 1)[0]
+
+    def test_the_token_is_rendered_into_the_runtime(self) -> None:
+        # "1"/"0" rather than a word: four places compare it, and a template
+        # that renders a phrase into a string the shell then compares is how
+        # `_require_test_layer`'s sentence once got run as a command.
+        self.assertIn('PROJECT_SHIPS_VENDOR="{{PROJECT_SHIPS_VENDOR}}"', self.text)
+
+    def test_vendor_leaves_the_never_ship_list_when_the_project_ships_it(self) -> None:
+        # In the literal it would refuse a correct archive for being correct,
+        # which is how a check gets switched off.
+        self.assertNotIn("'vendor/'", self.never_at_root())
+        self.assertIn("_ARCHIVE_NEVER_AT_ROOT+=('vendor/')", self.flat)
+
+    def test_the_prune_keeps_a_shipped_vendor(self) -> None:
+        # The walk has to see it. An archive that omits a shipped dependency is
+        # a broken release, and `dist-archive` cannot be told to include one
+        # directory it was told to exclude.
+        body = self.body_of("_prune_before_packaging")
+        self.assertIn("candidates=(node_modules)", body)
+        self.assertIn("candidates+=(vendor)", body)
+        self.assertIn("PROJECT_SHIPS_VENDOR", body)
+
+    def test_the_archive_stages_a_runtime_only_vendor(self) -> None:
+        # `.distignore` cannot express this: the difference between the two
+        # `vendor/` trees is not a path but Composer's `dev` flag inside a file
+        # they share. So the tree is rebuilt rather than filtered.
+        self.assertIn("_stage_runtime_vendor", self.body_of("cmd_zip"))
+
+        stage = self.body_of("_stage_runtime_vendor")
+        self.assertIn("composer install --no-dev", stage)
+        self.assertIn("--classmap-authoritative", stage)
+        # A project's Composer scripts are development commands, and `bin/harness`
+        # calling them mid-`zip` is how a packaging step recurses into itself.
+        self.assertIn("--no-scripts", stage)
+        # The same escape hatch the prune honours, with the same meaning: the
+        # caller has already prepared the tree.
+        self.assertIn("HARNESS_ZIP_KEEP", stage)
+
+    def test_the_staged_tree_is_removed_before_the_development_one_returns(self) -> None:
+        # Order matters. The reverse leaves the development tree in the stash
+        # behind a runtime one, and `bin/harness lint` fails afterwards because
+        # `vendor/bin/phpcs` is gone -- a packaging command that breaks the
+        # toolchain it was run from.
+        restore = self.body_of("_restore_after_packaging")
+        self.assertLess(
+            restore.index('rm -rf "$PROJECT_ROOT/vendor"'),
+            restore.index('mv "$_ZIP_STASH/$name"'),
+        )
+
+    def test_the_shipped_vendor_is_checked_against_composers_own_dev_flag(self) -> None:
+        # On the `HARNESS_ZIP_KEEP=1` path nothing is staged, so the verifier is
+        # the only thing between a development tree and a published archive.
+        # `installed.json`'s `dev` flag comes from the decision that produced the
+        # tree, so it cannot disagree with it, unlike a list of package names
+        # kept here and reconciled against fourteen manifests.
+        body = self.body_of("_verify_shipped_vendor")
+        self.assertIn("vendor/autoload.php", body)
+        self.assertIn("installed.json", body)
+        self.assertIn('"dev"', body)
+        self.assertIn("false", body)
+        # A runtime dependency that ships a binary populates `vendor/bin` under
+        # `--no-dev` too. Asserting its absence would fail a correct archive.
+        self.assertNotIn("vendor/bin", body)
+
+    def test_the_shipped_vendor_check_runs_only_for_a_project_that_ships_one(self) -> None:
+        verifier = self.body_of("_verify_archive")
+        self.assertIn("PROJECT_SHIPS_VENDOR", verifier)
+        self.assertIn("_verify_shipped_vendor", verifier)
+        # `if`, not `[[ … ]] && …`: the `&&` form returns 1 when the test fails,
+        # and `set -e` turns that into an exit from the middle of an archive
+        # verification that had found nothing wrong.
+        self.assertNotIn('== "1" ]] && _verify_shipped_vendor', self.flat)
+
+    def test_a_leak_says_when_nothing_was_pruned(self) -> None:
+        # Removing the `.distignore` lines does not remove the protection for a
+        # project that does not ship vendor -- it moves it from a silent
+        # exclusion to a loud refusal, and only on the path where nothing was
+        # moved aside. The message has to say which of the two did not happen.
+        verifier = self.body_of("_verify_archive")
+        self.assertIn("HARNESS_ZIP_KEEP", verifier)
+        self.assertIn("nothing was moved aside", verifier)
+
+    # --- the name of the artifact ------------------------------------------
+    #
+    # `wp dist-archive` roots the archive at `basename(realpath($path))` and has
+    # no flag for it, so the archive's directory is the project's directory
+    # unless the tree is staged under another name. One project needs that: the
+    # deployed theme directory is `holdmywp` while the checkout here is
+    # `holdmywp-theme`, and the updater's asset filter names `holdmywp.zip`.
+    #
+    # Every place the old hardcoded `${PROJECT_SLUG}` appears is a place that
+    # would have gone on producing a correctly-built archive under the wrong
+    # name, so each is asserted rather than assumed.
+
+    def test_the_archive_name_is_rendered_into_the_runtime(self) -> None:
+        self.assertIn('PROJECT_ARCHIVE_NAME="{{PROJECT_ARCHIVE_NAME}}"', self.text)
+        self.assertIn("PROJECT_ARCHIVE_NAME", self.body_of("cmd_zip"))
+
+    def test_the_archive_is_named_for_the_declaration_not_the_slug(self) -> None:
+        body = self.body_of("cmd_zip")
+        self.assertIn('local archive="${PROJECT_ARCHIVE_NAME}.zip"', body)
+        self.assertNotIn('${PROJECT_SLUG}.zip', body)
+
+    def test_the_verifier_anchors_to_the_archive_name(self) -> None:
+        # The only check that inspects the archive's contents. Anchoring it to
+        # the slug would make every entry below miss, and the verifier would
+        # report "none of the development paths checked" over an archive it
+        # never looked at.
+        verifier = self.body_of("_verify_archive")
+        self.assertIn('prefix="${PROJECT_ARCHIVE_NAME}/"', verifier)
+
+    def test_the_walk_is_rooted_where_the_declaration_says(self) -> None:
+        self.assertIn("_stage_archive_root", self.body_of("cmd_zip"))
+        stage = self.body_of("_stage_archive_root")
+        # Guarded on the names differing, so the ordinary path never copies.
+        self.assertIn("PROJECT_ARCHIVE_NAME", stage)
+        self.assertIn("PROJECT_SLUG", stage)
+        # A hardlink farm: instant, no space, and nothing in the walk writes.
+        self.assertIn("cp -al", stage)
+        # Skipped by name rather than by `.distignore`, because the walk is what
+        # these two are 2.2 GB of.
+        for skipped in (".git", "node_modules"):
+            self.assertIn(skipped, stage)
+        self.assertIn("_ZIP_STAGED_ROOT=", stage)
+        # It installs the trap itself. Under `HARNESS_ZIP_KEEP=1` the prune and
+        # the vendor staging both return before setting one, and this can then be
+        # the only thing that left a directory of hard links beside the project.
+        self.assertIn("trap '_restore_after_packaging' EXIT INT TERM", stage)
+
+    def test_the_staged_tree_is_handed_to_the_packager(self) -> None:
+        body = self.body_of("cmd_zip")
+        self.assertIn('local target="."', body)
+        self.assertIn('target="$_ZIP_STAGED_TARGET"', body)
+        self.assertIn('wp dist-archive "$target" "$archive"', body)
+
+    def test_the_staged_tree_is_handed_over_by_a_relative_path(self) -> None:
+        # Every backend lands with the project as its working directory, and a
+        # host-absolute path is not a path the container has. The first version
+        # of this handed `dist-archive` `/home/.../archive-root/holdmywp` and it
+        # answered `Error: Provided path is not a directory.` from inside DDEV.
+        stage = self.body_of("_stage_archive_root")
+        self.assertIn('_ZIP_STAGED_TARGET="../', stage)
+        # The host path is kept only for removing the farm.
+        self.assertIn('_ZIP_STAGED_ROOT="$stage"', stage)
+        self.assertIn('_ZIP_STAGED_TARGET=""', self.body_of("_restore_after_packaging"))
+
+    def test_the_staged_tree_is_not_kept_by_the_keep_flag(self) -> None:
+        # `HARNESS_ZIP_KEEP` means "the tree is already prepared". This is not
+        # preparation: it is the name of the artifact, and skipping it would
+        # build a correct archive under the wrong name.
+        stage = self.body_of("_stage_archive_root")
+        self.assertNotIn("HARNESS_ZIP_KEEP", stage)
+
+    def test_the_pot_is_made_with_the_projects_own_slug(self) -> None:
+        # `make-pot` defaults `--slug` to the source directory's basename, and
+        # the POT's `Report-Msgid-Bugs-To` is built from it:
+        # `https://wordpress.org/support/theme/<slug>`. This project's directory
+        # is not the name it is distributed under, so the committed .pot could
+        # not be reproduced from this checkout -- regenerating rewrote that URL to
+        # the checkout's name, and regenerating on the other checkout rewrote it
+        # back. One declaration, `.harness/archive`, three uses: the archive's
+        # file name, its root directory, and this.
+        body = self.body_of("cmd_pot")
+        self.assertIn('--slug="$PROJECT_ARCHIVE_NAME"', body)
+
+    def test_the_archive_is_read_through_the_backend(self) -> None:
+        # `has_tool` resolves a tool through the backend, so the tool it gates has
+        # to run there too. It read the archive with a local
+        # `unzip -Z1 "$archive"` and gated it on a backend `has_tool unzip`: a
+        # container with `unzip` and a host without one passed the guard and then
+        # failed to read the file, and the failure read "the archive is empty or
+        # unreadable" -- naming the artifact rather than the tool.
+        verifier = self.body_of("_verify_archive")
+        self.assertIn('run_sh "unzip -Z1', verifier)
+        self.assertNotIn('$(unzip -Z1', verifier)
+        # By name, not by host path: inside a container `$archive` names a file
+        # that is not there. The host path stays for the existence test above it,
+        # which does run locally.
+        self.assertIn('archive_name="${archive##*/}"', verifier)
+        self.assertIn('[[ -f "$archive" ]]', verifier)
+
+        shipped = self.body_of("_verify_shipped_vendor")
+        self.assertIn('run_sh "unzip -p', shipped)
+        self.assertNotIn('$(unzip -p', shipped)
+
+    def test_the_staged_tree_is_removed_before_the_pruned_dirs_return(self) -> None:
+        # `node_modules` goes back into `PROJECT_ROOT`, and the staged tree
+        # lives in the same stash. Removing the farm first keeps the two from
+        # being confused for each other.
+        restore = self.body_of("_restore_after_packaging")
+        self.assertLess(
+            restore.index('rm -rf "${_ZIP_STAGED_ROOT%/*}"'),
+            restore.index('mv "$_ZIP_STASH/$name"'),
+        )
 
 
 TABLE_ROW_RE = re.compile(r"^\| (.*?) \| (.*?) \| (.*?) \|$")

@@ -683,6 +683,29 @@ matches nothing) and **no bare `build`** (in a zip pattern `*` crosses `/`, so a
 unanchored `build` swallows `assets/build/` as readily as `build/infection.json`).
 The reports that made someone try the second one live in `.cache/` now.
 
+**A project that declares a runtime dependency ships its vendor tree** (ADR
+0028). `vendor/` was on the never-ship list, because in thirteen projects
+`vendor/` was 176 MB of PHPStan, PHPCS and PHPUnit and no `require` named
+anything but `php`. That list is `lines`, so the generator cannot take the two
+lines back off a project — what it can do is stop handing them out, and let the
+runtime decide per project from the manifest it can read: the prune moves a
+development `vendor/` aside only for a project that does not ship one, the
+archiver refuses one at the archive root for the same set, and for a project that
+does ship one `bin/harness zip` installs a `--no-dev` tree for the duration of the
+archive and the verifier checks Composer's own `dev` flag in what came out. The
+two mechanisms are not redundant: with `vendor/` both excluded by pattern and
+moved aside, each was hiding the other's absence, and the archive was correct
+only because the pruning happened first.
+
+**The archive is named by the project, not by its checkout** (ADR 0029).
+`wp dist-archive` roots an archive at `basename(realpath($path))` and offers no
+flag for it, so a project whose deployed directory is not its checkout directory
+cannot be packaged correctly by handing the command that checkout. `.harness/archive`
+declares the name — the same override idiom as `.harness/shape` — and `cmd_zip`
+stages a hardlink farm of the tree under it to build the archive from. One project
+needs this: `holdmywp-theme` deploys as `holdmywp/`, which is also the only name
+its updater has ever looked for.
+
 PHPUnit stays on **9.6** on purpose. It is what `wordpress-tests-lib` and
 `yoast/phpunit-polyfills` expect, it runs on PHP 8.1 through 8.4, and Infection
 supports it. Moving to 10+ would drop the PHP 8.1 leg, which is the leg worth
