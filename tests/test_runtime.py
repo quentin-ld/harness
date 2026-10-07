@@ -3069,18 +3069,21 @@ class PrePushBudgetTest(unittest.TestCase):
         self.assertIn("Measured by running this hook", self.header)
         self.assertIn("updatronix-pro", self.header)
 
-    def test_the_measured_slowest_project_fits_inside_the_target(self) -> None:
-        # The header states what the hook cost in the two slowest projects. If
-        # the slowest of them is at or above the budget, the header contradicts
-        # itself and the number is an aspiration again.
-        measured = re.search(
+    def test_the_latest_measured_slowest_project_fits_inside_the_target(self) -> None:
+        # The header states what the hook cost in the two slowest projects, and
+        # keeps its earlier measurements as history — that history is half of
+        # what the header is for. The target is derived from the *latest* pair,
+        # so that is the one this checks: if the slowest of it is at or above the
+        # budget, the header contradicts itself and the number is an aspiration
+        # again.
+        measured = re.findall(
             # The two lines are comment lines, so the separator is `#` and
             # whitespace, not only whitespace.
             r"updatronix\s+(\d+) s[\s#]+updatronix-pro\s+(\d+) s",
             self.header,
         )
-        self.assertIsNotNone(measured, "the header no longer states the timings")
-        slowest = max(int(group) for group in measured.groups())
+        self.assertTrue(measured, "the header no longer states the timings")
+        slowest = max(int(value) for value in measured[-1])
         self.assertLess(slowest, self.budget)
         self.assertGreater(
             slowest, self.budget / 2, "the target is no longer close to the measurement"
