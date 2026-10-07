@@ -502,6 +502,32 @@ actually has, writes the report to `.cache/`, and hands it over with
 `--skip-initial-tests`. Infection owns only the mutation policy; the runtime owns
 the coverage run, so the two can never disagree about which tests were asked.
 
+**The two gates share one coverage pass.** `mutation` and `counterfactual` ask
+the same question of the same tree — which lines did this suite execute, and
+which tests executed them — so the report is a function of the tree, and the
+pass that produced it is keyed on the tree and kept in
+`.cache/gate-coverage/<key>`. The key names every input that can change the
+answer: the coverage driver (whose *identity* changes it), the runtime file's
+own bytes, the PHP version and the loaded extensions, PHPUnit's version, the
+config, the sources the config declares, the whole test tree — the report says
+which tests covered which line, so an edited test changes it — the diff base and
+the changed lines.
+
+It is **a cache with a fallback, never a hand-off**: a gate that finds no valid
+artifact runs a pass of its own, so either command still works alone. The
+artifact is a directory of XML, which cannot be written atomically, so it is
+staged beside its destination and moved into place with `mv -T`, and the
+`COMPLETE` marker inside the stage carries the key. A reader takes a directory
+only when that marker names the key it asked for, so a run killed mid-write
+leaves a staging directory nobody reads. Neither gate deletes the location, and
+the shared invocation is the *stricter* of the two the gates used to make: it is
+bounded by `HARNESS_COVERAGE_TIMEOUT`, its stdin is detached, and a non-zero exit
+fails the gate with PHPUnit's 124 told apart from a red suite — which `mutation`
+did not do before, and which is why both commands now emit the same two
+messages. Measured on `updatronix` on 2026-10-07: a cold `counterfactual`, which
+ran its own pass, took 8.97 s; the same command against a warm artifact took
+5.55 s and ran no PHPUnit at all.
+
 **`bin/harness counterfactual` is the mechanism for the code Infection cannot
 reach.** It substitutes one token on one changed line of the diff, runs the
 fastest suite that has tests, and reverts — in a `trap`, because it edits source

@@ -236,18 +236,32 @@ class RuntimeTemplateTest(unittest.TestCase):
             if not line.strip().startswith("#")
         )
 
+    def producer_body(self) -> str:
+        """`_produce_gate_coverage`, where the one shared pass now lives.
+
+        Both gates used to run their own coverage pass, so these assertions
+        pointed at each command's body. There is one pass now, and it is here —
+        the property is unchanged, its address is not.
+        """
+        start = self.text.index("_produce_gate_coverage()")
+        return self.text[start : self.text.index("\ncmd_build()", start)]
+
     def test_mutation_makes_the_coverage_run_before_infection(self) -> None:
         # Infection's own initial run takes the config it finds in
         # `phpUnit.configDir`, which is the unit one whatever the project's
         # tests are. Producing the report here is what lets an
         # integration-only suite be mutated at all.
         body = self.mutation_command()
-        self.assertIn("--coverage-xml=", body)
-        self.assertIn("--log-junit=", body)
+        # The report is produced by the shared pass now, so the flags live in
+        # the producer and the ordering here is the call to it.
+        self.assertIn('_gate_coverage "', body)
         self.assertIn("--coverage=", body)
         self.assertIn("--skip-initial-tests", body)
+        producer = self.producer_body()
+        self.assertIn("--coverage-xml=", producer)
+        self.assertIn("--log-junit=", producer)
         self.assertLess(
-            body.index("--coverage-xml="),
+            body.index('_gate_coverage "'),
             body.index("--skip-initial-tests"),
             "the report must be produced before Infection consumes it",
         )
@@ -263,12 +277,16 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("_php_scan_dir()", self.text)
         self.assertIn("PHP_INI_SCAN_DIR=", self.text)
         # Every coverage invocation carries the export; `-d` alone is not enough.
+        # Three call sites: the one shared pass, and `counterfactual`'s two
+        # covering-subset proof runs. It was four while each gate ran its own
+        # pass, and the count is pinned so a site added without the export is a
+        # failing test rather than a coverage run that dies in a child process.
         coverage_calls = [
             line
             for line in self.text.splitlines()
             if "php ${COVERAGE_FLAGS[*]}" in line
         ]
-        self.assertGreaterEqual(len(coverage_calls), 4)
+        self.assertEqual(len(coverage_calls), 3, coverage_calls)
         for line in coverage_calls:
             self.assertIn("${COVERAGE_EXPORT}", line)
         # The extension is not named with `-d` as well: the ini loads it, and
@@ -309,10 +327,15 @@ class RuntimeTemplateTest(unittest.TestCase):
         # `rindex` for Infection: the existence check near the top of the
         # function mentions the same path, and it is not the invocation.
         self.assertLess(
-            body.index("vendor/bin/phpunit"),
+            body.index('_gate_coverage "'),
             body.rindex("vendor/bin/infection"),
             "the suite must be run, and must be able to fail, before Infection",
         )
+        # The run, and the refusal it makes on a red suite, are the shared
+        # pass's now; `mutation` inherits both rather than owning either.
+        producer = self.producer_body()
+        self.assertIn("vendor/bin/phpunit", producer)
+        self.assertIn("the suite does not pass", producer)
 
     def test_mutation_explains_a_run_with_nothing_to_mutate(self) -> None:
         # Infection fails the MSI threshold at 0% with "Improve your tests!"
@@ -462,14 +485,15 @@ class RuntimeTemplateTest(unittest.TestCase):
         # unusable as a gate; after it, 2 of 2 killed.
         body = self.counterfactual_body()
         self.assertIn("_covered_lines", body)
-        self.assertIn("--coverage-xml=", body)
+        self.assertIn('_gate_coverage "', body)
         self.assertIn('done <<< "$covered_candidates"', body)
         # The mutation loop must terminate on the covered set, and it can only
-        # do that after the report exists. (`done <<< "$candidates"` also
+        # do that after the report exists. The report is the shared pass's now,
+        # so the marker is the call to it. (`done <<< "$candidates"` also
         # appears, in the loop that *builds* the covered set, so the assertion
         # is about order rather than absence.)
         self.assertLess(
-            body.index("--coverage-xml="),
+            body.index('_gate_coverage "'),
             body.index('done <<< "$covered_candidates"'),
             "the report has to be produced before the mutations are chosen",
         )
@@ -488,12 +512,16 @@ class RuntimeTemplateTest(unittest.TestCase):
         # lock's own cleanup trap is installed earlier, on the way in, and it
         # mutates nothing.
         body = self.counterfactual_body()
-        self.assertIn("the suite does not pass", body)
+        self.assertIn('_gate_coverage "', body)
         self.assertLess(
-            body.index("--coverage-xml="),
+            body.index('_gate_coverage "'),
             body.index('trap "_counterfactual_recover'),
             "the suite has to be proved green before anything is mutated",
         )
+        # The refusal itself lives in the shared pass, whose contract both gates
+        # now share — which is the stricter half of this task: `mutation` used to
+        # run the same PHPUnit with no bound and no diagnosis at all.
+        self.assertIn("the suite does not pass", self.producer_body())
 
     def test_covered_lines_reads_the_report_without_a_parser(self) -> None:
         # PHPUnit writes a covered line as `<line nr="19">` with a child and an
@@ -1045,6 +1073,259 @@ class ReEntryInvocationTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("did not re-enter", result.stdout)
                 self.assertEqual(self.recorded("ddev.argv"), [])
+
+
+PHPUNIT_STUB = """#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then printf 'PHPUnit 9.6.36\\n'; exit 0; fi
+dir=""
+for arg in "$@"; do
+	case "$arg" in
+		--coverage-xml=*) dir="${arg#--coverage-xml=}" ;;
+	esac
+done
+[[ -n "$dir" ]] || { printf 'no --coverage-xml\\n' >&2; exit 2; }
+mkdir -p "$dir"
+printf '<coverage/>' >"$dir/index.xml"
+printf 'pass\\n' >>"$PHPUNIT_LOG"
+exit 0
+"""
+
+# Just enough of `php` for the coverage machinery: `-m` answers "pcov is here"
+# so the driver is chosen without an image, `-r` answers the version probe the
+# key runs, and everything else is the project's PHPUnit. `-d k=v` is two argv
+# entries, and dropping only the `-d` leaves `k=v` looking like the script.
+PHP_STUB = """#!/usr/bin/env bash
+case "${1:-}" in
+	-m) printf 'pcov\\nxdebug\\n'; exit 0 ;;
+	-r) printf '8.4.0|pcov\\n'; exit 0 ;;
+esac
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		-d) shift 2 ;;
+		-*) shift ;;
+		*) break ;;
+	esac
+done
+[[ "${1:-}" == "vendor/bin/phpunit" ]] || exit 0
+shift
+exec "$PHPUNIT_STUB" "$@"
+"""
+
+
+class SharedCoveragePassTest(unittest.TestCase):
+    """The two gates share one coverage pass, by key, with a fallback to their own.
+
+    The end-to-end proof is on a real project — a `mutation` run that builds the
+    report and a `counterfactual` run that prints "reusing the report already
+    built for this tree" and runs no second pass. What a fixture can hold is the
+    part that decides whether the reuse is *safe*: that the key moves when the
+    tree does, that a reuse needs a marker naming that key, and that a gate with
+    no valid artifact still runs its own pass.
+    """
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        root = site / "wp-content/plugins/fixture"
+        (root / "inc").mkdir(parents=True)
+        (root / "fixture.php").write_text(
+            "<?php\n/**\n * Plugin Name: Fixture\n * Requires PHP: 8.1\n"
+            " * Text Domain: fixture\n */\n",
+            encoding="utf-8",
+        )
+        (root / "inc/thing.php").write_text("<?php\n", encoding="utf-8")
+        (root / "tests/Unit").mkdir(parents=True)
+        (root / "tests/Unit/ThingTest.php").write_text("<?php\n", encoding="utf-8")
+        self.root = root
+        sync_project(Project.load(root))
+        self.run_harness("doctor")  # a synced tree first, so the fixture is sane
+
+        (root / ".config").mkdir(parents=True, exist_ok=True)
+        (root / ".config/phpunit.xml.dist").write_text(
+            "<?xml version='1.0'?><phpunit><coverage><include>"
+            "<directory suffix=\".php\">../inc</directory>"
+            "</include></coverage></phpunit>",
+            encoding="utf-8",
+        )
+        (root / "vendor/bin").mkdir(parents=True, exist_ok=True)
+        self.phpunit = root / "vendor/bin/phpunit"
+        self.phpunit.write_text(PHPUNIT_STUB, encoding="utf-8")
+        self.phpunit.chmod(0o755)
+        stub_bin = root / ".cache/stub-bin"
+        stub_bin.mkdir(parents=True, exist_ok=True)
+        (stub_bin / "php").write_text(PHP_STUB, encoding="utf-8")
+        (stub_bin / "php").chmod(0o755)
+        self.stub_bin = stub_bin
+
+        # The runtime the project actually runs, not the template: the template
+        # still carries `{{PROJECT_SOURCE_DIRS}}` and the rest, so `_code_paths`
+        # answers nonsense and the fixtures above would pass for the wrong
+        # reason.
+        body, _, _ = (root / "bin/harness").read_text(encoding="utf-8").rpartition(
+            'main "$@"'
+        )
+        self.lib = root / ".cache/runtime.bash"
+        self.lib.write_text(body, encoding="utf-8")
+
+    def run_harness(self, *args: str) -> subprocess.CompletedProcess:
+        env = dict(os.environ, HARNESS_BACKEND="host")
+        return subprocess.run(
+            [str(self.root / "bin/harness"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=env,
+        )
+
+    def gate_coverage(self) -> subprocess.CompletedProcess:
+        """One `_gate_coverage` call, the way a gate makes it."""
+        script = (
+            'source "$LIB"\n'
+            'PROJECT_ROOT="$ROOT"\n'
+            '_init\n'
+            '_coverage_driver\n'
+            '_gate_coverage "HEAD" .config/phpunit.xml.dist key-none test ""\n'
+            'printf "DIR=%s\\n" "$GATE_COVERAGE_DIR"\n'
+        )
+        env = dict(
+            os.environ,
+            HARNESS_BACKEND="host",
+            PATH=f"{self.stub_bin}:{os.environ['PATH']}",
+            LIB=str(self.lib),
+            ROOT=str(self.root),
+            PHPUNIT_STUB=str(self.phpunit),
+            PHPUNIT_LOG=str(self.root / ".cache/phpunit.log"),
+        )
+        return subprocess.run(
+            ["bash", "-c", script],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
+        )
+
+    def passes(self) -> list[str]:
+        log = self.root / ".cache/phpunit.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def test_the_second_gate_reuses_the_first_pass(self) -> None:
+        first = self.gate_coverage()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(len(self.passes()), 1, self.passes())
+        second = self.gate_coverage()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("reusing the report", second.stdout)
+        self.assertEqual(len(self.passes()), 1, "the second gate ran PHPUnit again")
+        self.assertEqual(
+            second.stdout.split("DIR=")[1].strip(),
+            first.stdout.split("DIR=")[1].strip(),
+        )
+
+    def test_a_changed_source_is_a_different_key(self) -> None:
+        self.gate_coverage()
+        (self.root / "inc/thing.php").write_text("<?php\n// probe\n", encoding="utf-8")
+        again = self.gate_coverage()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("reusing the report", again.stdout)
+        self.assertEqual(len(self.passes()), 2, "the edited source was not re-keyed")
+
+    def test_a_changed_test_is_a_different_key(self) -> None:
+        # The register's sharpest edge: the report says *which tests* covered
+        # each line, so a key built only from the analysed sources would let the
+        # second gate read a map from before a test existed.
+        self.gate_coverage()
+        (self.root / "tests/Unit/ThingTest.php").write_text(
+            "<?php\n// probe\n", encoding="utf-8"
+        )
+        again = self.gate_coverage()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("reusing the report", again.stdout)
+        self.assertEqual(len(self.passes()), 2, "the edited test was not re-keyed")
+
+    def test_an_artifact_without_its_marker_is_not_reused(self) -> None:
+        first = self.gate_coverage()
+        artifact = self.root / str(first.stdout.split("DIR=")[1].strip())
+        (artifact / "COMPLETE").unlink()
+        again = self.gate_coverage()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("reusing the report", again.stdout)
+        self.assertEqual(len(self.passes()), 2, "a markerless artifact was trusted")
+
+    def test_a_marker_naming_another_key_is_not_reused(self) -> None:
+        first = self.gate_coverage()
+        artifact = self.root / str(first.stdout.split("DIR=")[1].strip())
+        (artifact / "COMPLETE").write_text("some-other-key", encoding="utf-8")
+        again = self.gate_coverage()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertNotIn("reusing the report", again.stdout)
+        self.assertEqual(len(self.passes()), 2)
+
+
+class SharedCoverageContractTest(unittest.TestCase):
+    """The properties a fixture cannot reach, read out of the runtime itself."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+
+    def body(self, name: str) -> str:
+        start = self.text.index(f"\n{name}() {{")
+        return self.text[start : self.text.index("\n}\n", start)]
+
+    def test_both_gates_read_the_shared_pass(self) -> None:
+        for gate in ("cmd_mutation", "cmd_counterfactual"):
+            with self.subTest(gate=gate):
+                self.assertIn('_gate_coverage "', self.body(gate))
+
+    def test_neither_gate_deletes_the_shared_location(self) -> None:
+        # The cache is an optimisation with a fallback, never a hand-off, and
+        # neither gate may remove what the other is about to read.
+        for gate in ("cmd_mutation", "cmd_counterfactual"):
+            with self.subTest(gate=gate):
+                body = self.body(gate)
+                self.assertNotIn("GATE_COVERAGE_ROOT", body)
+                self.assertNotIn("GATE_COVERAGE_DIR=", body)
+
+    def test_the_marker_is_written_before_the_artifact_is_moved_into_place(self) -> None:
+        producer = self.body("_produce_gate_coverage")
+        self.assertLess(
+            producer.index('>"$staging/COMPLETE"'),
+            producer.index('mv -T "$staging" "$shared"'),
+            "the marker must exist inside the stage before the rename",
+        )
+        self.assertIn("mv -T", producer, "the move must not descend into a taken name")
+
+    def test_the_key_names_every_input_the_report_depends_on(self) -> None:
+        key = self.body("_gate_coverage_key")
+        for needed in (
+            "${COVERAGE_DRIVER@Q}",
+            "${base@Q}",
+            "${changed@Q}",
+            "PHP_VERSION",
+            "get_loaded_extensions",
+            "phpunit --version",
+            "md5sum bin/harness",
+            "md5sum ${config@Q}",
+            # The sources PHPUnit analyses, from the config rather than from
+            # `_code_paths`, and the test tree.
+            "<directory[^>]*>",
+            "find ${scope} ${includes} tests",
+        ):
+            with self.subTest(input=needed):
+                self.assertIn(needed, key)
+
+    def test_the_shared_pass_is_the_stricter_invocation(self) -> None:
+        # `counterfactual`'s contract, applied to both: bounded, stdin detached,
+        # and the two failure modes told apart.
+        producer = self.body("_produce_gate_coverage")
+        self.assertIn("timeout ${coverage_timeout}", producer)
+        self.assertIn("</dev/null", producer)
+        self.assertIn('"$coverage_status" -eq 124', producer)
+        self.assertIn('"$coverage_status" -ne 0', producer)
 
 
 class PackagingTest(unittest.TestCase):

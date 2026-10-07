@@ -1473,6 +1473,7 @@ cmd_e2e() {
 # updatronix-pro, eight test classes isolated.
 COVERAGE_FLAGS=()
 COVERAGE_EXPORT=""
+COVERAGE_DRIVER=""
 COVERAGE_INI_REL=".cache/coverage-ini"
 
 # PHPUnit's static-analysis cache, shared by both gates' coverage runs.
@@ -1482,10 +1483,12 @@ COVERAGE_INI_REL=".cache/coverage-ini"
 # tests. `--coverage-cache` persists the first half across runs; PHPUnit creates
 # the directory itself (`Filesystem::createDirectory`).
 #
-# It **must live outside** the directory a gate deletes: `cmd_mutation` removes
-# `.cache/infection-coverage` and `cmd_counterfactual` its own before it starts,
-# so a cache placed inside either is gone before it can be read. `.cache/` is
-# gitignored in every project and excluded from the release archive.
+# It **must live outside** any directory a run removes: the shared gate pass
+# stages its report in `.cache/gate-coverage/staging.<pid>` and clears that
+# before it starts, so a cache placed inside one is gone before it can be read.
+# `.cache/coverage-static` itself is never removed — it is the one thing here
+# that has to survive between runs. `.cache/` is gitignored in every project and
+# excluded from the release archive.
 #
 # The key is content-addressed — the file's own bytes, php-code-coverage's
 # version, and the analyser's two settings (`CachingFileAnalyser::cacheFile`) —
@@ -1534,12 +1537,14 @@ _coverage_ini() {
 _coverage_driver() {
 	if _php_has_module pcov; then
 		COVERAGE_FLAGS=(-d pcov.enabled=1)
+		COVERAGE_DRIVER=pcov
 		info "coverage driver: pcov"
 		return 0
 	fi
 
 	if _php_has_module xdebug; then
 		_coverage_ini ""
+		COVERAGE_DRIVER=xdebug
 		info "coverage driver: xdebug, already loaded"
 		return 0
 	fi
@@ -1552,6 +1557,7 @@ _coverage_driver() {
 	# permanently loaded debugger, and coverage only where it was asked for.
 	if run_sh 'php -d zend_extension=xdebug.so -m 2>/dev/null | grep -qix xdebug || true' >/dev/null 2>&1; then
 		_coverage_ini "zend_extension=xdebug.so"
+		COVERAGE_DRIVER=xdebug-on-demand
 		info "coverage driver: xdebug, loaded for this invocation only"
 		return 0
 	fi
@@ -1560,6 +1566,223 @@ _coverage_driver() {
   Neither pcov nor xdebug is loaded, and xdebug.so could not be loaded on demand.
   Install one in .ddev/web-build/Dockerfile, or run: ddev xdebug on"
 }
+
+# ---------------------------------------------------------------------------
+# one coverage pass, shared by both gates
+# ---------------------------------------------------------------------------
+# `mutation` and `counterfactual` ask the same question of the same tree — which
+# lines did this suite execute, and which tests executed them — and each used to
+# answer it alone, into a directory of its own. On `updatronix-pro` that is
+# 66.1 s + 60.4 s for one report, and the register measured the two reports
+# identical (`A=165 B=165`, covering-test map identical).
+#
+# The report is a function of the tree, so one key names it and one pass
+# produces it. This is a cache with a fallback, never a hand-off: a gate that
+# finds no valid artifact runs a pass of its own, so `bin/harness mutation` and
+# `bin/harness counterfactual` still work when run alone.
+#
+# The artifact is a directory of XML, which cannot be written atomically, so it
+# is staged beside its destination and moved into place with `mv -T`: the whole
+# directory appears at once or not at all, and a run killed mid-write leaves a
+# staging directory that nothing reads. `COMPLETE`, written inside the stage
+# *before* the move, carries the key, so a reader can tell a whole artifact from
+# one a killed run left behind. Neither gate deletes it.
+GATE_COVERAGE_ROOT=".cache/gate-coverage"
+
+# Where the gate that just called `_gate_coverage` should read.
+#
+# A global rather than stdout, because the pass prints PHPUnit's output and
+# `$(...)` would capture that along with the path — which it did: Infection was
+# handed a `--coverage` value beginning with PHPUnit's report and answered
+# "Could not find the index.xml file".
+GATE_COVERAGE_DIR=""
+
+
+# Changed lines that are still in the file, as `<file>:<line>`.
+#
+# The path list comes from `_code_paths`, not from `PROJECT_SOURCE_DIRS`
+# directly: those are subdirectories only, so a theme's `functions.php` was not
+# merely unlinted, it was invisible to this gate.
+#
+# It was `cmd_counterfactual`'s own, and it is shared because the key below
+# names the changed lines and both gates have to agree on what those are.
+_changed_lines() {
+	local base="$1"
+	local scope
+	scope="$(_code_paths | tr '\n' ' ')"
+	run_sh "git diff -U0 --diff-filter=AM ${base@Q} -- $scope | awk '
+		/^\\+\\+\\+ b\\// { file = substr(\$0, 7); next }
+		/^@@/ { if (match(\$0, /\\+[0-9]+/)) { ln = substr(\$0, RSTART + 1, RLENGTH - 1) + 0 } next }
+		/^\\+/ { print file \":\" ln; ln++; next }
+		/^-/  { next }
+		{ if (ln) ln++ }
+	'" | sort -u
+}
+
+
+# Everything the report depends on, as one digest.
+#
+# A key missing an input is a gate that passes on a tree it did not look at, so
+# this list is deliberately over-inclusive: the driver, whose *identity* changes
+# the answer — `_coverage_driver` prefers pcov the moment it exists, and a map
+# written under xdebug can be read under pcov if the driver is not named here;
+# the runtime file's own bytes, because the gate's policy lives in it; the PHP
+# version **and** the loaded extensions, which PHPCS keys on for the same
+# reason; PHPUnit's version; the config; the analysed sources; the test tree;
+# the diff base; and the changed lines.
+#
+# Sources and tests are hashed whole rather than through the config's
+# `<include>` list. A file under `<include>` is the analyser's input and a test
+# file is the *covering* input — the report says which tests covered which line,
+# so an edited test changes the answer as surely as an edited source, and a key
+# built only from the analysed sources would let the second gate read a map from
+# before a test existed.
+_gate_coverage_key() {
+	local base="$1" config="$2" changed="$3"
+	local scope includes digest
+	scope="$(_code_paths | grep -v '^\.$' | tr '\n' ' ')"
+	[[ -n "$scope" ]] || scope="."
+
+	# What the config says it analyses, resolved the way PHPUnit resolves it:
+	# `<directory>` is relative to the config file, not to the project root.
+	#
+	# This is here because `_code_paths` is not the same list — it is the paths
+	# the *linters* take — and a directory the config names and `_code_paths`
+	# does not was a source this key could not see. A test caught it: editing a
+	# file under `inc/` in a project whose `PROJECT_SOURCE_DIRS` does not carry
+	# `inc` left the key unmoved, so the second gate would have read a report
+	# from before the edit.
+	includes="$(
+		sed -n 's:.*<directory[^>]*>\([^<]*\)</directory>.*:\1:p' "$PROJECT_ROOT/$config" 2>/dev/null \
+			| while read -r dir; do
+				printf '%s\n' "${config%/*}/${dir}"
+			done | LC_ALL=C sort -u | tr '\n' ' '
+	)"
+
+	digest="$(run_sh "
+		{
+			printf 'driver %s\n' ${COVERAGE_DRIVER@Q}
+			printf 'base %s\n' ${base@Q}
+			printf 'changed %s\n' ${changed@Q}
+			php -r 'echo PHP_VERSION, \"|\", implode(\",\", get_loaded_extensions()), \"\n\";'
+			php vendor/bin/phpunit --version 2>&1 | head -1
+			md5sum bin/harness
+			md5sum ${config@Q}
+			find ${scope} ${includes} tests -name '*.php' -type f 2>/dev/null \
+				| LC_ALL=C sort | xargs -r md5sum
+		} | md5sum | cut -d' ' -f1
+	" 2>/dev/null)"
+	printf '%s' "${digest:-unkeyable}"
+}
+
+
+# A whole artifact, or nothing. The marker is what tells the two apart: a
+# directory a killed run left behind has the XML and no marker, or a marker
+# naming a different key.
+_gate_coverage_valid() {
+	local dir="$PROJECT_ROOT/${GATE_COVERAGE_ROOT}/$1"
+	[[ -f "$dir/COMPLETE" ]] || return 1
+	[[ "$(cat "$dir/COMPLETE" 2>/dev/null)" == "$1" ]] || return 1
+	[[ -f "$dir/index.xml" ]] || return 1
+	return 0
+}
+
+
+# One pass, into a stage, moved into place.
+#
+# The invocation is `counterfactual`'s, which was the stricter of the two: it is
+# bounded by `HARNESS_COVERAGE_TIMEOUT`, its stdin is detached, and a non-zero
+# exit *fails the gate* with PHPUnit's 124 told apart from a red suite.
+# `mutation` ran the same PHPUnit with none of that — `set -euo pipefail` still
+# aborted it on a red suite, but nothing told the two apart and nothing bounded
+# a stuck one. Sharing a pass that only satisfied `mutation` would have turned a
+# broken tree into a gate that reports nothing, so the stricter contract is the
+# shared one and **both** gates now emit these two messages.
+_produce_gate_coverage() {
+	local key="$1" config="$2" suite="$3" prefix="$4"
+	local root="$PROJECT_ROOT/$GATE_COVERAGE_ROOT"
+	local shared="$root/$key"
+	local staging="$root/staging.$$"
+	local stale owner
+
+	# A staging directory whose owner is gone is what `kill -9` leaves. `.cache/`
+	# is invisible to `git status`, so nothing else would ever collect it.
+	for stale in "$root"/staging.*; do
+		[[ -d "$stale" ]] || continue
+		owner="${stale##*/staging.}"
+		[[ "$owner" == "$$" ]] && continue
+		kill -0 "$owner" 2>/dev/null || rm -rf "$stale"
+	done
+
+	mkdir -p "$root"
+	rm -rf "$staging"
+	mkdir -p "$staging"
+
+	local coverage_timeout="${HARNESS_COVERAGE_TIMEOUT:-600}"
+	local coverage_status=0
+	run_sh "${COVERAGE_EXPORT} ${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
+		--configuration=${config@Q} \
+		--coverage-xml=${staging@Q} \
+		--coverage-cache=${COVERAGE_STATIC_CACHE_REL@Q} \
+		--log-junit=${staging@Q}/junit.xml" </dev/null || coverage_status=$?
+
+	if [[ "$coverage_status" -eq 124 ]]; then
+		rm -rf "$staging"
+		fail "the coverage run did not finish in ${coverage_timeout}s.
+  Not slow — stuck: the same suite passes in seconds without --coverage-xml,
+  and under it the PHP process disappears without printing a word.
+  Raise the bound with HARNESS_COVERAGE_TIMEOUT=<seconds> once the cause is
+  known. Until it is, this check cannot say which lines the suite ran, and
+  guessing would be worse than not checking."
+	fi
+	if [[ "$coverage_status" -ne 0 ]]; then
+		rm -rf "$staging"
+		fail "the suite does not pass, so a surviving mutation would mean nothing.
+  Fix it first: bin/harness ${suite}"
+	fi
+
+	# The marker goes in last, and inside the stage: the move is one rename, so a
+	# reader sees a whole artifact or none. `-T` so that two runs racing on one
+	# key cannot move a stage *inside* the winner's directory, where the reader
+	# would count its XML twice.
+	printf '%s' "$key" >"$staging/COMPLETE"
+	if mv -T "$staging" "$shared" 2>/dev/null; then
+		GATE_COVERAGE_DIR="${GATE_COVERAGE_ROOT}/$key"
+		return 0
+	fi
+
+	# The destination is taken. If what is there is a complete artifact for this
+	# key it is the same report, so ours is redundant; otherwise ours is the only
+	# whole one on disk and this run reads it where it was built.
+	#
+	# Nothing already in place is deleted either way: a reader may be in the
+	# middle of it, and a report that is *probably* stale is not worth a reader
+	# seeing half of one. The cost is that a destination which cannot be written
+	# means these two gates stop sharing — a slower push, never a wrong one.
+	if _gate_coverage_valid "$key"; then
+		rm -rf "$staging"
+		GATE_COVERAGE_DIR="${GATE_COVERAGE_ROOT}/$key"
+	else
+		GATE_COVERAGE_DIR="${GATE_COVERAGE_ROOT}/staging.$$"
+	fi
+}
+
+
+# The directory a gate reads: the one already built for this tree, or a fresh
+# pass. Leaves it in `GATE_COVERAGE_DIR`, relative to the project root, which is
+# what `_covered_lines` and `_covering_tests` take.
+_gate_coverage() {
+	local base="$1" config="$2" changed="$3" suite="$4" prefix="$5"
+	local key
+	key="$(_gate_coverage_key "$base" "$config" "$changed")"
+	if _gate_coverage_valid "$key"; then
+		info "coverage: reusing the report already built for this tree"
+		GATE_COVERAGE_DIR="${GATE_COVERAGE_ROOT}/$key"
+		return 0
+	fi
+	_produce_gate_coverage "$key" "$config" "$suite" "$prefix"
+}
+
 
 cmd_coverage() {
 	_require_test_layer || return 0
@@ -1714,29 +1937,35 @@ cmd_mutation() {
     <coverage><include><directory suffix=\".php\">../inc</directory></include></coverage>"
 	fi
 
-	# `.cache/` rather than `build/`: both are transient, but only `.cache/` is
-	# ignored in every project — a report directory that shows up in
-	# `git status` is a report directory people will try to delete.
-	local coverage_dir=".cache/infection-coverage"
-	run_sh "rm -rf ${coverage_dir@Q} && mkdir -p ${coverage_dir@Q}"
+	# Which suite this mutates against, named so the shared pass can point a
+	# failure at the right command.
+	local suite="test"
+	[[ "$phpunit_config" == *integration* ]] && suite="integration"
+
+	# The changed lines are part of the key: both gates are diff-scoped, and they
+	# have to agree on what changed before they can agree on what to read.
+	local changed
+	changed="$(printf '%s' "$(_changed_lines "$base")" | md5sum | cut -d' ' -f1)"
 
 	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
+	# The pass is shared with `counterfactual` and keyed on the tree, so a push
+	# that runs both pays for it once. `.cache/` rather than `build/`: both are
+	# transient, but only `.cache/` is ignored in every project — a report
+	# directory that shows up in `git status` is one people try to delete.
+	#
+	# `--coverage-cache` is PHPUnit's static-analysis half inside that pass, and
+	# its invalidation was measured rather than inferred from
+	# `CachingFileAnalyser`: warm the cache, put a *new executable line* into an
+	# analysed file, re-run — the report moves, 743 covered lines to 744, with
+	# the line numbers following the insertion. "Cold and warm agree" on an
+	# unchanged tree is answer-stability and would have passed either way, which
+	# is why it is not the probe. The file was restored afterwards.
+	#
 	# Both reports land in one directory: Infection looks for `index.xml` and a
 	# `junit.xml` side by side and will not look in two places.
-	#
-	# `--coverage-cache` is PHPUnit's static-analysis half, and its invalidation
-	# was measured rather than inferred from `CachingFileAnalyser` — the same
-	# probe any cache needs before it can be trusted at all. Warm the
-	# cache, then put a *new executable line* into an analysed file and re-run:
-	# the report must move. It does — 743 covered lines becomes 744, and the
-	# line numbers follow the insertion. "Cold and warm agree" on an unchanged
-	# tree is answer-stability and would have passed either way, which is why it
-	# is not the probe. The file was restored to a clean tree afterwards.
-	run_sh "${COVERAGE_EXPORT} ${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
-		--configuration=${phpunit_config@Q} \
-		--coverage-xml=${coverage_dir@Q} \
-		--coverage-cache=${COVERAGE_STATIC_CACHE_REL@Q} \
-		--log-junit=${coverage_dir@Q}/junit.xml"
+	local coverage_dir
+	_gate_coverage "$base" "$phpunit_config" "$changed" "$suite" "$prefix"
+	coverage_dir="$GATE_COVERAGE_DIR"
 
 	step "Mutation testing on the diff against ${base}"
 	# No `--initial-tests-php-options` here, and that is not an oversight: it
@@ -2115,8 +2344,6 @@ cmd_counterfactual() {
 	# it as a survivor hides the difference between "your suite is weak" and
 	# "your suite is absent". Measured on zenpress: without this filter the
 	# command reported 12 survivors out of 12 and was unusable as a gate.
-	local coverage_dir=".cache/counterfactual-coverage"
-	run_sh "rm -rf ${coverage_dir@Q} && mkdir -p ${coverage_dir@Q}"
 	step "Coverage (${config}) — the check only asks about lines the suite ran"
 
 	local prefix=""
@@ -2127,35 +2354,20 @@ cmd_counterfactual() {
 			       TMPDIR=\"\$PWD/\$TMPDIR\";"
 	fi
 
-	# A failing suite makes every mutation look killed, which is the one way
-	# this gate could report something confidently and wrongly.
-	#
-	# Bounded, and the two failure modes are told apart. A run that never
-	# returns left the hook sitting there with nothing on screen to explain it —
-	# over thirty minutes on a theme, killed by hand — and reporting that as
-	# "the suite does not pass" would send someone to debug a suite that is
-	# fine. `timeout` is GNU coreutils and present in every image the harness
-	# supports; 124 is its "timed out" status.
-	local coverage_timeout="${HARNESS_COVERAGE_TIMEOUT:-600}"
-	local coverage_status=0
-	run_sh "${COVERAGE_EXPORT} ${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
-		--configuration=${config@Q} \
-		--coverage-xml=${coverage_dir@Q} \
-		--coverage-cache=${COVERAGE_STATIC_CACHE_REL@Q} \
-		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null || coverage_status=$?
+	# The changed lines are part of the key: both gates are diff-scoped, and they
+	# have to agree on what changed before they can agree on what to read.
+	local changed
+	changed="$(printf '%s' "$targets" | md5sum | cut -d' ' -f1)"
 
-	if [[ "$coverage_status" -eq 124 ]]; then
-		fail "the coverage run did not finish in ${coverage_timeout}s.
-  Not slow — stuck: the same suite passes in seconds without --coverage-xml,
-  and under it the PHP process disappears without printing a word.
-  Raise the bound with HARNESS_COVERAGE_TIMEOUT=<seconds> once the cause is
-  known. Until it is, this check cannot say which lines the suite ran, and
-  guessing would be worse than not checking."
-	fi
-	if [[ "$coverage_status" -ne 0 ]]; then
-		fail "the suite does not pass, so a surviving mutation would mean nothing.
-  Fix it first: bin/harness ${suite}"
-	fi
+	# The pass is `mutation`'s too, keyed on the tree, so a push that runs both
+	# pays for it once. A failing suite makes every mutation look killed, which is
+	# the one way this gate could report something confidently and wrongly — that
+	# check, and the bound that tells a stuck suite from a red one, moved into
+	# `_produce_gate_coverage` when the pass stopped being this command's own, and
+	# both gates emit its two messages.
+	local coverage_dir
+	_gate_coverage "$base" "$config" "$changed" "$suite" "$prefix"
+	coverage_dir="$GATE_COVERAGE_DIR"
 
 	local -A is_covered=() covered_by=()
 	local pair name tests
@@ -2390,7 +2602,7 @@ cmd_counterfactual() {
 		warn "${fallbacks} substitution(s) fell back to the whole suite: the coverage
   report named no test PHPUnit could select for the line. The suite that runs
   nothing exits non-zero, which this command would count as a kill, so the
-  whole suite is asked instead. See .cache/counterfactual-coverage."
+  whole suite is asked instead. See .cache/gate-coverage."
 	fi
 	if [[ "$ungreen" -gt 0 ]]; then
 		warn "${ungreen} covering subset(s) do not pass on their own, so the substitutions
@@ -2482,10 +2694,12 @@ COUNTERFACTUAL_LOCK_WAIT="${HARNESS_COUNTERFACTUAL_LOCK_WAIT:-300}"
 # The journal is written on the assumption that one run at a time is editing a
 # project, and two runs share more than it: they substitute the same changed
 # lines, so each reads the other's substitution as its pre-image and restores a
-# line it did not write; they share `.cache/counterfactual-junit.xml`, so one
-# run's "the filter selected nothing" is read off the other's log; and they
-# share `.cache/counterfactual-coverage`, which one run deletes while the other
-# is reading it. Both ways in are ordinary: a developer running
+# line it did not write; and they share `.cache/counterfactual-junit.xml`, so one
+# run's "the filter selected nothing" is read off the other's log. The coverage
+# report was the third way in — one run deleting `.cache/counterfactual-coverage`
+# while the other read it — and that one is closed: the shared pass writes an
+# artifact keyed on the tree and neither gate deletes one. Both ways in are
+# ordinary: a developer running
 # `bin/harness counterfactual` while a push is in flight, and an agent doing the
 # same, which this fleet's sessions do.
 #
