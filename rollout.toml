@@ -56,7 +56,6 @@ current = 5
 # only after the pilot is green, which is the same rule as above, one level
 # down.
 5 = [
-    "anrh-theme",
     "atelierdudome-theme",
     "holidayinarles-theme",
     "le-bal-des-temps-daeli-theme",
