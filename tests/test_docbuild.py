@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -159,3 +160,182 @@ class StyleGuideBuilderTest(unittest.TestCase):
         doc = self.builder.assemble([], {}, "2026-01-01T00:00:00Z")
         self.assertIn("mirrors/manifests/style-guide.urls", doc)
         self.assertTrue((REPO / "mirrors" / "manifests" / "style-guide.urls").is_file())
+
+
+def _tree(root: Path) -> dict[str, str]:
+    """Every Markdown file under ``root``, keyed by its relative path."""
+    return {
+        path.relative_to(root).as_posix(): path.read_text(encoding="utf-8")
+        for path in root.rglob("*.md")
+    }
+
+
+class StyleGuideReferencesTest(unittest.TestCase):
+    """The references the `writing` skill opens, cut from the style-guide mirror.
+
+    `writing` names the WordPress Documentation Style Guide as its standard and,
+    until this existed, carried none of it. The cut is a projection of the
+    mirror, so the failures worth a test are the ones a projection hides: a page
+    that silently went nowhere, and a checked-in file that stopped matching what
+    the tool produces.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tool = _load("build_style_guide_references")
+        cls.references = REPO / "sources" / "skills" / "writing" / "references"
+
+    def page(self, url: str, body: str = "# Title\n\nText.\n") -> str:
+        return f'<span id="x"></span>\n## Title\n\n**Source:** {url}\n\n{body}\n---\n\n'
+
+    def test_a_page_is_routed_by_its_url_and_not_by_its_place(self) -> None:
+        mirror = self.page(
+            "https://make.wordpress.org/docs/style-guide/language-grammar/verbs/"
+        )
+        pages = self.tool.split_pages(mirror)
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(self.tool.reference_for(pages[0][0]), "language-and-grammar.md")
+
+    def test_the_dictionary_is_split_per_letter(self) -> None:
+        cases = {
+            "https://make.wordpress.org/docs/style-guide/word-list/a/": "word-list/a.md",
+            "https://make.wordpress.org/docs/style-guide/word-list/z/": "word-list/z.md",
+            "https://make.wordpress.org/docs/style-guide/word-list/numbers/": "word-list/numbers.md",
+            "https://make.wordpress.org/docs/style-guide/word-list/": "word-list/index.md",
+        }
+        for url, expected in cases.items():
+            with self.subTest(url=url):
+                self.assertEqual(self.tool.reference_for(url), expected)
+
+    def test_an_unmapped_page_is_a_hard_error(self) -> None:
+        with self.assertRaises(self.tool.UnmappedPage):
+            self.tool.reference_for(
+                "https://make.wordpress.org/docs/style-guide/marketing/"
+            )
+
+    def test_the_non_rules_are_named_rather_than_dropped(self) -> None:
+        self.assertTrue(self.tool.NOT_RULES)
+        for url in self.tool.NOT_RULES:
+            with self.subTest(url=url):
+                self.assertIsNone(self.tool.reference_for(url))
+
+    def test_a_category_with_no_page_is_a_hard_error(self) -> None:
+        pages = [
+            (
+                "https://make.wordpress.org/docs/style-guide/linking/link-text/",
+                "# Link text\n\nText.\n---\n",
+            )
+        ]
+        with self.assertRaises(self.tool.BuildError):
+            self.tool.assemble(pages)
+
+    def test_the_export_chrome_is_cut_and_the_heading_survives(self) -> None:
+        body = (
+            "# Hyphens\n\n"
+            "## In this article\n\n"
+            " * [Compound words](https://example.invalid/x)\n\n"
+            "[↑ Back to top](https://example.invalid/x)\n\n"
+            "## \U000E0001[Compound words](https://example.invalid/x)\U000E007F\n\n"
+            "Text.\n\n"
+            "---\n"
+        )
+        cleaned = self.tool.clean(body)
+        self.assertIn("# Hyphens", cleaned)
+        self.assertIn("## Compound words", cleaned)
+        self.assertIn("Text.", cleaned)
+        for gone in ("In this article", "Back to top", "\U000E0001", "\U000E007F"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, cleaned)
+
+    def test_every_page_keeps_the_url_that_proves_where_it_came_from(self) -> None:
+        urls = [
+            "https://make.wordpress.org/docs/style-guide/general-guidelines/accessibility/",
+            "https://make.wordpress.org/docs/style-guide/language-grammar/verbs/",
+            "https://make.wordpress.org/docs/style-guide/punctuation/dashes/",
+            "https://make.wordpress.org/docs/style-guide/formatting/headings/",
+            "https://make.wordpress.org/docs/style-guide/linking/link-text/",
+            "https://make.wordpress.org/docs/style-guide/developer-content/placeholders/",
+            "https://make.wordpress.org/docs/style-guide/word-list/a/",
+        ]
+        files = self.tool.assemble(
+            self.tool.split_pages("".join(self.page(url) for url in urls))
+        )
+        self.assertEqual(
+            sorted(files),
+            [
+                "developer-content.md",
+                "formatting.md",
+                "general-guidelines.md",
+                "language-and-grammar.md",
+                "linking.md",
+                "punctuation.md",
+                "word-list/a.md",
+            ],
+        )
+        whole = "".join(files.values())
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertIn(f"**Source:** {url}", whole)
+
+    def test_the_build_is_deterministic(self) -> None:
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            self.assertEqual(self.tool.main(["--out", one]), 0)
+            self.assertEqual(self.tool.main(["--out", two]), 0)
+            self.assertEqual(_tree(Path(one)), _tree(Path(two)))
+
+    def test_main_fails_loudly_on_an_unmapped_page(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mirror = Path(tmp) / "mirror.md"
+            mirror.write_text(
+                self.page("https://make.wordpress.org/docs/style-guide/marketing/copy/"),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                self.tool.main(
+                    ["--mirror", str(mirror), "--out", str(Path(tmp) / "out")]
+                ),
+                1,
+            )
+
+    def test_the_checked_in_references_are_byte_identical_to_a_fresh_build(self) -> None:
+        # The references are generated, so this comparison is the only thing
+        # between an upstream revision and thirteen projects running last
+        # year's rules. It also makes a hand-edited reference a failure.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.tool.main(["--out", tmp]), 0)
+            built = _tree(Path(tmp))
+        self.assertEqual(sorted(built), sorted(_tree(self.references)))
+        for name, text in sorted(built.items()):
+            with self.subTest(reference=name):
+                self.assertEqual(text, (self.references / name).read_text("utf-8"))
+
+    def test_the_reference_set_is_the_six_categories_and_the_dictionary(self) -> None:
+        self.assertEqual(
+            sorted(path.name for path in self.references.glob("*.md")),
+            [
+                "developer-content.md",
+                "formatting.md",
+                "general-guidelines.md",
+                "language-and-grammar.md",
+                "linking.md",
+                "punctuation.md",
+            ],
+        )
+        self.assertEqual(
+            sorted(path.name for path in (self.references / "word-list").glob("*.md")),
+            sorted(
+                [f"{letter}.md" for letter in "abcdefghijklmnopqrstuvwxyz"]
+                + ["index.md", "numbers.md", "symbols.md"]
+            ),
+        )
+
+    def test_no_reference_carries_frontmatter_or_the_export_chrome(self) -> None:
+        for path in sorted(self.references.rglob("*.md")):
+            text = path.read_text("utf-8")
+            with self.subTest(reference=path.name):
+                self.assertFalse(text.startswith("---\n"))
+                self.assertNotIn("{{", text)
+                self.assertNotIn("\U000E0001", text)
+                self.assertNotIn("[↑ Back to top]", text)
+                self.assertNotIn("## In this article", text)
+                self.assertIn("**Source:** https://", text)
