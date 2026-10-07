@@ -1867,6 +1867,23 @@ cmd_mutation() {
 	local base
 	base="$(_mutation_base)"
 
+	# Infection's mutant pool, sized from `nproc` — which returns 8 on this
+	# fleet's machine, a 4-physical-core part with hyper-threading, so the number
+	# is wrong for a CPU-bound pool. Measured on `updatronix-pro`, twelve covered
+	# lines, one real sweep each: 41 mutations in 35 s at `nproc` and 33 s at 4,
+	# which is inside the run-to-run variance (the same arm measured 35 s and
+	# 51 s across its own runs). The register says to change this input only if
+	# the difference exceeds that variance, and on the duration it does not, so
+	# it stays `nproc`.
+	#
+	# What it *does* change, reproducibly, is how a mutant is classified: at 8
+	# threads 10 were killed and 31 timed out, at 4 it was 25 killed and 16 timed
+	# out — twice each, with the same 41 mutations generated. The verdict is not
+	# touched: both arms report `Covered Code MSI: 100%` and exit 0, and with 31
+	# of 41 timed out at 8 threads that metric can only be 100% if a timeout
+	# counts as detected rather than as a survivor. The split is recorded here
+	# rather than acted on, and it is the reason a future change to this line
+	# should be measured on the classification as well as the clock.
 	local threads
 	threads="$(run_sh 'nproc' 2>/dev/null | tr -d '[:space:]')"
 	threads="${threads:-4}"
