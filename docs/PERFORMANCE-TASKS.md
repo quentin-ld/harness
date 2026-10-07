@@ -55,7 +55,7 @@ Each is independent; any can ship alone. **One ordering holds inside this
 round:** 1.4's proof obligation has to be measured against a *warm* cache, so it
 needs 1.2 landed first. 1.1, 1.2 and 1.3 have no dependency on each other.
 
-- [ ] **1.1 · Prune the walk in `inspect._text_domain_matches_its_use`.**
+- [x] **1.1 · Prune the walk in `inspect._text_domain_matches_its_use`.**
   `inspect.py:306` does `project.root.rglob("*.php")` and then discards
   `vendor/`/`node_modules/`/`build`/`.cache` *after* walking them. `basecoat` has
   6441 `.php` files and 9 are the project's; 4760 of the rest are in `vendor/`.
@@ -74,7 +74,7 @@ needs 1.2 landed first. 1.1, 1.2 and 1.3 have no dependency on each other.
   directory and an unreadable one, since the residual difference between
   filtering by path component and pruning by directory name is traversal-level.
 
-- [ ] **1.2 · `--cache` on all three PHPCS entry points.**
+- [x] **1.2 · `--cache` on all three PHPCS entry points.**
   `cmd_lint_wpcs` (`bin__harness:484`), `cmd_lint` (496) and `cmd_lint_files`
   (534). PHPCS accepts `--cache=<file>`; its key already includes the content of
   the used rulesets, the PHP version and the loaded extensions. Put the file in
@@ -89,7 +89,7 @@ needs 1.2 landed first. 1.1, 1.2 and 1.3 have no dependency on each other.
   pin it by editing the ruleset and requiring the new ruleset's violations to
   appear too.
 
-- [ ] **1.3 · Memoise `_git` in `project.py` and `registry.py`.**
+- [x] **1.3 · Memoise `_git` in `project.py` and `registry.py`.**
   The suite spawns 1118 `subprocess.run` + 1119 `Popen`; 1002 of them are `git`,
   and 424 come from `project.py:196/197` (`remote get-url origin`,
   `rev-parse --short HEAD`) called per project per generator command.
@@ -98,7 +98,7 @@ needs 1.2 landed first. 1.1, 1.2 and 1.3 have no dependency on each other.
   Require the spawn count to drop, and that a failure (`""`) is cached as `""`
   rather than retried in a loop.
 
-- [ ] **1.4 · `--parallel` on the three PHPCS entry points.**
+- [x] **1.4 · `--parallel` on the three PHPCS entry points.**
   **Worth: 16.6 s → 8.7 s (1.9×) cold.**
   *Proof obligation, two parts:* **(a)** violations identical as a set and exit
   codes identical, at both `--parallel=4` and the entry point's existing
@@ -115,7 +115,7 @@ needs 1.2 landed first. 1.1, 1.2 and 1.3 have no dependency on each other.
 either way, because `DESIGN.md` §3 and ADR 0014 both describe the backend as
 resolved by the runtime.
 
-- [ ] **2.1 · One crossing per command.**
+- [x] **2.1 · One crossing per command.**
   `detect_backend` already has the branch (`bin__harness:99`): with
   `IS_DDEV_PROJECT` set it returns `host` and every `run` becomes a direct
   `exec`. It was written so a composer script calling back into the runtime would
@@ -142,7 +142,7 @@ resolved by the runtime.
   3. A non-zero exit from the inner runtime must still surface as a non-zero
      exit from the outer one.
 
-- [ ] **2.2 · Collapse `doctor`'s tool probes into one script.**
+- [x] **2.2 · Collapse `doctor`'s tool probes into one script.**
   `cmd_doctor` (`bin__harness:3596`). Twelve of its 16 crossings are six tools ×
   (`command -v X` then `X --version`). **Worth: 12.8 s → 2.5 s (5.1×), measured.**
   Subsumed by 2.1 where 2.1 applies; still worth doing for the `local` and
@@ -158,7 +158,7 @@ resolved by the runtime.
 **This is where the big numbers are, and where the gate risk is.** Do 3.1 before
 3.2: 3.2's shared location has to survive 3.1's cache directory placement.
 
-- [ ] **3.1 · `--coverage-cache` on both gates' coverage pass.**
+- [x] **3.1 · `--coverage-cache` on both gates' coverage pass.**
   Add `--coverage-cache=.cache/coverage-static` to the coverage invocation in
   `cmd_mutation` (`bin__harness:1623`) and `cmd_counterfactual` (2028). The
   directory **must live outside** `.cache/infection-coverage` and
@@ -176,7 +176,7 @@ resolved by the runtime.
   `bin__harness:437` already records its "94 substitutable / 12 executed"
   measurement.
 
-- [ ] **3.2 · Give the two gates one coverage pass.**
+- [x] **3.2 · Give the two gates one coverage pass.**
   pre-push runs the suite three times and the coverage pass twice, on the same
   tree, from the same `_tests_config`, through the same driver. On
   `updatronix-pro` that is 66.1 s + 60.4 s for one report. Run it once into a
@@ -211,7 +211,7 @@ resolved by the runtime.
   Also: each gate must still work **run alone**, and neither may delete the
   shared location.
 
-- [ ] **3.3 · Move `mutation`'s diff check before its coverage pass — but not
+- [x] **3.3 · Move `mutation`'s diff check before its coverage pass — but not
   above its own validation.**
   `counterfactual` reads the diff first and returns early (`bin__harness:1916`);
   `mutation` resolves the config, runs the **whole coverage pass** (1623) and
@@ -240,7 +240,7 @@ Lower value, higher blast radius; do them after Rounds 1–3 have paid for
 themselves. **4.4 needs 4.5**: a worker pool finishes when its longest member
 does, so parallelism buys nothing while `test_runtime` is the longest module.
 
-- [ ] **4.1 · Content-addressed gate results in `.cache/`.**
+- [x] **4.1 · Content-addressed gate results in `.cache/`.**
   *Key must include:* the tool and its version; **a hash of the runtime file
   itself** (`sources/common/runtime/bin__harness`) — the gate's *policy* lives in
   it (the MSI floors passed at `:1652–1653`, the diff-scope awk, the
@@ -259,7 +259,7 @@ does, so parallelism buys nothing while `test_runtime` is the longest module.
   the entry — named in the command's own `--help` or its comment header, so a
   suspicious green gate can be re-run for real without reading the source.
 
-- [ ] **4.2 · Key the replica scan on the discovered `.git` set *and each one's `HEAD`*.**
+- [x] **4.2 · Key the replica scan on the discovered `.git` set *and each one's `HEAD`*.**
   `search_root.glob("**/.git")` (`registry.py:102`) under each root in
   `default_search_roots()` (`registry.py:120`). **The set alone is the wrong
   key**, and so is "root + HEAD": a clone created *below* a root changes no
@@ -277,7 +277,7 @@ does, so parallelism buys nothing while `test_runtime` is the longest module.
   existing replica to a different commit and require the new commit to be
   reported. (a) alone passes while the stale-commit defect is present.
 
-- [ ] **4.3 · Persist PHPStan's result cache in `.cache/`.**
+- [x] **4.3 · Persist PHPStan's result cache in `.cache/`.**
   Set `tmpDir` in `sources/php/phpstan.neon`. Its 30.6 s → 4.5 s win is
   **already the default** (it uses the container's `/tmp/phpstan`); this task
   only makes it survive a container rebuild. **Durability, not speed — do not
@@ -289,7 +289,7 @@ does, so parallelism buys nothing while `test_runtime` is the longest module.
   not "stale-proof", and a `.cache/` entry outlives far more edits than a `/tmp`
   one.
 
-- [ ] **4.4 · Unittest parallelism — only with 4.5, and it is a new dependency.**
+- [x] **4.4 · Unittest parallelism — only with 4.5, and it is a new dependency.**
   **There is no runner to point at.** The suite is run today as
   `python3 -m unittest discover -s tests -t .` (`AGENTS.md`, "Tests"); the survey
   that produced the 43.0 s figure was a bare `ThreadPoolExecutor` over the 15
@@ -310,7 +310,7 @@ does, so parallelism buys nothing while `test_runtime` is the longest module.
   gate that has stopped gating; **(c)** the whole-suite wall clock is measured,
   not inferred from the longest module.
 
-- [ ] **4.5 · Shorten `test_runtime` (the real floor).**
+- [x] **4.5 · Shorten `test_runtime` (the real floor).**
   36 s of its 42 s is `select.poll` waiting on spawned processes — the module
   re-sources the 166 KB runtime repeatedly (`tests/test_runtime.py`). Parallelism
   does not help it and the walk fix does not touch it; only spawning less moves
@@ -318,7 +318,7 @@ does, so parallelism buys nothing while `test_runtime` is the longest module.
   *Proof obligation:* the module's own duration drops, and every structural
   assertion it makes today still runs — fewer spawns must not mean fewer checks.
 
-- [ ] **4.6 · Measure, then size, the thread pools.**
+- [x] **4.6 · Measure, then size, the thread pools.**
   `cmd_mutation` sizes Infection's pool from `nproc`, which returns 8 on this
   4-physical-core part (`bin__harness`, the `threads=` assignment). **This is a
   measurement task, not a win.** PHPStan's equivalent was tested and came back
@@ -400,15 +400,117 @@ nobody re-derived it.
 
 ## 8 · Session checkpoint
 
-*Empty. Fill on rotation — `architect` rotates after 3 tasks or ~20 turns.*
+*Filled at the close of the session that landed Rounds 1–4, 2026-10-07.*
+
+**Where it stopped, and what it left.** All fourteen items landed in the
+generator (`harness`) in fifteen commits, plus one identical refresh commit in
+each of the thirteen projects; every repository clean and pushed. The four
+questions are answered in §9. Three things were measured and deliberately **not**
+taken, and each is recorded where the code that would change lives rather than
+only here: the comment-stripping route for `tests/test_runtime.py` (comments are
+55% of the runtime's bytes — 183 976 to 82 542 — and a naive strip eats two `#`
+lines inside `_covered_tests`' embedded awk program, which comparing `declare
+-f` between the two copies catches immediately; `7aef44b`); `phpcbf` having no
+`--parallel`, a fourth entry point this register does not scope; and 4.6's
+reproducible killed-vs-timed-out split, which leaves the gate's verdict
+identical (`69aa6ac`).
+
+**What a resumption needs to know that is not in the code.** The pre-push budget
+is now 270 s, re-derived from a twelve-line measurement, and the hook header
+carries both projects' rows with the cache-state caveat beside them. The shared
+coverage artifact is keyed on the runtime file, so **any** edit to
+`sources/common/runtime/bin__harness` invalidates every project's coverage
+artifact and its verdict cache: a probe that edits the generated `bin/harness`
+pays a cold coverage pass and reads as a slowdown that is not one. That artefact
+cost one reading during this pass (98.94 s against 39 s for the same arm) and it
+is written into `69aa6ac` for that reason.
 
 ## 9 · Log
 
-*Empty.*
+**Q1 — yes, with 2.2 first.** 2.2 is a pure batching win with no architectural
+change and it landed as `f945d32` before 2.1 touched the entry point. 2.1 needed
+an ADR either way: `docs/adr/0031-the-entry-point-re-enters-once.md`, with the
+`DESIGN.md` §3 edit.
+
+**Q2 — not yet. The driver stays xdebug.** Round 3 landed without touching the
+image, so nothing was blocked by the decision, and the driver's identity was
+proved *in the key* without installing anything: the same tree with the driver
+reported as `pcov` gave `4c316801…` where `xdebug-on-demand` gave `c193a0e6…`
+(`bc42e85`).
+
+**Q3 — yes, 4.1 last, with a manual invalidation.** Landed as `b8332d7` after
+3.1 and 3.2 had shown the key discipline holding on real gates. The invalidation
+is `rm -rf .cache/gate-results`; it is in the command's own help and in the
+comment header, and a replay says out loud that it is one.
+
+**Q4 — re-measured at the twelve-line reference; the target is 270 s.**
+`updatronix-pro` 317 s → **206.2 s** and `updatronix` 108 s → **64.9 s**,
+measured stage by stage in the hook's own order (`20349d6`).
+
+**The measurements, task by task.** Each is in its commit message as well; every
+figure here is measured, none projected.
+
+| task | before | after |
+|---|---|---|
+| 1.1 the fleet's text-domain walk | 20.755 s | 0.140 s |
+| 1.1 generator `doctor --no-replicas` | 23.2 s | 2.97 s |
+| 1.2 `lint:wpcs`, updatronix, PHPCS | 23.25 s | 0.671 s |
+| 1.3 `git` spawns across the suite | 1021 | 812 |
+| 1.4 `lint:wpcs` cold, PHPCS | 23.25 s | 10.4 s |
+| 2.2 `doctor` crossings | 16 | 5 |
+| 2.1 `doctor` crossings / wall | 16 / ~26 s | 2 / 8.9 s |
+| 3.1 PHPUnit's static half, updatronix | 2.669 s | 0.749 s |
+| 3.2 `counterfactual`, cold against reused | 8.97 s | 5.55 s |
+| 3.3 `mutation`, clean tree | 11.89 s | 1.66 s |
+| 4.5 `tests.test_runtime` | 39.6 s | 25.6 s |
+| 4.4 the whole suite | 45.2 s | 31.6 s |
+| 4.3 `lint` once a rebuild's `/tmp` is gone | 28.92 s | 5.39 s |
+| 4.1 `mutation`, second run on the same tree | 5.20 s | 1.75 s |
+| Q4 the twelve-line push, `updatronix-pro` | 317 s | 206.2 s |
+
+**Two of the register's own numbers came in differently and are corrected
+here.** 1.1's 517× is the most favourable of its own range — the fleet-total
+ratio measured is **148×** (20.755 s → 0.140 s over the nine themes). And 1.2's
+"cold ~17–20 s → warm 1.8–2.4 s" is a different project's range: `updatronix`'s
+cold PHPCS is 23.25 s.
 
 ## 10 · Feedback
 
-*Empty.*
+**Ten things the register does not contain**, each found while working it and
+each recorded where it belongs rather than here alone:
+
+1. **`git commit -- <pathspec>` breaks the pre-commit hook.** A partial commit
+   exports a temporary `GIT_INDEX_FILE`, so a fleet-wide check reads the
+   *generator's* index against other repositories' `.gitignore` — 59 phantom
+   findings on `zenpress`. The first 1.2 commit was rejected this way.
+2. **`sync --project` rewrites the owned `.config/phpcs.xml`**, so a ruleset
+   probe has to be sequenced *after* the sync; one was silently reverted
+   mid-probe.
+3. **The fleet reports zero `text-domain` findings today**, so 1.1's fleet A/B
+   is empty-vs-empty. The synthetic tree — `vendor/`, a symlink, an unreadable
+   directory — carries the traversal-level equivalence.
+4. **A key missing an input, caught by a test:** the coverage key first hashed
+   `_code_paths` and the tests but not the directories the config's `<include>`
+   names, so a source directory outside `_code_paths` would not re-key and the
+   second gate would read a report from before the edit.
+5. **`$(...)` captured a whole PHPUnit report into a path.** `_gate_coverage`
+   returned its directory on stdout, so Infection was handed a `--coverage`
+   value beginning with the report and answered "Could not find the index.xml
+   file".
+6. **`_git`'s memo reproduced the stale-commit defect inside the cache built to
+   close it** — the second scan read the first one's HEADs, `050e74c` against
+   `2ec91fd`.
+7. **PHPStan resolves `tmpDir` from the config file's directory**, not the
+   project root: `.cache/phpstan` created `.config/.cache/phpstan`, inside the
+   tracked directory a cache must not land in.
+8. **8 threads turns killed mutants into timed-out ones** — 10 killed and 31
+   timed out against 24–25 and 16, twice each, on the same 41 mutations — with
+   an unchanged MSI and exit status.
+9. **Editing the generated `bin/harness` invalidates the artifact you are about
+   to measure**, because the shared coverage key hashes the runtime file.
+10. **`--parallel` and `--cache` do not multiply.** 1.4's 1.9× was measured
+    against a *cold* PHPCS; warm, the same pair is 671 ms and 741 ms, so 1.2
+    carries the warm win and 1.4 the cold one.
 
 ---
 

@@ -623,6 +623,56 @@ removed.
 Ordered by ratio of win to risk. Each item states what it changes, what it is
 worth, and how it is proved.
 
+### Where the program stands
+
+Closed on 2026-10-07. Thirteen of the fourteen items **landed**; item 10 was
+**measured and deliberately not changed**, which is what its own proof obligation
+asks for when the difference is inside the variance. The figures beside each are
+this machine's, measured after the change; the register
+(`docs/PERFORMANCE-TASKS.md`) carries the before/after pair for every one of them
+and the fifteen commits that made them.
+
+| # | item | status | after |
+|---|---|---|---|
+| 1 | prune the walk in `_text_domain_matches_its_use` | landed | 0.140 s for the fleet's walk (was 20.755 s) |
+| 2 | `--cache` on the three PHPCS entry points | landed | 0.671 s warm `lint:wpcs` (was 23.25 s) |
+| 3 | memoise `_git` | landed | 812 `git` spawns across the suite (was 1021) |
+| 4 | one crossing per command | landed | 2 crossings for `doctor` (was 16) |
+| 5 | collapse `doctor`'s tool probes into one script | landed | 5 crossings (was 16) |
+| 6 | content-addressed gate results | landed | 1.75 s for a replayed `mutation` (was 5.20 s) |
+| 7 | replica scan keyed on the `.git` set and each `HEAD` | landed | the `remote get-url` calls only — see below |
+| 8 | persist PHPStan's result cache | landed | survives a rebuild; **durability, not speed** |
+| 9 | run the unittest modules across workers | landed | 31.6 s for the suite (was 45.2 s) |
+| 10 | size Infection's pool from physical cores | **measured, not changed** | 35 s against 33 s — inside the variance |
+| 11 | `--coverage-cache` on both gates' coverage passes | landed | 0.749 s warm (was 2.669 s) |
+| 12 | give the two gates one coverage pass | landed | 5.55 s reused against 8.97 s cold |
+| 13 | move `mutation`'s diff check before its pass | landed | 1.66 s on a clean tree (was 11.89 s) |
+| 14 | `--parallel` on all three PHPCS entry points | landed | 10.4 s cold (was 23.25 s) |
+
+**Item 10 is the one closed without a change**, and its own obligation is why:
+the two settings differ by less than the run-to-run variance. What they *do*
+change is a mutant's classification — 10 killed and 31 timed out at 8 threads
+against 24–25 and 16 at 4, reproducibly, on the same 41 mutations — with an
+unchanged MSI and exit status. That is recorded at the assignment in
+`bin/harness` rather than acted on.
+
+**Item 7's win is smaller than the ~16 s this document priced it at, and the
+register says so in its own words.** Enumerating the `.git` set *is* the walk,
+and a key that names each `HEAD` still runs the `rev-parse`; what the cache
+removes is the `remote get-url` for every candidate that turns out not to be a
+replica.
+
+**Two figures here were superseded by the work, and are corrected in the
+register rather than in this file**, because this file is the record of what was
+measured at the time: 517× is the most favourable end of a range whose fleet-wide
+ratio is 148×, and item 2's "cold ~17–20 s" is another project's cold PHPCS
+(`updatronix`'s is 23.25 s).
+
+**Q2 remains a decision rather than a task.** `php8.4-pcov` is not installed, so
+the coverage driver is still xdebug; the register's §9 carries the answer and
+the reasoning, and Finding 10 below carries the seven-line delta that makes it a
+decision.
+
 ### P0 — free, no behaviour change
 
 | # | change | worth | proof it is safe |
