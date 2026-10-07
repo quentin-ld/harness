@@ -24,10 +24,12 @@ from harness.sources import (
     MIRROR,
     OWNED,
     SEED,
+    SKILL_FILENAME,
     SOURCES_DIR,
     SourceFile,
     for_project,
     prepare_skill,
+    skill_of,
 )
 
 MANIFEST_REL = Path(".harness/manifest.json")
@@ -402,12 +404,20 @@ def _apply_mirror(
 ) -> Action:
     """Regenerate a project file from another file in the same project.
 
-    This is the ``.agents/skills`` -> ``.reasonix/skills`` transform. It is a
-    near-identity, which is why it validates instead of trusting: a skill whose
+    This is the ``.agents/skills`` -> ``.reasonix/skills`` transform, and the
+    filename decides which of its two halves applies. A skill document is a
+    near-identity, which is why it is validated instead of trusted: a skill whose
     frontmatter disagrees with its folder is loaded under the wrong name and
-    nobody notices until the agent invokes the wrong playbook.
+    nobody notices until the agent invokes the wrong playbook. A reference
+    beside it has no frontmatter and is not loaded as a skill — the skill's body
+    opens it on demand — so there is nothing to validate and it is copied.
     """
-    folder = Path(source.src).parent.name
+    if Path(source.src).name != SKILL_FILENAME:
+        return _write_generated(
+            target, MIRROR, source, raw, existing, files, apply=apply
+        )
+
+    folder = skill_of(source.src)
 
     try:
         document = prepare_skill(raw, facts, folder)

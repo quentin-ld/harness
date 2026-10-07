@@ -40,6 +40,10 @@ AGENTS_SKILLS_DIR = ".agents/skills"
 # Reasonix loads from here, and the file is generated from the canonical copy.
 REASONIX_SKILLS_DIR = ".reasonix/skills"
 SKILL_FILENAME = "SKILL.md"
+# A skill may carry `references/**/*.md` beside its document. They are opened on
+# demand by the body's pointer rather than inlined into the description, which is
+# the part of a skill that is loaded on every turn (ADR 0030).
+SKILL_REFERENCES_DIR = "references"
 # Fleet skills: authored once in this repository, synced into every project.
 FLEET_SKILLS_DIR = "skills"
 
@@ -348,12 +352,39 @@ def by_class(klass: str) -> list[SourceFile]:
     return [source for source in SOURCES if source.klass == klass]
 
 
+def skill_of(path: str) -> str:
+    """The skill a `.agents/skills/…` or `.reasonix/skills/…` path belongs to.
+
+    Read from the declaration's third path segment, never from the file's parent
+    directory. A reference sits in `references/`, so a parent-directory guess
+    would name every one of them `references` (or `word-list`) and the mirrors
+    would land in a folder that is not the skill.
+    """
+    return Path(path).parts[2]
+
+
+def _fleet_file(name: str, relative: str) -> SourceFile:
+    return SourceFile(
+        klass=OWNED,
+        src=f"{FLEET_SKILLS_DIR}/{name}/{relative}",
+        dest=f"{AGENTS_SKILLS_DIR}/{name}/{relative}",
+        scope=frozenset({ALL}),
+        note="fleet skill: identical in every project, by contract",
+    )
+
+
 def fleet_skills() -> list[SourceFile]:
     """Skills authored in this repository and synced into every project.
 
     Ownership is `owned`, not a mirror: a fleet skill must be identical
     everywhere or it stops being a fleet skill. Project-specific skills stay
     hand-written in the project and are only mirrored into `.reasonix/`.
+
+    A skill may carry `references/**/*.md` beside its document, and they are
+    declared here too — the whole file list of one skill, document first, then
+    its references sorted. Declaring them in the same list is what keeps the
+    ordering guarantee in ``for_project`` true for them: every fleet file is
+    written before the mirror that reads it.
     """
     root = SOURCES_DIR / FLEET_SKILLS_DIR
     if not root.is_dir():
@@ -361,50 +392,70 @@ def fleet_skills() -> list[SourceFile]:
 
     declared: list[SourceFile] = []
     for folder in sorted(root.iterdir()):
-        document = folder / SKILL_FILENAME
-        if not folder.is_dir() or not document.is_file():
+        if not folder.is_dir() or not (folder / SKILL_FILENAME).is_file():
             continue
-        declared.append(
-            SourceFile(
-                klass=OWNED,
-                src=f"{FLEET_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
-                dest=f"{AGENTS_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}",
-                scope=frozenset({ALL}),
-                note="fleet skill: identical in every project, by contract",
-            )
+        declared.append(_fleet_file(folder.name, SKILL_FILENAME))
+        references = folder / SKILL_REFERENCES_DIR
+        if not references.is_dir():
+            continue
+        declared.extend(
+            _fleet_file(folder.name, path.relative_to(folder).as_posix())
+            for path in sorted(references.rglob("*.md"))
         )
     return declared
 
 
 def skill_mirrors(project: Project) -> list[SourceFile]:
-    """One mirror per skill the project will have, declared or already written.
+    """One mirror per skill file the project will have, declared or written.
 
     Reasonix resolves a skill by its folder name and reads its frontmatter, so
     the generated copy is what the agent actually sees. Keeping the canonical
     text in ``.agents/`` means the same skill still works for an agent that
     reads that directory, and means the text is written once.
 
-    Declared fleet skills are included even though their file does not exist
-    yet: ``for_project`` orders them first, so they are written before the
-    mirrors read them. Reading the disk alone would delay every fleet skill by
-    one full sync.
+    A reference beside a skill document is mirrored too, or the pointer in the
+    body names a file only an agent that reads `.agents/` can open. Its name
+    comes from the declaration (``skill_of``) rather than from its parent
+    directory, because a reference's parent directory is `references/`.
+
+    Declared fleet skills are included even though their files do not exist yet:
+    ``for_project`` orders them first, so they are written before the mirrors
+    read them. Reading the disk alone would delay every fleet skill by one full
+    sync.
     """
     skills_dir = project.root / AGENTS_SKILLS_DIR
-    declared = {Path(source.dest).parent.name for source in fleet_skills()}
+    fleet = fleet_skills()
+    declared = {skill_of(source.dest) for source in fleet}
 
-    names = set(declared)
+    # Skill name -> its project-relative files. A project skill's own references
+    # are mirrored for the same reason a fleet skill's are.
+    wanted: dict[str, list[str]] = {}
+    for source in fleet:
+        wanted.setdefault(skill_of(source.dest), []).append(source.dest)
+
     if skills_dir.is_dir():
-        names |= {
-            folder.name
-            for folder in skills_dir.iterdir()
-            if (folder / SKILL_FILENAME).is_file()
-        }
+        for folder in sorted(skills_dir.iterdir()):
+            if not (folder / SKILL_FILENAME).is_file():
+                continue
+            wanted.setdefault(
+                folder.name, [f"{AGENTS_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}"]
+            )
+            references = folder / SKILL_REFERENCES_DIR
+            if references.is_dir():
+                wanted[folder.name].extend(
+                    f"{AGENTS_SKILLS_DIR}/{folder.name}/"
+                    f"{path.relative_to(folder).as_posix()}"
+                    for path in sorted(references.rglob("*.md"))
+                )
 
     return [
         SourceFile(
             klass=MIRROR,
-            src=f"{AGENTS_SKILLS_DIR}/{name}/{SKILL_FILENAME}",
-            dest=f"{REASONIX_SKILLS_DIR}/{name}/{SKILL_FILENAME}",
+            src=source_path,
+            dest=(
+                f"{REASONIX_SKILLS_DIR}/{name}/"
+                f"{Path(source_path).relative_to(f'{AGENTS_SKILLS_DIR}/{name}').as_posix()}"
+            ),
             scope=frozenset({ALL}),
             from_project=True,
             note=(
@@ -413,7 +464,8 @@ def skill_mirrors(project: Project) -> list[SourceFile]:
                 else f"generated from {AGENTS_SKILLS_DIR}/{name}"
             ),
         )
-        for name in sorted(names)
+        for name in sorted(wanted)
+        for source_path in wanted[name]
     ]
 
 

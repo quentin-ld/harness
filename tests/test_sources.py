@@ -27,6 +27,7 @@ from harness.sources import (
     MIRROR,
     OWNED,
     SEED,
+    SKILL_FILENAME,
     SOURCES,
     SOURCES_DIR,
     SourceFile,
@@ -34,6 +35,7 @@ from harness.sources import (
     fleet_skills,
     for_project,
     skill_mirrors,
+    skill_of,
 )
 
 PLUGIN_FIXTURE = """<?php
@@ -424,15 +426,16 @@ class FleetSkillTest(FixtureMixin):
             self.assertTrue((SOURCES_DIR / source.src).is_file(), source.src)
 
     def test_the_mutation_testing_skill_is_present(self) -> None:
-        names = {Path(source.dest).parent.name for source in fleet_skills()}
+        names = {skill_of(source.dest) for source in fleet_skills()}
         self.assertIn("mutation-testing", names)
 
     def test_a_fleet_skill_comes_before_its_mirror(self) -> None:
         destinations = [source.dest for source in for_project(self.make_project("plugin"))]
         for source in fleet_skills():
-            name = Path(source.dest).parent.name
-            mirror = f".reasonix/skills/{name}/SKILL.md"
-            with self.subTest(skill=name):
+            mirror = (
+                f".reasonix/skills/{Path(source.dest).relative_to('.agents/skills')}"
+            )
+            with self.subTest(source=source.dest):
                 self.assertIn(source.dest, destinations)
                 self.assertIn(mirror, destinations)
                 self.assertLess(
@@ -445,17 +448,25 @@ class FleetSkillTest(FixtureMixin):
         # Fresh project, no .agents/skills/ on disk at all.
         project = self.make_project("plugin")
         self.assertFalse((project.root / ".agents/skills").exists())
-        mirrors = {Path(s.dest).parent.name for s in for_project(project)}
+        mirrors = {
+            skill_of(source.dest)
+            for source in for_project(project)
+            if source.dest.startswith(".reasonix/skills/")
+        }
         self.assertIn("mutation-testing", mirrors)
 
     def test_the_mirror_reads_the_canonical_path(self) -> None:
+        # Compared past the skills root, not by parent directory: a reference's
+        # parent directory is `references/`, which is not the skill (ADR 0030).
         for source in skill_mirrors(self.make_project("plugin")):
             self.assertTrue(source.from_project)
             self.assertEqual(source.klass, MIRROR)
             self.assertTrue(source.src.startswith(".agents/skills/"))
             self.assertEqual(
-                Path(source.src).parent.name, Path(source.dest).parent.name
+                Path(source.src).relative_to(".agents/skills"),
+                Path(source.dest).relative_to(".reasonix/skills"),
             )
+            self.assertEqual(skill_of(source.src), skill_of(source.dest))
 
     def test_every_fleet_skill_is_a_valid_document(self) -> None:
         # A fleet skill ships to every project: a broken frontmatter here is
@@ -466,15 +477,82 @@ class FleetSkillTest(FixtureMixin):
         # error on purpose. Parsing the raw template instead failed every skill
         # that legitimately names a project fact, such as `release`, which has
         # to say which file carries the version.
+        #
+        # The documents only. A reference beside a skill has no frontmatter on
+        # purpose — Reasonix does not load it as a skill, the skill's body opens
+        # it on demand, and `_apply_mirror` copies it instead of parsing it — so
+        # including one here would fail every fleet skill in the suite.
         facts = self.make_project("plugin").facts("0.0.0")
-        for source in fleet_skills():
-            folder = Path(source.src).parent.name
+        documents = [
+            source
+            for source in fleet_skills()
+            if Path(source.dest).name == SKILL_FILENAME
+        ]
+        self.assertTrue(documents)
+        for source in documents:
+            folder = skill_of(source.dest)
             text = R.render_tokens(
                 (SOURCES_DIR / source.src).read_text(encoding="utf-8"), facts
             )
             document = SkillDoc.parse(text, fallback_name=folder)
             with self.subTest(skill=folder):
                 self.assertEqual(document.errors(folder=folder), [])
+
+    def test_a_fleet_skill_reference_is_owned_and_mirrored(self) -> None:
+        references = [
+            source
+            for source in fleet_skills()
+            if Path(source.dest).name != SKILL_FILENAME
+        ]
+        self.assertTrue(references, "no fleet skill carries references/")
+        for source in references:
+            with self.subTest(reference=source.src):
+                self.assertEqual(source.klass, OWNED)
+                self.assertTrue(source.src.startswith("skills/"))
+                self.assertTrue(source.dest.startswith(".agents/skills/"))
+                self.assertIn("/references/", source.dest)
+                self.assertTrue((SOURCES_DIR / source.src).is_file(), source.src)
+
+        mirrored = {source.src for source in skill_mirrors(self.make_project("plugin"))}
+        for source in references:
+            with self.subTest(reference=source.dest):
+                self.assertIn(source.dest, mirrored)
+
+    def test_the_writing_skill_carries_six_categories_and_the_dictionary(self) -> None:
+        root = ".agents/skills/writing/references"
+        relative = {
+            Path(source.dest).relative_to(root).as_posix()
+            for source in fleet_skills()
+            if skill_of(source.dest) == "writing"
+            and Path(source.dest).name != SKILL_FILENAME
+        }
+        self.assertEqual(
+            sorted(name for name in relative if "/" not in name),
+            [
+                "developer-content.md",
+                "formatting.md",
+                "general-guidelines.md",
+                "language-and-grammar.md",
+                "linking.md",
+                "punctuation.md",
+            ],
+        )
+        # The dictionary, split per letter so a lookup is never a 420 KB load.
+        self.assertEqual(
+            len([name for name in relative if name.startswith("word-list/")]), 29
+        )
+
+    def test_a_reference_carries_no_frontmatter_and_no_template_token(self) -> None:
+        # A reference is cut from the mirror: it is material for the skill to
+        # open, not a document the agent routes on, and nothing renders it — so
+        # a `{{` inside one would ship to thirteen projects verbatim.
+        for source in fleet_skills():
+            if Path(source.dest).name == SKILL_FILENAME:
+                continue
+            text = (SOURCES_DIR / source.src).read_text(encoding="utf-8")
+            with self.subTest(reference=source.src):
+                self.assertFalse(text.startswith("---\n"))
+                self.assertNotIn("{{", text)
 
     def test_no_destination_collides_across_classes(self) -> None:
         collisions = destination_collisions(for_project(self.make_project("plugin")))
