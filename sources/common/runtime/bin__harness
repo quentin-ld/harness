@@ -1768,13 +1768,79 @@ _produce_gate_coverage() {
 }
 
 
+# Content-addressed gate *verdicts*, in `.cache/gate-results/`.
+#
+# Every other cache in this file stores something a gate *reads*. This one stores
+# the gate's own answer, and a cached PASS replaces a run — a different kind of
+# claim. The key names everything the tree carries that can change the answer:
+# the gate, its tool's version line, and the whole of `_gate_coverage_key` — the
+# runtime's own bytes, the coverage driver, the PHP version and its extensions,
+# PHPUnit's version, the config, the analysed sources, the test tree, the diff
+# base and the changed lines.
+#
+# What the key **cannot** name is anything that is not in the tree: a flaky test,
+# a shared resource, a machine under load. So the invalidation is one command, it
+# is named here and in `bin/harness help`, and a replay says out loud that it is
+# one:
+#
+#     rm -rf .cache/gate-results
+#
+# Only a PASS is stored. A gate that failed, or that could not run at all, has to
+# run again — a cached failure would hide the fix.
+GATE_RESULTS_ROOT=".cache/gate-results"
+
+# Set by a gate before it asks for its coverage, so the key is computed once and
+# the gate can consult it before deciding whether to run at all.
+GATE_COVERAGE_KEY=""
+
+
+# The verdict key: the gate, its tool's version *line*, and everything the
+# coverage key names.
+#
+# A version line rather than a path, so a gate whose binary has gone — an empty
+# version — cannot replay a verdict taken while it was there. That is the one
+# input the tree does not carry, and it is the input that decides whether the
+# gate could run.
+_gate_verdict_key() {
+	printf '%s\n' "$1" "$2" "${GATE_COVERAGE_KEY:-none}" | md5sum | cut -d' ' -f1
+}
+
+
+# Replays a stored PASS, or returns 1 so the gate runs. Prints the verdict the
+# way the gate would have, so nothing about the run is silent.
+_gate_verdict_replay() {
+	local file
+	file="$PROJECT_ROOT/$GATE_RESULTS_ROOT/$(_gate_verdict_key "$1" "$2")"
+	[[ -f "$file" ]] || return 1
+	info "$1: this gate already passed on this exact tree, with this tool and this runtime"
+	info "  replayed, not run — the report the run produced is still in .cache/"
+	info "  to run it for real: rm -rf $GATE_RESULTS_ROOT"
+	cat "$file"
+	return 0
+}
+
+
+_gate_verdict_store() {
+	local key
+	key="$(_gate_verdict_key "$1" "$2")"
+	[[ -n "$key" ]] || return 0
+	mkdir -p "$PROJECT_ROOT/$GATE_RESULTS_ROOT"
+	printf '%s passed on this tree, with this tool and this runtime\n' "$1" \
+		>"$PROJECT_ROOT/$GATE_RESULTS_ROOT/$key"
+}
+
+
 # The directory a gate reads: the one already built for this tree, or a fresh
 # pass. Leaves it in `GATE_COVERAGE_DIR`, relative to the project root, which is
 # what `_covered_lines` and `_covering_tests` take.
 _gate_coverage() {
 	local base="$1" config="$2" changed="$3" suite="$4" prefix="$5"
-	local key
-	key="$(_gate_coverage_key "$base" "$config" "$changed")"
+	# The key is computed once, and the gate may already have it: it has to know
+	# the key *before* this call in order to ask whether it must run at all.
+	if [[ -z "$GATE_COVERAGE_KEY" ]]; then
+		GATE_COVERAGE_KEY="$(_gate_coverage_key "$base" "$config" "$changed")"
+	fi
+	local key="$GATE_COVERAGE_KEY"
 	if _gate_coverage_valid "$key"; then
 		info "coverage: reusing the report already built for this tree"
 		GATE_COVERAGE_DIR="${GATE_COVERAGE_ROOT}/$key"
@@ -1991,6 +2057,16 @@ cmd_mutation() {
 	local changed
 	changed="$(printf '%s' "$targets" | md5sum | cut -d' ' -f1)"
 
+	# The verdict is consulted *here*, and the place is the point: both fail-fast
+	# checks above have already fired if the gate cannot run at all, and the key
+	# needs the tree and the diff before it means anything. The tool's version is
+	# part of the key, so a binary that has gone cannot replay a verdict taken
+	# while it was there.
+	GATE_COVERAGE_KEY="$(_gate_coverage_key "$base" "$phpunit_config" "$changed")"
+	local infection_version
+	infection_version="$(run_sh 'vendor/bin/infection --version 2>/dev/null | head -1')"
+	_gate_verdict_replay mutation "$infection_version" && return 0
+
 	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
 	# The pass is shared with `counterfactual` and keyed on the tree, so a push
 	# that runs both pays for it once. `.cache/` rather than `build/`: both are
@@ -2049,10 +2125,13 @@ cmd_mutation() {
 		if _explain_no_mutants; then
 			warn "Nothing to judge here — bin/harness counterfactual is the gate that"
 			warn "can still disagree with this diff."
+			_gate_verdict_store mutation "$infection_version"
 			return 0
 		fi
 		exit 1
 	fi
+
+	_gate_verdict_store mutation "$infection_version"
 }
 
 # Why a run can find nothing to mutate, when that is not a test-quality problem.
@@ -2403,6 +2482,16 @@ cmd_counterfactual() {
 	local changed
 	changed="$(printf '%s' "$targets" | md5sum | cut -d' ' -f1)"
 
+	# The verdict is consulted *here* — after the diff check above, which is what
+	# says there is anything to judge, and after the config and driver checks
+	# further up, which are what say the gate can run at all.
+	#
+	# There is no version line of its own to add: this gate's tools are PHPUnit
+	# and the runtime, and `_gate_coverage_key` already names both, with the PHP
+	# version and its extensions beside them.
+	GATE_COVERAGE_KEY="$(_gate_coverage_key "$base" "$config" "$changed")"
+	_gate_verdict_replay counterfactual "" && return 0
+
 	# The pass is `mutation`'s too, keyed on the tree, so a push that runs both
 	# pays for it once. A failing suite makes every mutation look killed, which is
 	# the one way this gate could report something confidently and wrongly — that
@@ -2703,6 +2792,8 @@ cmd_counterfactual() {
   a journal first: a run killed mid-substitution leaves its edit in the tree at
   ${COUNTERFACTUAL_JOURNAL_REL}, and the next run restores it."
 	fi
+
+	_gate_verdict_store counterfactual ""
 }
 
 # The journal that makes a killed run recoverable.
@@ -4145,6 +4236,10 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness mutation            Infection on the diff (anti-tautology)
   bin/harness counterfactual      mutation by substitution, for code Infection
                                   cannot reach (global functions)
+                                  Both gate commands replay a PASS they have
+                                  already recorded for this exact tree, this
+                                  tool and this runtime. To run one for real:
+                                    rm -rf .cache/gate-results
   bin/harness pcp                 Plugin Check
   bin/harness verify              the pre-push gate
 

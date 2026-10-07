@@ -1352,6 +1352,120 @@ class SharedCoverageContractTest(unittest.TestCase):
         self.assertIn('"$coverage_status" -eq 124', producer)
         self.assertIn('"$coverage_status" -ne 0', producer)
 
+    def test_the_verdict_is_consulted_before_the_pass_it_would_skip(self) -> None:
+        # A cached PASS replaces a run, so the check has to come before the run —
+        # and the store has to come after it, or a gate would record a verdict it
+        # had not reached yet.
+        for gate in ("cmd_mutation", "cmd_counterfactual"):
+            with self.subTest(gate=gate):
+                body = self.body(gate)
+                self.assertLess(
+                    body.index("_gate_verdict_replay"),
+                    body.index('_gate_coverage "'),
+                    "a replay must come before the coverage pass it exists to skip",
+                )
+                self.assertLess(
+                    body.index("_gate_verdict_replay"),
+                    body.index("_gate_verdict_store"),
+                    "the verdict must be read before it is written",
+                )
+
+    def test_a_fail_fast_check_still_fires_before_a_cached_verdict(self) -> None:
+        # The place is the task: a gate that cannot run at all — no infection
+        # binary, no `<coverage>` section — must fail loudly rather than replay a
+        # verdict taken when it could.
+        body = self.body("cmd_mutation")
+        self.assertLess(body.index("vendor/bin/infection"), body.index("_gate_verdict_replay"))
+        self.assertLess(body.index("<coverage"), body.index("_gate_verdict_replay"))
+
+    def test_the_invalidation_is_named_where_a_human_reads_it(self) -> None:
+        # A suspicious green gate has to be re-runnable without reading the
+        # runtime: the command's own help names the one command that discards it.
+        self.assertIn("rm -rf .cache/gate-results", self.text)
+        self.assertIn("GATE_RESULTS_ROOT=", self.text)
+
+
+class GateVerdictTest(unittest.TestCase):
+    """A stored gate PASS replays — and only for the gate, tool and tree it was taken on.
+
+    A cached PASS replaces a run, so the key is the whole of `_gate_coverage_key`
+    plus the gate's name and its tool's version line. Each of those three is
+    driven here as a negative: change one and the replay has to refuse. The
+    components *inside* the coverage key are the ones `SharedCoveragePassTest`
+    already drives — a changed source and a changed test both move it.
+    """
+
+    PLUGIN = (
+        "<?php\n/**\n * Plugin Name: Fixture\n * Requires PHP: 8.1\n"
+        " * Text Domain: fixture\n */\n"
+    )
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        site = Path(cls.tmp.name) / "site"
+        site.mkdir(parents=True)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        project = site / "wp-content/plugins/fixture"
+        project.mkdir(parents=True)
+        (project / "fixture.php").write_text(cls.PLUGIN, encoding="utf-8")
+        sync_project(Project.load(project))
+        cls.project = project
+        body, _, _ = (project / "bin/harness").read_text(encoding="utf-8").rpartition(
+            'main "$@"'
+        )
+        (project / ".cache").mkdir(parents=True, exist_ok=True)
+        cls.lib = project / ".cache/runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+    def bash(self, script: str) -> str:
+        result = subprocess.run(
+            ["bash", "-c", f'source "$LIB"; PROJECT_ROOT="$ROOT"; {script}'],
+            cwd=self.project,
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, HARNESS_BACKEND="host", LIB=str(self.lib), ROOT=str(self.project)),
+            timeout=60,
+        )
+        return result.stdout + result.stderr
+
+    def replay(self, gate: str, version: str, key: str) -> str:
+        return self.bash(
+            f'GATE_COVERAGE_KEY={key}; _gate_verdict_replay {gate} "{version}" '
+            f'&& echo REPLAYED || echo MISSED'
+        )
+
+    def store(self, gate: str, version: str, key: str) -> None:
+        self.bash(f'GATE_COVERAGE_KEY={key}; _gate_verdict_store {gate} "{version}"')
+
+    def test_a_stored_pass_replays(self) -> None:
+        self.store("mutation", "Infection 0.29", "key-a")
+        out = self.replay("mutation", "Infection 0.29", "key-a")
+        self.assertIn("REPLAYED", out)
+        self.assertIn("already passed on this exact tree", out)
+        # And the invalidation is named where a human reads it.
+        self.assertIn("rm -rf .cache/gate-results", out)
+
+    def test_no_stored_pass_means_the_gate_runs(self) -> None:
+        out = self.replay("mutation", "Infection 0.29", "key-never-stored")
+        self.assertIn("MISSED", out)
+
+    def test_another_gate_does_not_replay_it(self) -> None:
+        self.store("mutation", "Infection 0.29", "key-b")
+        self.assertIn("MISSED", self.replay("counterfactual", "Infection 0.29", "key-b"))
+
+    def test_another_tool_version_does_not_replay_it(self) -> None:
+        # The one input the tree does not carry, and the one that decides whether
+        # the gate could have run at all.
+        self.store("mutation", "Infection 0.29", "key-c")
+        self.assertIn("MISSED", self.replay("mutation", "Infection 0.30", "key-c"))
+        self.assertIn("MISSED", self.replay("mutation", "", "key-c"))
+
+    def test_another_tree_does_not_replay_it(self) -> None:
+        self.store("mutation", "Infection 0.29", "key-d")
+        self.assertIn("MISSED", self.replay("mutation", "Infection 0.29", "key-e"))
+
 
 class PackagingTest(unittest.TestCase):
     """Packaging uses `wp dist-archive`, and checks what it produced.
