@@ -598,6 +598,22 @@ class ToolchainFloorSourcesTest(FixtureMixin):
             "phpstan-project.neon", self.render(".config/phpstan.neon", self.make_project("theme"))
         )
 
+    def test_the_phpstan_cache_lives_in_the_projects_own_cache_directory(self) -> None:
+        # PHPStan's default is `<tmp>/phpstan` inside the container, which is
+        # already cached and already fast — 4.5 s warm against 30.6 s cold — and
+        # does not survive a rebuild, which recreates the container and `/tmp`
+        # with it. `.cache/` is bind-mounted into it, gitignored in every project
+        # and excluded from the release archive, so the cache outlives the
+        # container and never ships.
+        #
+        # `../` because PHPStan resolves `tmpDir` from *this file's* directory,
+        # the way it resolves `includes` and `excludePaths` — measured rather
+        # than assumed: `.cache/phpstan` here created `.config/.cache/phpstan`,
+        # inside the tracked directory the cache must not land in.
+        rendered = self.render(".config/phpstan.neon", self.make_project("plugin"))
+        self.assertIn("tmpDir: ../.cache/phpstan", rendered)
+        self.assertNotIn("tmpDir: .cache/", rendered)
+
     def test_the_generated_phpstan_config_names_the_floor(self) -> None:
         # Read from `harness/inspect.py`'s constants rather than copied here.
         # The register that produced this test measured the floor declared in
