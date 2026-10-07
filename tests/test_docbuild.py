@@ -153,6 +153,30 @@ class StyleGuideBuilderTest(unittest.TestCase):
         doc = self.builder.assemble([url], {}, "2026-01-01T00:00:00Z")
         self.assertIn("**FETCH FAILED** (2026-01-01)", doc)
 
+    def test_an_empty_export_is_named_rather_than_left_blank(self) -> None:
+        # `formatting/headings/` and `formatting/obsolete-content/`, both last
+        # modified April 2021, export their frontmatter and nothing else, while
+        # the live HTML page carries the whole article. A section with nothing
+        # under it reads as a fetch that was silently dropped, and a re-fetch
+        # never changes it — so the empty body says what it is instead.
+        url = "https://make.wordpress.org/docs/style-guide/formatting/headings/"
+        doc = self.builder.assemble(
+            [url], {url: ("Headings and titles", "")}, "2026-01-01T00:00:00Z"
+        )
+        self.assertIn("**EMPTY UPSTREAM EXPORT**", doc)
+        self.assertIn(url, doc.split("**EMPTY UPSTREAM EXPORT**", 1)[1])
+        # The distinction is the point: this is not a fetch that failed.
+        self.assertNotIn("**FETCH FAILED**", doc)
+
+    def test_a_body_that_arrived_is_left_alone(self) -> None:
+        url = "https://make.wordpress.org/docs/style-guide/"
+        doc = self.builder.assemble(
+            [url], {url: ("Introduction", "Real text.")}, "2026-01-01T00:00:00Z"
+        )
+        self.assertIn("Real text.", doc)
+        self.assertNotIn("**EMPTY UPSTREAM EXPORT**", doc)
+        self.assertNotIn("**FETCH FAILED**", doc)
+
     def test_the_mirror_names_the_manifest_it_is_built_from(self) -> None:
         # The old script read its URL list from a project's `.agents/tasks/`
         # file, which no longer exists anywhere: the mirror could not be

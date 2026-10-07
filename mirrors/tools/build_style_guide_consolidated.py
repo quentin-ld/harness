@@ -8,8 +8,11 @@ disk, so the mirror could not be rebuilt at all. The manifest is
 ``mirrors/manifests/style-guide.urls`` now, next to the file it builds.
 
 Every URL is WordPress.org, so every page has a Markdown export and no stub
-path is needed. Stdlib only; `assemble()` is pure so the layout can be tested
-without a network.
+path is needed. An export is not a promise of a body, though: two of the
+guide's oldest pages export their frontmatter and nothing else, so an empty
+body is named in the file rather than left blank — see `EMPTY_EXPORT_NOTE`.
+Stdlib only; `assemble()` is pure so the layout can be tested without a
+network.
 """
 from __future__ import annotations
 
@@ -55,6 +58,24 @@ python3 mirrors/tools/build_style_guide_consolidated.py
 ```"""
 
 
+# A body that came back empty is a property of the page upstream, not a failed
+# fetch, so it gets its own words rather than sharing `FETCH FAILED`'s. Two of
+# the guide's oldest pages — `formatting/headings/` and
+# `formatting/obsolete-content/`, both last modified April 2021 — export their
+# frontmatter and nothing else through `?output_format=md`, while the live HTML
+# page carries the whole article. Nothing about that changes on a re-fetch, so
+# without this line a rebuild ships a section with nothing under it and the gap
+# reads as a fetch that was silently dropped.
+#
+# No date, unlike `FETCH FAILED`: a fetch failure is a moment, this is a
+# standing property of the page.
+EMPTY_EXPORT_NOTE = (
+    "\n> **EMPTY UPSTREAM EXPORT**: WordPress.org serves this page's "
+    "`?output_format=md` export with no body. The rule text is on the live "
+    "page, which stays canonical: {canonical}\n"
+)
+
+
 def frontmatter(generated_at: str) -> str:
     return "\n".join(
         [
@@ -74,11 +95,18 @@ def assemble(
     fetched: dict[str, tuple[str, str]],
     generated_at: str,
 ) -> str:
-    """The whole mirror. A URL that was not fetched gets a visible failure note."""
+    """The whole mirror.
+
+    A URL that was not fetched gets a visible failure note; a URL whose export
+    came back empty gets a note that says *that*, because the two are different
+    facts about a rebuild and only one of them is worth re-running.
+    """
     sections: list[tuple[str, str, str, str]] = []
     for index, canonical in enumerate(urls):
         if canonical in fetched:
             title, body = fetched[canonical]
+            if not body.strip():
+                body = EMPTY_EXPORT_NOTE.format(canonical=canonical)
         else:
             title = canonical
             body = f"\n> **FETCH FAILED** ({generated_at[:10]}): `{canonical}`\n"
@@ -173,6 +201,13 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 — reported, not raised
             print(f"[{index}/{len(urls)}] {url[:70]}… {type(exc).__name__}: {exc}")
         time.sleep(SLEEP_SEC)
+
+    empty = [url for url in urls if url in fetched and not fetched[url][1].strip()]
+    for url in empty:
+        print(
+            f"warning: {url} exports no body — named in the mirror, not left blank",
+            file=sys.stderr,
+        )
 
     generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     args.out.write_text(assemble(urls, fetched, generated_at), encoding="utf-8")
