@@ -296,6 +296,21 @@ def _package_json_version_is_a_string(project: Project) -> list[Finding]:
 # its parent's domain. Its strings would have been looked up in a catalogue that
 # does not contain them and rendered untranslated, silently, with nothing to
 # notice until a user switched language.
+#
+# The trees this check does not report on, pruned *while* walking rather than
+# filtered after it. `basecoat` carries 6441 `.php` files and nine of them are
+# its own; 4760 of the rest are in `vendor/`, and the `rglob` this replaced
+# descended into all of them to discard the lot — 20.6 s over the fleet's nine
+# themes, against 0.05 s here.
+#
+# The set is exactly the four names the path-component filter carried. It is
+# deliberately **not** `_SCSS_SKIP_DIRS` or `_INSTRUCTION_SKIP_DIRS`: each of
+# those is wider (one adds `tests`, `dist`, `release`, `graft`; the other
+# `.reasonix` and `artifacts`) and adopting either would stop this check
+# reporting on directories it reports on today.
+_TEXT_DOMAIN_SKIP_DIRS = frozenset({"vendor", "node_modules", "build", ".cache"})
+
+
 def _text_domain_matches_its_use(project: Project) -> list[Finding]:
     if project.kind != "theme":
         return []
@@ -303,27 +318,31 @@ def _text_domain_matches_its_use(project: Project) -> list[Finding]:
     found: list[Finding] = []
     declared = project.text_domain
 
-    for php in project.root.rglob("*.php"):
-        parts = set(php.relative_to(project.root).parts)
-        if parts & {"vendor", "node_modules", "build", ".cache"}:
-            continue
-        try:
-            text = php.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        for match in re.finditer(
-            r"""load_(?:theme|plugin)_textdomain\(\s*['"]([^'"]+)['"]""", text
-        ):
-            used = match.group(1)
-            if used != declared:
-                relative = php.relative_to(project.root)
-                found.append(
-                    Finding(
-                        "text-domain",
-                        f"loads {used!r} but the theme declares {declared!r}",
-                        str(relative),
+    for directory, subdirectories, files in os.walk(project.root):
+        subdirectories[:] = sorted(
+            name for name in subdirectories if name not in _TEXT_DOMAIN_SKIP_DIRS
+        )
+        for name in sorted(files):
+            if not name.endswith(".php"):
+                continue
+            php = Path(directory) / name
+            try:
+                text = php.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for match in re.finditer(
+                r"""load_(?:theme|plugin)_textdomain\(\s*['"]([^'"]+)['"]""", text
+            ):
+                used = match.group(1)
+                if used != declared:
+                    relative = php.relative_to(project.root)
+                    found.append(
+                        Finding(
+                            "text-domain",
+                            f"loads {used!r} but the theme declares {declared!r}",
+                            str(relative),
+                        )
                     )
-                )
     return found
 
 

@@ -12,6 +12,7 @@ worse than no check, so the negative cases carry as much weight as the positive.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -232,6 +233,59 @@ class TextDomainTest(InspectFixture):
             "<?php\nload_plugin_textdomain( 'something-else', false, '' );\n",
         )
         self.assertEqual(self.checks(project, "text-domain"), [])
+
+    def test_a_loader_in_vendor_is_never_walked(self) -> None:
+        # The whole point of the prune: `basecoat` carries thousands of `.php`
+        # files under `vendor/` and nine of them are its own. A dependency's
+        # loader is the dependency's business, and the walk must not descend
+        # far enough to read one — filtering after the walk is what this
+        # replaced.
+        project = self.theme("basecoat")
+        self.write(
+            project,
+            "vendor/some/dependency.php",
+            "<?php\nload_theme_textdomain( 'a-dependency', '' );\n",
+        )
+        self.assertEqual(self.checks(project, "text-domain"), [])
+
+    def test_a_symlinked_directory_is_not_descended(self) -> None:
+        # The residual difference the register names: the old walk filtered by
+        # path *component* and `rglob` does not follow a symlinked directory,
+        # so the pruned walk must not either — or the check would start
+        # reporting on a tree outside the project it was asked about.
+        project = self.theme("basecoat")
+        outside = Path(self._tmp.name) / "outside"
+        outside.mkdir()
+        (outside / "other.php").write_text(
+            "<?php\nload_theme_textdomain( 'elsewhere', '' );\n", encoding="utf-8"
+        )
+        (project.root / "linked").symlink_to(outside, target_is_directory=True)
+        self.assertEqual(self.checks(project, "text-domain"), [])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a 000 directory anyway")
+    def test_an_unreadable_directory_does_not_abort_the_walk(self) -> None:
+        # The other residual: a directory the walk cannot read. Both the old
+        # walk and `os.walk` skip it — the old swallows the `PermissionError`,
+        # `os.walk` leaves `onerror` at its default — but a check that died on
+        # the way would take the finding on the other side of the tree with it.
+        project = self.theme("basecoat")
+        self.write(
+            project,
+            "inc/theme-supports.php",
+            "<?php\nload_theme_textdomain( 'wrong-domain', '' );\n",
+        )
+        locked = project.root / "locked"
+        locked.mkdir()
+        (locked / "secret.php").write_text(
+            "<?php\nload_theme_textdomain( 'hidden', '' );\n", encoding="utf-8"
+        )
+        os.chmod(locked, 0o000)
+        try:
+            found = self.checks(project, "text-domain")
+        finally:
+            os.chmod(locked, 0o755)
+        self.assertEqual(len(found), 1)
+        self.assertIn("inc/theme-supports.php", found[0].where)
 
 
 class TestsWithoutConfigTest(InspectFixture):
