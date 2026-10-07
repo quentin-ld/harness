@@ -15,7 +15,7 @@ from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
-from harness.sources import audit_skills, for_project, SEED
+from harness.sources import audit_skills, for_project, SEED, skill_mirrors
 from harness.sync import (
     CREATED,
     _dump_manifest,
@@ -707,6 +707,44 @@ class SkillMirrorTest(SyncFixture):
         target.write_text("sabotage\n", encoding="utf-8")
         sync_project(self.project)
         self.assertIn("Body text that must survive verbatim.", self.mirrored("project-skill"))
+
+    def test_a_mirror_destination_is_not_synced_twice(self) -> None:
+        # A fleet skill's references used to be listed twice — once from the
+        # declarations and once from the scan of the disk, which holds the copies
+        # sync wrote from them. A doubled action is not just a doubled line in
+        # the report: the second pass read the digest the first pass had just
+        # recorded and compared it with the file it had not written yet, so every
+        # reference came back "hand-edited copy replaced" with nothing touched.
+        #
+        # Scoped to the mirrors, because one destination being claimed twice is
+        # not wrong in itself: `README.md` is seeded when a project has none and
+        # has its marked block replaced on every sync, two different jobs on one
+        # file. No file should be *mirrored* twice.
+        #
+        # Twice, because the first sync is what puts the references on disk for
+        # the scan to find: the bug is invisible on a project's first sync.
+        sync_project(self.project)
+        result = sync_project(self.project)
+        dests = [a.dest for a in result.actions if a.dest.startswith(".reasonix/")]
+        self.assertEqual(len(dests), len(set(dests)))
+
+    def test_a_fleet_skill_reference_is_mirrored_once(self) -> None:
+        sync_project(self.project)
+        dests = [source.dest for source in skill_mirrors(self.project)]
+        self.assertEqual(len(dests), len(set(dests)))
+        # The mirror set is exactly what the skill declares, in the same shape:
+        # a reference that is mirrored but not declared, or the other way round,
+        # is a file one half of the fleet can open and the other cannot.
+        references = SOURCES_DIR / "skills" / "writing" / "references"
+        declared = sorted(
+            path.relative_to(references).as_posix() for path in references.rglob("*.md")
+        )
+        mirrored = sorted(
+            dest.split("/writing/references/", 1)[1]
+            for dest in dests
+            if "/writing/references/" in dest
+        )
+        self.assertEqual(mirrored, declared)
 
     def test_editing_the_canonical_file_propagates(self) -> None:
         self.add_skill("project-skill", self.CANONICAL)

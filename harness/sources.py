@@ -442,11 +442,23 @@ def skill_mirrors(project: Project) -> list[SourceFile]:
             )
             references = folder / SKILL_REFERENCES_DIR
             if references.is_dir():
-                wanted[folder.name].extend(
-                    f"{AGENTS_SKILLS_DIR}/{folder.name}/"
-                    f"{path.relative_to(folder).as_posix()}"
-                    for path in sorted(references.rglob("*.md"))
-                )
+                # A fleet skill's references are declared above, and the disk
+                # holds the copies `sync` wrote from them: appending them a
+                # second time mirrored every reference twice. That was not
+                # cosmetic. The drift report printed each one two times, and
+                # the second pass read the digest the first pass had just
+                # recorded and compared it with the file it had not written
+                # yet, so every reference came back "hand-edited copy
+                # replaced" when nothing had been touched — a false accusation
+                # on the one signal in that report worth asking about.
+                known = set(wanted[folder.name])
+                for path in sorted(references.rglob("*.md")):
+                    declared_path = (
+                        f"{AGENTS_SKILLS_DIR}/{folder.name}/"
+                        f"{path.relative_to(folder).as_posix()}"
+                    )
+                    if declared_path not in known:
+                        wanted[folder.name].append(declared_path)
 
     return [
         SourceFile(
