@@ -1475,6 +1475,26 @@ COVERAGE_FLAGS=()
 COVERAGE_EXPORT=""
 COVERAGE_INI_REL=".cache/coverage-ini"
 
+# PHPUnit's static-analysis cache, shared by both gates' coverage runs.
+#
+# A coverage run has two halves: statically analysing every file under the
+# config's `<include>` for the lines that are executable, and executing the
+# tests. `--coverage-cache` persists the first half across runs; PHPUnit creates
+# the directory itself (`Filesystem::createDirectory`).
+#
+# It **must live outside** the directory a gate deletes: `cmd_mutation` removes
+# `.cache/infection-coverage` and `cmd_counterfactual` its own before it starts,
+# so a cache placed inside either is gone before it can be read. `.cache/` is
+# gitignored in every project and excluded from the release archive.
+#
+# The key is content-addressed — the file's own bytes, php-code-coverage's
+# version, and the analyser's two settings (`CachingFileAnalyser::cacheFile`) —
+# never an mtime, so a changed file cannot be answered from a stale entry. That
+# is a claim about a vendor file, so it is proved rather than read; the probe is
+# recorded on `cmd_mutation`'s coverage invocation, which is the one both gates
+# share the shape of.
+COVERAGE_STATIC_CACHE_REL=".cache/coverage-static"
+
 # Probed by output, not by exit status. `ddev exec` prints a loud
 # "Failed to execute command" line to stderr whenever the wrapped command exits
 # non-zero, so a `grep -q` that legitimately finds nothing looked like a
@@ -1703,9 +1723,19 @@ cmd_mutation() {
 	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
 	# Both reports land in one directory: Infection looks for `index.xml` and a
 	# `junit.xml` side by side and will not look in two places.
+	#
+	# `--coverage-cache` is PHPUnit's static-analysis half, and its invalidation
+	# was measured rather than inferred from `CachingFileAnalyser` — the same
+	# probe any cache needs before it can be trusted at all. Warm the
+	# cache, then put a *new executable line* into an analysed file and re-run:
+	# the report must move. It does — 743 covered lines becomes 744, and the
+	# line numbers follow the insertion. "Cold and warm agree" on an unchanged
+	# tree is answer-stability and would have passed either way, which is why it
+	# is not the probe. The file was restored to a clean tree afterwards.
 	run_sh "${COVERAGE_EXPORT} ${prefix} exec php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 		--configuration=${phpunit_config@Q} \
 		--coverage-xml=${coverage_dir@Q} \
+		--coverage-cache=${COVERAGE_STATIC_CACHE_REL@Q} \
 		--log-junit=${coverage_dir@Q}/junit.xml"
 
 	step "Mutation testing on the diff against ${base}"
@@ -2111,6 +2141,7 @@ cmd_counterfactual() {
 	run_sh "${COVERAGE_EXPORT} ${prefix} timeout ${coverage_timeout} php ${COVERAGE_FLAGS[*]} vendor/bin/phpunit \
 		--configuration=${config@Q} \
 		--coverage-xml=${coverage_dir@Q} \
+		--coverage-cache=${COVERAGE_STATIC_CACHE_REL@Q} \
 		--log-junit=${coverage_dir@Q}/junit.xml" </dev/null || coverage_status=$?
 
 	if [[ "$coverage_status" -eq 124 ]]; then
