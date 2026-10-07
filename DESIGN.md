@@ -738,6 +738,27 @@ mirror is a re-render, not a copy: the frontmatter is what Reasonix reads.
 They live in `sources/skills/` and are synced like any other source; a skill that
 applies to every project is a harness file, not thirteen project files.
 
+**A fleet skill may carry `references/`** (ADR 0030). The WordPress
+Documentation Style Guide is 417 KB of rules, and a skill that names a standard
+and carries none of it is the variance bug the `documentation` skill itself
+describes — four skills name the guide today and not one rule is reachable from a
+project. So `sources/skills/<name>/references/**/*.md` is declared like the rest
+of the skill: class `owned`, written to `.agents/skills/<name>/references/`, and
+mirrored to `.reasonix/skills/<name>/references/` because the canonical copy is
+invisible to Reasonix. The mirror of a reference is a **copy**, not a re-render:
+there is no frontmatter, which is the only thing `_apply_mirror` validates. A
+reference is reached from the skill body's pointer and never inlined, which is
+where the guide's 100k tokens would otherwise land on every turn.
+
+**The references are projection, not source.** They are cut from
+`mirrors/wordpress-documentation-style-guide-consolidated.md` by
+`mirrors/tools/build_style_guide_references.py`, which maps each page by the URL
+path on its `**Source:**` line — never by page order — and exits non-zero on a
+page it cannot place, because a short rebuild must not look complete. A rebuild
+therefore changes thirteen projects, so a test asserts the checked-in files are
+byte-identical to a fresh build: a hand-edited reference is a failure, and an
+upstream revision cannot reach the fleet unseen.
+
 Third-party skills from skills.sh never land in a project directly:
 
 ```
