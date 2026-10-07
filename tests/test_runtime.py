@@ -799,6 +799,69 @@ class PhpcsInvocationTest(unittest.TestCase):
                 self.assertIn(self.PARALLEL_FLAG, self.recorded_argv("phpcs"))
 
 
+class DoctorToolProbeTest(unittest.TestCase):
+    """`doctor`'s tool table comes back from one crossing, `MISS` included.
+
+    Twelve crossings became one, so what has to be shown is that the batch
+    reports the same six facts — and in particular that a tool which is absent
+    still prints `MISS` rather than an empty line, because "absent" and
+    "answered nothing" would otherwise read the same.
+    """
+
+    TOOLS = ("php", "composer", "wp", "node", "npm", "git")
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        root = site / "wp-content/plugins/fixture"
+        root.mkdir(parents=True)
+        (root / "fixture.php").write_text(
+            "<?php\n/**\n * Plugin Name: Fixture\n * Requires PHP: 8.1\n"
+            " * Text Domain: fixture\n */\n",
+            encoding="utf-8",
+        )
+        self.root = root
+        sync_project(Project.load(root))
+
+    def tool_lines(self) -> list[str]:
+        """The tool table from a real `doctor`, run on the host backend."""
+        env = dict(os.environ, HARNESS_BACKEND="host")
+        result = subprocess.run(
+            [str(self.root / "bin/harness"), "doctor"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=env,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        start = result.stdout.index("tools in the")
+        end = result.stdout.find("==>", start + 1)
+        block = result.stdout[start:end].splitlines()
+        # The slice carries the next section's escape prefix, and the header its
+        # own; take the lines that are a probe result and nothing else.
+        return [line for line in block if re.match(r"^\s+(ok|MISS)\s+\S", line)]
+
+    def test_the_batch_reports_all_six_tools_exactly_once(self) -> None:
+        lines = self.tool_lines()
+        self.assertEqual(len(lines), 6, lines)
+        self.assertEqual([line.split()[1] for line in lines], list(self.TOOLS))
+
+    def test_an_absent_tool_still_says_miss(self) -> None:
+        lines = self.tool_lines()
+        for line in lines:
+            fields = line.split()
+            if fields[0] == "ok":
+                self.assertGreater(len(fields), 2, f"an 'ok' with no version: {line!r}")
+        missing = [line for line in lines if line.split()[0] == "MISS"]
+        if not missing:
+            self.skipTest("every probe tool is installed on this host")
+        for line in missing:
+            self.assertIn(line.split()[1], self.TOOLS)
+
+
 class PackagingTest(unittest.TestCase):
     """Packaging uses `wp dist-archive`, and checks what it produced.
 
