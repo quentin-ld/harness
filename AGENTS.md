@@ -17,7 +17,7 @@ done.**
 | Purpose | generate and maintain the agent harness of every WordPress project on this machine |
 | Runtime | Python 3.11+, **stdlib only** — no dependency may be added without an ADR |
 | Entry point | `bin/harness` (a shim over `python3 -m harness`) |
-| Tests | `python3 -m unittest discover -s tests -t .` |
+| Tests | `python3 tools/run-tests.py` — one process per module, four at a time |
 | Design contract | `DESIGN.md` — the current design; a decision changes by an ADR **and** an edit here (ADR 0015) |
 | Language | Python here, **bash in the projects** (see DESIGN section 1) |
 

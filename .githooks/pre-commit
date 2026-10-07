@@ -10,7 +10,7 @@ cd "$ROOT"
 
 status=0
 
-python3 -m unittest discover -s tests -t . || status=1
+python3 tools/run-tests.py || status=1
 
 # Generated output must match its sources — projects and the site control
 # plane alike. A stale file is a harness bug someone else's session inherits.
