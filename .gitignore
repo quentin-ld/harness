@@ -4,6 +4,10 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 
+# Local state about this machine: the replica scan's `path -> origin` map.
+# Regenerable, and it describes a filesystem rather than this repository.
+.cache/
+
 # Quarantine: regenerable, and untrusted by definition (DESIGN 7).
 vendor/skills-cache/
 

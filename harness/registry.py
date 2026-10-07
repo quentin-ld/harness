@@ -9,6 +9,7 @@ never silently written to.
 from __future__ import annotations
 
 import functools
+import json
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
@@ -89,6 +90,44 @@ def load_projects(site: Path = DEFAULT_SITE) -> tuple[list[Project], list[str]]:
     return projects, skipped
 
 
+# The replica scan's `path -> origin` map, kept between runs.
+#
+# `doctor` walks every site under `~/_DDEV` for `.git` directories and asks each
+# one for its `origin`, which is one `git` process per candidate. The answer for
+# a checkout does not change until the checkout does, so it is kept here.
+#
+# **What this saves is the `remote get-url` calls, and nothing else.** The walk
+# is the work the register priced at ~16 s, and the key below names each
+# checkout's `HEAD`, so the `rev-parse` still happens for every candidate — the
+# cache removes one `origin` lookup for each candidate that is *not* a replica,
+# which is every candidate on a machine with no second checkouts.
+#
+# `.cache/` beside the package, and gitignored: it is this machine's state about
+# this machine's filesystem, not something to commit or to ship to a project.
+CACHE_DIR = Path(__file__).resolve().parent.parent / ".cache"
+REPLICA_CACHE = CACHE_DIR / "replica-origins.json"
+
+
+def _read_replica_cache() -> dict:
+    try:
+        data = json.loads(REPLICA_CACHE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_replica_cache(key: dict[str, str], origins: dict[str, str]) -> None:
+    """Best-effort: a cache that cannot be written is a slow run, not a failure."""
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        REPLICA_CACHE.write_text(
+            json.dumps({"key": key, "origins": origins}, indent=1, sort_keys=True),
+            encoding="utf-8",
+        )
+    except OSError:
+        return
+
+
 def find_replicas(projects: list[Project], search_roots: list[Path]) -> dict[Path, list[Replica]]:
     """Map each authoritative project to its other checkouts on disk.
 
@@ -101,24 +140,54 @@ def find_replicas(projects: list[Project], search_roots: list[Path]) -> dict[Pat
     }
     replicas: dict[Path, list[Replica]] = defaultdict(list)
 
+    # The walk itself, and the key: the set of checkouts found under every root
+    # **and each one's HEAD**.
+    #
+    # The set alone is the wrong key — a clone created *below* a root changes no
+    # cached `HEAD` anywhere, so a set-only key would suppress exactly the
+    # `DIVERGED` case this scan exists to report. "root + HEAD" is no better: a
+    # replica that moves keeps its root and its set membership, and the report
+    # would name the commit it used to be at.
+    # A scan is a snapshot, and the walk below reads every checkout's HEAD.
+    #
+    # `_git` carries a process-wide memo (it exists so one command does not
+    # spawn `git` for the same fact twice), and without this the second scan in
+    # a process would read the HEADs the *first* one read — so the key would not
+    # move, the cached origins would be reused, and the report would name the
+    # commit a replica used to be at. That is the stale-commit defect this key
+    # exists to close, made by the cache in front of it. `find_replicas` runs
+    # once per command, so clearing costs nothing.
+    _git.cache_clear()
+
+    candidates: list[Path] = []
+    heads: dict[str, str] = {}
     for search_root in search_roots:
         if not search_root.is_dir():
             continue
         for git_dir in search_root.glob("**/.git"):
             worktree = git_dir.parent
-            remote = _git(worktree, "remote", "get-url", "origin")
-            if not remote or remote not in by_remote:
-                continue
-            if worktree.resolve() == by_remote[remote]:
-                continue
-            replicas[by_remote[remote]].append(
-                Replica(
-                    path=worktree,
-                    remote=remote,
-                    commit=_git(worktree, "rev-parse", "--short", "HEAD") or "",
-                )
-            )
+            candidates.append(worktree)
+            heads[str(worktree)] = _git(worktree, "rev-parse", "--short", "HEAD") or ""
 
+    cached = _read_replica_cache()
+    origins: dict[str, str] = cached.get("origins", {}) if cached.get("key") == heads else {}
+
+    for worktree in candidates:
+        path = str(worktree)
+        if path not in origins:
+            origins[path] = _git(worktree, "remote", "get-url", "origin") or ""
+        remote = origins[path]
+        if not remote or remote not in by_remote:
+            continue
+        if worktree.resolve() == by_remote[remote]:
+            continue
+        replicas[by_remote[remote]].append(
+            Replica(path=worktree, remote=remote, commit=heads.get(path, ""))
+        )
+
+    # Only what the walk found is kept, so a checkout that has gone stops being
+    # remembered and the file cannot grow without bound.
+    _write_replica_cache(heads, {path: origins[path] for path in heads})
     return dict(replicas)
 
 
