@@ -1,6 +1,6 @@
 ---
 title: "WordPress Documentation Style Guide (consolidated mirror)"
-generated_at: 2026-05-05T08:37:40Z
+generated_at: 2026-10-07T14:17:52Z
 source: make.wordpress.org/docs/style-guide + wordpress.org/documentation (WordPress Glossary)
 generator_note: mirrors/tools/build_style_guide_consolidated.py — urllib, upstream ?output_format=md
 copyright_notice: Convenience mirror for the fleet; canonical sources are the live URLs cited per section.
@@ -8,7 +8,13 @@ copyright_notice: Convenience mirror for the fleet; canonical sources are the li
 
 # WordPress Documentation Style Guide — consolidated Markdown
 
-This file aggregates **official** WordPress Documentation Style Guide pages listed in `mirrors/manifests/style-guide.urls`. Each block is fetched as Markdown via WordPress.org (`output_format=md`). **Canonical sources** are the live URLs on each `**Source:**` line. For **PHPDoc/JSDoc tag rules and block structure**, use [Inline Documentation Standards](https://developer.wordpress.org/coding-standards/inline-documentation-standards/) (see each project's `.agents/docs/docs-library.md` → WordPress Coding Standards). Regenerate with:
+This file aggregates **official** WordPress Documentation Style Guide
+pages listed in `mirrors/manifests/style-guide.urls`. Each block is fetched as
+Markdown via WordPress.org (`output_format=md`). **Canonical sources** are the
+live URLs on each `**Source:**` line. For **PHPDoc/JSDoc tag rules and block
+structure**, use [Inline Documentation Standards](https://developer.wordpress.org/coding-standards/inline-documentation-standards/)
+(see each project's `.agents/docs/docs-library.md` → WordPress Coding
+Standards). Regenerate with:
 
 ```bash
 python3 mirrors/tools/build_style_guide_consolidated.py
@@ -16,115 +22,115 @@ python3 mirrors/tools/build_style_guide_consolidated.py
 
 ## Table of contents
 
-- [Introduction](#introduction-page-0) — `https://make.wordpress.org/docs/style-guide/`
-- [Changelog](#changelog-page-1) — `https://make.wordpress.org/docs/style-guide/welcome/changelog/`
-- [Highlights](#highlights-page-2) — `https://make.wordpress.org/docs/style-guide/welcome/highlights/`
-- [General guidelines](#general-guidelines-page-3) — `https://make.wordpress.org/docs/style-guide/general-guidelines/`
-- [Accessibility](#accessibility-page-4) — `https://make.wordpress.org/docs/style-guide/general-guidelines/accessibility/`
-- [Document structure](#document-structure-page-5) — `https://make.wordpress.org/docs/style-guide/general-guidelines/document-structure/`
-- [External sources](#external-sources-page-6) — `https://make.wordpress.org/docs/style-guide/general-guidelines/external-sources/`
-- [Facts and claims](#facts-and-claims-page-7) — `https://make.wordpress.org/docs/style-guide/general-guidelines/facts-claims/`
-- [Style, voice, and tone](#style-voice-and-tone-page-8) — `https://make.wordpress.org/docs/style-guide/general-guidelines/style-voice-tone/`
-- [Writing documentation for an international audience](#writing-documentation-for-an-international-audience-page-9) — `https://make.wordpress.org/docs/style-guide/general-guidelines/global-audience/`
-- [Writing inclusive documentation](#writing-inclusive-documentation-page-10) — `https://make.wordpress.org/docs/style-guide/general-guidelines/inclusivity/`
-- [Language and grammar](#language-and-grammar-page-11) — `https://make.wordpress.org/docs/style-guide/language-grammar/`
-- [Abbreviations](#abbreviations-page-12) — `https://make.wordpress.org/docs/style-guide/language-grammar/abbreviations/`
-- [Articles (a, an, the)](#articles-a-an-the-page-13) — `https://make.wordpress.org/docs/style-guide/language-grammar/articles/`
-- [Capitalization](#capitalization-page-14) — `https://make.wordpress.org/docs/style-guide/language-grammar/capitalization/`
-- [Clauses](#clauses-page-15) — `https://make.wordpress.org/docs/style-guide/language-grammar/clauses/`
-- [Contractions](#contractions-page-16) — `https://make.wordpress.org/docs/style-guide/language-grammar/contractions/`
-- [Direct and indirect speech](#direct-and-indirect-speech-page-17) — `https://make.wordpress.org/docs/style-guide/language-grammar/direct-indirect-speech/`
-- [Grammatical person](#grammatical-person-page-18) — `https://make.wordpress.org/docs/style-guide/language-grammar/grammatical-person/`
-- [Nouns](#nouns-page-19) — `https://make.wordpress.org/docs/style-guide/language-grammar/nouns/`
-- [Plurals](#plurals-page-20) — `https://make.wordpress.org/docs/style-guide/language-grammar/plurals/`
-- [Possessives](#possessives-page-21) — `https://make.wordpress.org/docs/style-guide/language-grammar/possessives/`
-- [Prefixes and suffixes](#prefixes-and-suffixes-page-22) — `https://make.wordpress.org/docs/style-guide/language-grammar/prefixes-suffixes/`
-- [Prepositions](#prepositions-page-23) — `https://make.wordpress.org/docs/style-guide/language-grammar/prepositions/`
-- [Pronouns](#pronouns-page-24) — `https://make.wordpress.org/docs/style-guide/language-grammar/pronouns/`
-- [Tense](#tense-page-25) — `https://make.wordpress.org/docs/style-guide/language-grammar/tense/`
-- [Verbs](#verbs-page-26) — `https://make.wordpress.org/docs/style-guide/language-grammar/verbs/`
-- [Voice](#voice-page-27) — `https://make.wordpress.org/docs/style-guide/language-grammar/voice/`
-- [Word choice](#word-choice-page-28) — `https://make.wordpress.org/docs/style-guide/language-grammar/word-choice/`
-- [Punctuation](#punctuation-page-29) — `https://make.wordpress.org/docs/style-guide/punctuation/`
-- [Apostrophes](#apostrophes-page-30) — `https://make.wordpress.org/docs/style-guide/punctuation/apostrophes/`
-- [Colons](#colons-page-31) — `https://make.wordpress.org/docs/style-guide/punctuation/colons/`
-- [Commas](#commas-page-32) — `https://make.wordpress.org/docs/style-guide/punctuation/commas/`
-- [Dashes](#dashes-page-33) — `https://make.wordpress.org/docs/style-guide/punctuation/dashes/`
-- [Ellipses](#ellipses-page-34) — `https://make.wordpress.org/docs/style-guide/punctuation/ellipses/`
-- [Exclamation points](#exclamation-points-page-35) — `https://make.wordpress.org/docs/style-guide/punctuation/exclamation-points/`
-- [Hyphens](#hyphens-page-36) — `https://make.wordpress.org/docs/style-guide/punctuation/hyphens/`
-- [Parentheses](#parentheses-page-37) — `https://make.wordpress.org/docs/style-guide/punctuation/parentheses/`
-- [Periods](#periods-page-38) — `https://make.wordpress.org/docs/style-guide/punctuation/periods/`
-- [Question marks](#question-marks-page-39) — `https://make.wordpress.org/docs/style-guide/punctuation/question-marks/`
-- [Quotation marks](#quotation-marks-page-40) — `https://make.wordpress.org/docs/style-guide/punctuation/quotation-marks/`
-- [Semicolons](#semicolons-page-41) — `https://make.wordpress.org/docs/style-guide/punctuation/semicolons/`
-- [Slashes](#slashes-page-42) — `https://make.wordpress.org/docs/style-guide/punctuation/slashes/`
-- [Formatting](#formatting-page-43) — `https://make.wordpress.org/docs/style-guide/formatting/`
-- [Dates and times](#dates-and-times-page-44) — `https://make.wordpress.org/docs/style-guide/formatting/dates-times/`
-- [Examples and scenarios](#examples-and-scenarios-page-45) — `https://make.wordpress.org/docs/style-guide/formatting/examples/`
-- [Filenames, file formats, and types](#filenames-file-formats-and-types-page-46) — `https://make.wordpress.org/docs/style-guide/formatting/filenames/`
-- [Footnotes](#footnotes-page-47) — `https://make.wordpress.org/docs/style-guide/formatting/footnotes/`
-- [Headings and titles](#headings-and-titles-page-48) — `https://make.wordpress.org/docs/style-guide/formatting/headings/`
-- [Key terms](#key-terms-page-49) — `https://make.wordpress.org/docs/style-guide/formatting/key-terms/`
-- [Lists](#lists-page-50) — `https://make.wordpress.org/docs/style-guide/formatting/lists/`
-- [Media](#media-page-51) — `https://make.wordpress.org/docs/style-guide/formatting/media/`
-- [Notices](#notices-page-52) — `https://make.wordpress.org/docs/style-guide/formatting/notices/`
-- [Numbers](#numbers-page-53) — `https://make.wordpress.org/docs/style-guide/formatting/numbers/`
-- [Obsolete content](#obsolete-content-page-54) — `https://make.wordpress.org/docs/style-guide/formatting/obsolete-content/`
-- [Phone numbers](#phone-numbers-page-55) — `https://make.wordpress.org/docs/style-guide/formatting/phone-numbers/`
-- [Procedures and instructions](#procedures-and-instructions-page-56) — `https://make.wordpress.org/docs/style-guide/formatting/procedures/`
-- [Tables](#tables-page-57) — `https://make.wordpress.org/docs/style-guide/formatting/tables/`
-- [Text formatting](#text-formatting-page-58) — `https://make.wordpress.org/docs/style-guide/formatting/text/`
-- [Trademarks](#trademarks-page-59) — `https://make.wordpress.org/docs/style-guide/formatting/trademarks/`
-- [Units of measurement](#units-of-measurement-page-60) — `https://make.wordpress.org/docs/style-guide/formatting/units-of-measurement/`
-- [Words as words](#words-as-words-page-61) — `https://make.wordpress.org/docs/style-guide/formatting/words-as-words/`
-- [Linking](#linking-page-62) — `https://make.wordpress.org/docs/style-guide/linking/`
-- [Cross-references](#cross-references-page-63) — `https://make.wordpress.org/docs/style-guide/linking/cross-references/`
-- [External links](#external-links-page-64) — `https://make.wordpress.org/docs/style-guide/linking/external-links/`
-- [Headings as link targets](#headings-as-link-targets-page-65) — `https://make.wordpress.org/docs/style-guide/linking/heading-targets/`
-- [Image links](#image-links-page-66) — `https://make.wordpress.org/docs/style-guide/linking/image-links/`
-- [Link text](#link-text-page-67) — `https://make.wordpress.org/docs/style-guide/linking/link-text/`
-- [Developer content](#developer-content-page-68) — `https://make.wordpress.org/docs/style-guide/developer-content/`
-- [Code examples](#code-examples-page-69) — `https://make.wordpress.org/docs/style-guide/developer-content/code-examples/`
-- [Code in text](#code-in-text-page-70) — `https://make.wordpress.org/docs/style-guide/developer-content/code-in-text/`
-- [Coding standards](#coding-standards-page-71) — `https://make.wordpress.org/docs/style-guide/developer-content/coding-standards/`
-- [Command-line syntax](#command-line-syntax-page-72) — `https://make.wordpress.org/docs/style-guide/developer-content/command-line-syntax/`
-- [Placeholders](#placeholders-page-73) — `https://make.wordpress.org/docs/style-guide/developer-content/placeholders/`
-- [UI elements and interaction](#ui-elements-and-interaction-page-74) — `https://make.wordpress.org/docs/style-guide/developer-content/ui-elements/`
-- [Word list and usage dictionary](#word-list-and-usage-dictionary-page-75) — `https://make.wordpress.org/docs/style-guide/word-list/`
-- [Numbers](#numbers-page-76) — `https://make.wordpress.org/docs/style-guide/word-list/numbers/`
-- [Symbols](#symbols-page-77) — `https://make.wordpress.org/docs/style-guide/word-list/symbols/`
-- [A](#a-page-78) — `https://make.wordpress.org/docs/style-guide/word-list/a/`
-- [B](#b-page-79) — `https://make.wordpress.org/docs/style-guide/word-list/b/`
-- [C](#c-page-80) — `https://make.wordpress.org/docs/style-guide/word-list/c/`
-- [D](#d-page-81) — `https://make.wordpress.org/docs/style-guide/word-list/d/`
-- [E](#e-page-82) — `https://make.wordpress.org/docs/style-guide/word-list/e/`
-- [F](#f-page-83) — `https://make.wordpress.org/docs/style-guide/word-list/f/`
-- [G](#g-page-84) — `https://make.wordpress.org/docs/style-guide/word-list/g/`
-- [H](#h-page-85) — `https://make.wordpress.org/docs/style-guide/word-list/h/`
-- [I](#i-page-86) — `https://make.wordpress.org/docs/style-guide/word-list/i/`
-- [J](#j-page-87) — `https://make.wordpress.org/docs/style-guide/word-list/j/`
-- [K](#k-page-88) — `https://make.wordpress.org/docs/style-guide/word-list/k/`
-- [L](#l-page-89) — `https://make.wordpress.org/docs/style-guide/word-list/l/`
-- [M](#m-page-90) — `https://make.wordpress.org/docs/style-guide/word-list/m/`
-- [N](#n-page-91) — `https://make.wordpress.org/docs/style-guide/word-list/n/`
-- [O](#o-page-92) — `https://make.wordpress.org/docs/style-guide/word-list/o/`
-- [P](#p-page-93) — `https://make.wordpress.org/docs/style-guide/word-list/p/`
-- [Q](#q-page-94) — `https://make.wordpress.org/docs/style-guide/word-list/q/`
-- [R](#r-page-95) — `https://make.wordpress.org/docs/style-guide/word-list/r/`
-- [S](#s-page-96) — `https://make.wordpress.org/docs/style-guide/word-list/s/`
-- [T](#t-page-97) — `https://make.wordpress.org/docs/style-guide/word-list/t/`
-- [U](#u-page-98) — `https://make.wordpress.org/docs/style-guide/word-list/u/`
-- [V](#v-page-99) — `https://make.wordpress.org/docs/style-guide/word-list/v/`
-- [W](#w-page-100) — `https://make.wordpress.org/docs/style-guide/word-list/w/`
-- [X](#x-page-101) — `https://make.wordpress.org/docs/style-guide/word-list/x/`
-- [Y](#y-page-102) — `https://make.wordpress.org/docs/style-guide/word-list/y/`
-- [Z](#z-page-103) — `https://make.wordpress.org/docs/style-guide/word-list/z/`
-- [WordPress Glossary](#wordpress-glossary-page-104) — `https://wordpress.org/documentation/article/wordpress-glossary/`
+- [Introduction](#introduction-style-guide-0) — `https://make.wordpress.org/docs/style-guide/`
+- [Changelog](#changelog-changelog-1) — `https://make.wordpress.org/docs/style-guide/welcome/changelog/`
+- [Highlights](#highlights-highlights-2) — `https://make.wordpress.org/docs/style-guide/welcome/highlights/`
+- [General guidelines](#general-guidelines-general-guidelines-3) — `https://make.wordpress.org/docs/style-guide/general-guidelines/`
+- [Accessibility](#accessibility-accessibility-4) — `https://make.wordpress.org/docs/style-guide/general-guidelines/accessibility/`
+- [Document structure](#document-structure-document-structure-5) — `https://make.wordpress.org/docs/style-guide/general-guidelines/document-structure/`
+- [External sources](#external-sources-external-sources-6) — `https://make.wordpress.org/docs/style-guide/general-guidelines/external-sources/`
+- [Facts and claims](#facts-and-claims-facts-claims-7) — `https://make.wordpress.org/docs/style-guide/general-guidelines/facts-claims/`
+- [Style, voice, and tone](#style-voice-and-tone-style-voice-tone-8) — `https://make.wordpress.org/docs/style-guide/general-guidelines/style-voice-tone/`
+- [Writing documentation for an international audience](#writing-documentation-for-an-international-audience-global-audience-9) — `https://make.wordpress.org/docs/style-guide/general-guidelines/global-audience/`
+- [Writing inclusive documentation](#writing-inclusive-documentation-inclusivity-10) — `https://make.wordpress.org/docs/style-guide/general-guidelines/inclusivity/`
+- [Language and grammar](#language-and-grammar-language-grammar-11) — `https://make.wordpress.org/docs/style-guide/language-grammar/`
+- [Abbreviations](#abbreviations-abbreviations-12) — `https://make.wordpress.org/docs/style-guide/language-grammar/abbreviations/`
+- [Articles (a, an, the)](#articles-a-an-the-articles-13) — `https://make.wordpress.org/docs/style-guide/language-grammar/articles/`
+- [Capitalization](#capitalization-capitalization-14) — `https://make.wordpress.org/docs/style-guide/language-grammar/capitalization/`
+- [Clauses](#clauses-clauses-15) — `https://make.wordpress.org/docs/style-guide/language-grammar/clauses/`
+- [Contractions](#contractions-contractions-16) — `https://make.wordpress.org/docs/style-guide/language-grammar/contractions/`
+- [Direct and indirect speech](#direct-and-indirect-speech-direct-indirect-speech-17) — `https://make.wordpress.org/docs/style-guide/language-grammar/direct-indirect-speech/`
+- [Grammatical person](#grammatical-person-grammatical-person-18) — `https://make.wordpress.org/docs/style-guide/language-grammar/grammatical-person/`
+- [Nouns](#nouns-nouns-19) — `https://make.wordpress.org/docs/style-guide/language-grammar/nouns/`
+- [Plurals](#plurals-plurals-20) — `https://make.wordpress.org/docs/style-guide/language-grammar/plurals/`
+- [Possessives](#possessives-possessives-21) — `https://make.wordpress.org/docs/style-guide/language-grammar/possessives/`
+- [Prefixes and suffixes](#prefixes-and-suffixes-prefixes-suffixes-22) — `https://make.wordpress.org/docs/style-guide/language-grammar/prefixes-suffixes/`
+- [Prepositions](#prepositions-prepositions-23) — `https://make.wordpress.org/docs/style-guide/language-grammar/prepositions/`
+- [Pronouns](#pronouns-pronouns-24) — `https://make.wordpress.org/docs/style-guide/language-grammar/pronouns/`
+- [Tense](#tense-tense-25) — `https://make.wordpress.org/docs/style-guide/language-grammar/tense/`
+- [Verbs](#verbs-verbs-26) — `https://make.wordpress.org/docs/style-guide/language-grammar/verbs/`
+- [Voice](#voice-voice-27) — `https://make.wordpress.org/docs/style-guide/language-grammar/voice/`
+- [Word choice](#word-choice-word-choice-28) — `https://make.wordpress.org/docs/style-guide/language-grammar/word-choice/`
+- [Punctuation](#punctuation-punctuation-29) — `https://make.wordpress.org/docs/style-guide/punctuation/`
+- [Apostrophes](#apostrophes-apostrophes-30) — `https://make.wordpress.org/docs/style-guide/punctuation/apostrophes/`
+- [Colons](#colons-colons-31) — `https://make.wordpress.org/docs/style-guide/punctuation/colons/`
+- [Commas](#commas-commas-32) — `https://make.wordpress.org/docs/style-guide/punctuation/commas/`
+- [Dashes](#dashes-dashes-33) — `https://make.wordpress.org/docs/style-guide/punctuation/dashes/`
+- [Ellipses](#ellipses-ellipses-34) — `https://make.wordpress.org/docs/style-guide/punctuation/ellipses/`
+- [Exclamation points](#exclamation-points-exclamation-points-35) — `https://make.wordpress.org/docs/style-guide/punctuation/exclamation-points/`
+- [Hyphens](#hyphens-hyphens-36) — `https://make.wordpress.org/docs/style-guide/punctuation/hyphens/`
+- [Parentheses](#parentheses-parentheses-37) — `https://make.wordpress.org/docs/style-guide/punctuation/parentheses/`
+- [Periods](#periods-periods-38) — `https://make.wordpress.org/docs/style-guide/punctuation/periods/`
+- [Question marks](#question-marks-question-marks-39) — `https://make.wordpress.org/docs/style-guide/punctuation/question-marks/`
+- [Quotation marks](#quotation-marks-quotation-marks-40) — `https://make.wordpress.org/docs/style-guide/punctuation/quotation-marks/`
+- [Semicolons](#semicolons-semicolons-41) — `https://make.wordpress.org/docs/style-guide/punctuation/semicolons/`
+- [Slashes](#slashes-slashes-42) — `https://make.wordpress.org/docs/style-guide/punctuation/slashes/`
+- [Formatting](#formatting-formatting-43) — `https://make.wordpress.org/docs/style-guide/formatting/`
+- [Dates and times](#dates-and-times-dates-times-44) — `https://make.wordpress.org/docs/style-guide/formatting/dates-times/`
+- [Examples and scenarios](#examples-and-scenarios-examples-45) — `https://make.wordpress.org/docs/style-guide/formatting/examples/`
+- [Filenames, file formats, and types](#filenames-file-formats-and-types-filenames-46) — `https://make.wordpress.org/docs/style-guide/formatting/filenames/`
+- [Footnotes](#footnotes-footnotes-47) — `https://make.wordpress.org/docs/style-guide/formatting/footnotes/`
+- [Headings and titles](#headings-and-titles-headings-48) — `https://make.wordpress.org/docs/style-guide/formatting/headings/`
+- [Key terms](#key-terms-key-terms-49) — `https://make.wordpress.org/docs/style-guide/formatting/key-terms/`
+- [Lists](#lists-lists-50) — `https://make.wordpress.org/docs/style-guide/formatting/lists/`
+- [Media](#media-media-51) — `https://make.wordpress.org/docs/style-guide/formatting/media/`
+- [Notices](#notices-notices-52) — `https://make.wordpress.org/docs/style-guide/formatting/notices/`
+- [Numbers](#numbers-numbers-53) — `https://make.wordpress.org/docs/style-guide/formatting/numbers/`
+- [Obsolete content](#obsolete-content-obsolete-content-54) — `https://make.wordpress.org/docs/style-guide/formatting/obsolete-content/`
+- [Phone numbers](#phone-numbers-phone-numbers-55) — `https://make.wordpress.org/docs/style-guide/formatting/phone-numbers/`
+- [Procedures and instructions](#procedures-and-instructions-procedures-56) — `https://make.wordpress.org/docs/style-guide/formatting/procedures/`
+- [Tables](#tables-tables-57) — `https://make.wordpress.org/docs/style-guide/formatting/tables/`
+- [Text formatting](#text-formatting-text-58) — `https://make.wordpress.org/docs/style-guide/formatting/text/`
+- [Trademarks](#trademarks-trademarks-59) — `https://make.wordpress.org/docs/style-guide/formatting/trademarks/`
+- [Units of measurement](#units-of-measurement-units-of-measurement-60) — `https://make.wordpress.org/docs/style-guide/formatting/units-of-measurement/`
+- [Words as words](#words-as-words-words-as-words-61) — `https://make.wordpress.org/docs/style-guide/formatting/words-as-words/`
+- [Linking](#linking-linking-62) — `https://make.wordpress.org/docs/style-guide/linking/`
+- [Cross-references](#cross-references-cross-references-63) — `https://make.wordpress.org/docs/style-guide/linking/cross-references/`
+- [External links](#external-links-external-links-64) — `https://make.wordpress.org/docs/style-guide/linking/external-links/`
+- [Headings as link targets](#headings-as-link-targets-heading-targets-65) — `https://make.wordpress.org/docs/style-guide/linking/heading-targets/`
+- [Image links](#image-links-image-links-66) — `https://make.wordpress.org/docs/style-guide/linking/image-links/`
+- [Link text](#link-text-link-text-67) — `https://make.wordpress.org/docs/style-guide/linking/link-text/`
+- [Developer content](#developer-content-developer-content-68) — `https://make.wordpress.org/docs/style-guide/developer-content/`
+- [Code examples](#code-examples-code-examples-69) — `https://make.wordpress.org/docs/style-guide/developer-content/code-examples/`
+- [Code in text](#code-in-text-code-in-text-70) — `https://make.wordpress.org/docs/style-guide/developer-content/code-in-text/`
+- [Coding standards](#coding-standards-coding-standards-71) — `https://make.wordpress.org/docs/style-guide/developer-content/coding-standards/`
+- [Command-line syntax](#command-line-syntax-command-line-syntax-72) — `https://make.wordpress.org/docs/style-guide/developer-content/command-line-syntax/`
+- [Placeholders](#placeholders-placeholders-73) — `https://make.wordpress.org/docs/style-guide/developer-content/placeholders/`
+- [UI elements and interaction](#ui-elements-and-interaction-ui-elements-74) — `https://make.wordpress.org/docs/style-guide/developer-content/ui-elements/`
+- [Word list and usage dictionary](#word-list-and-usage-dictionary-word-list-75) — `https://make.wordpress.org/docs/style-guide/word-list/`
+- [Numbers](#numbers-numbers-76) — `https://make.wordpress.org/docs/style-guide/word-list/numbers/`
+- [Symbols](#symbols-symbols-77) — `https://make.wordpress.org/docs/style-guide/word-list/symbols/`
+- [A](#a-a-78) — `https://make.wordpress.org/docs/style-guide/word-list/a/`
+- [B](#b-b-79) — `https://make.wordpress.org/docs/style-guide/word-list/b/`
+- [C](#c-c-80) — `https://make.wordpress.org/docs/style-guide/word-list/c/`
+- [D](#d-d-81) — `https://make.wordpress.org/docs/style-guide/word-list/d/`
+- [E](#e-e-82) — `https://make.wordpress.org/docs/style-guide/word-list/e/`
+- [F](#f-f-83) — `https://make.wordpress.org/docs/style-guide/word-list/f/`
+- [G](#g-g-84) — `https://make.wordpress.org/docs/style-guide/word-list/g/`
+- [H](#h-h-85) — `https://make.wordpress.org/docs/style-guide/word-list/h/`
+- [I](#i-i-86) — `https://make.wordpress.org/docs/style-guide/word-list/i/`
+- [J](#j-j-87) — `https://make.wordpress.org/docs/style-guide/word-list/j/`
+- [K](#k-k-88) — `https://make.wordpress.org/docs/style-guide/word-list/k/`
+- [L](#l-l-89) — `https://make.wordpress.org/docs/style-guide/word-list/l/`
+- [M](#m-m-90) — `https://make.wordpress.org/docs/style-guide/word-list/m/`
+- [N](#n-n-91) — `https://make.wordpress.org/docs/style-guide/word-list/n/`
+- [O](#o-o-92) — `https://make.wordpress.org/docs/style-guide/word-list/o/`
+- [P](#p-p-93) — `https://make.wordpress.org/docs/style-guide/word-list/p/`
+- [Q](#q-q-94) — `https://make.wordpress.org/docs/style-guide/word-list/q/`
+- [R](#r-r-95) — `https://make.wordpress.org/docs/style-guide/word-list/r/`
+- [S](#s-s-96) — `https://make.wordpress.org/docs/style-guide/word-list/s/`
+- [T](#t-t-97) — `https://make.wordpress.org/docs/style-guide/word-list/t/`
+- [U](#u-u-98) — `https://make.wordpress.org/docs/style-guide/word-list/u/`
+- [V](#v-v-99) — `https://make.wordpress.org/docs/style-guide/word-list/v/`
+- [W](#w-w-100) — `https://make.wordpress.org/docs/style-guide/word-list/w/`
+- [X](#x-x-101) — `https://make.wordpress.org/docs/style-guide/word-list/x/`
+- [Y](#y-y-102) — `https://make.wordpress.org/docs/style-guide/word-list/y/`
+- [Z](#z-z-103) — `https://make.wordpress.org/docs/style-guide/word-list/z/`
+- [WordPress Glossary](#wordpress-glossary-wordpress-glossary-104) — `https://wordpress.org/documentation/article/wordpress-glossary/`
 
 ---
 
-<span id="introduction-page-0"></span>
+<span id="introduction-style-guide-0"></span>
 ## Introduction
 
 **Source:** https://make.wordpress.org/docs/style-guide/
@@ -182,7 +188,7 @@ Following are some additional technical style guides:
 
 ---
 
-<span id="changelog-page-1"></span>
+<span id="changelog-changelog-1"></span>
 ## Changelog
 
 **Source:** https://make.wordpress.org/docs/style-guide/welcome/changelog/
@@ -214,7 +220,7 @@ This section shows recent updates and changes to the WordPress Style Guide.
 
 ---
 
-<span id="highlights-page-2"></span>
+<span id="highlights-highlights-2"></span>
 ## Highlights
 
 **Source:** https://make.wordpress.org/docs/style-guide/welcome/highlights/
@@ -331,7 +337,7 @@ For more information about guidelines or topics, follow the links.
 
 ---
 
-<span id="general-guidelines-page-3"></span>
+<span id="general-guidelines-general-guidelines-3"></span>
 ## General guidelines
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/
@@ -344,7 +350,7 @@ This section provides general guidelines for writing WordPress documentation.
 
 ---
 
-<span id="accessibility-page-4"></span>
+<span id="accessibility-accessibility-4"></span>
 ## Accessibility
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/accessibility/
@@ -494,7 +500,7 @@ For more information, see [UI elements and interaction](https://make.wordpress.o
 
 ---
 
-<span id="document-structure-page-5"></span>
+<span id="document-structure-document-structure-5"></span>
 ## Document structure
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/document-structure/
@@ -546,7 +552,7 @@ For more information, see [Accessibility](https://make.wordpress.org/docs/style-
 
 ---
 
-<span id="external-sources-page-6"></span>
+<span id="external-sources-external-sources-6"></span>
 ## External sources
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/external-sources/
@@ -619,7 +625,7 @@ or have the rights to it.
 
 ---
 
-<span id="facts-and-claims-page-7"></span>
+<span id="facts-and-claims-facts-claims-7"></span>
 ## Facts and claims
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/facts-claims/
@@ -656,7 +662,7 @@ unless explicitly specified.
 
 ---
 
-<span id="style-voice-and-tone-page-8"></span>
+<span id="style-voice-and-tone-style-voice-tone-8"></span>
 ## Style, voice, and tone
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/style-voice-tone/
@@ -801,7 +807,7 @@ in the array. It returns the original array.
 
 ---
 
-<span id="writing-documentation-for-an-international-audience-page-9"></span>
+<span id="writing-documentation-for-an-international-audience-global-audience-9"></span>
 ## Writing documentation for an international audience
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/global-audience/
@@ -904,7 +910,7 @@ translation.
 
 ---
 
-<span id="writing-inclusive-documentation-page-10"></span>
+<span id="writing-inclusive-documentation-inclusivity-10"></span>
 ## Writing inclusive documentation
 
 **Source:** https://make.wordpress.org/docs/style-guide/general-guidelines/inclusivity/
@@ -1070,7 +1076,7 @@ For more information, see [Accessibility](https://make.wordpress.org/docs/style-
 
 ---
 
-<span id="language-and-grammar-page-11"></span>
+<span id="language-and-grammar-language-grammar-11"></span>
 ## Language and grammar
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/
@@ -1083,7 +1089,7 @@ This section provides language and grammar guidelines for writing WordPress docu
 
 ---
 
-<span id="abbreviations-page-12"></span>
+<span id="abbreviations-abbreviations-12"></span>
 ## Abbreviations
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/abbreviations/
@@ -1219,7 +1225,7 @@ before the _s_) is not used.
 
 ---
 
-<span id="articles-a-an-the-page-13"></span>
+<span id="articles-a-an-the-articles-13"></span>
 ## Articles (a, an, the)
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/articles/
@@ -1273,7 +1279,7 @@ For more information, see [Abbreviations](https://make.wordpress.org/docs/style-
 
 ---
 
-<span id="capitalization-page-14"></span>
+<span id="capitalization-capitalization-14"></span>
 ## Capitalization
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/capitalization/
@@ -1415,7 +1421,7 @@ are:
 
 ---
 
-<span id="clauses-page-15"></span>
+<span id="clauses-clauses-15"></span>
 ## Clauses
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/clauses/
@@ -1472,7 +1478,7 @@ about/accessibility/.
 
 ---
 
-<span id="contractions-page-16"></span>
+<span id="contractions-contractions-16"></span>
 ## Contractions
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/contractions/
@@ -1564,7 +1570,7 @@ using these in documentation.
 
 ---
 
-<span id="direct-and-indirect-speech-page-17"></span>
+<span id="direct-and-indirect-speech-direct-indirect-speech-17"></span>
 ## Direct and indirect speech
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/direct-indirect-speech/
@@ -1622,7 +1628,7 @@ speech (paraphrased):** The developer _asserted_ that this API is the newest ver
 
 ---
 
-<span id="grammatical-person-page-18"></span>
+<span id="grammatical-person-grammatical-person-18"></span>
 ## Grammatical person
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/grammatical-person/
@@ -1710,7 +1716,7 @@ central location for community conversations and organization. [https://wordpres
 
 ---
 
-<span id="nouns-page-19"></span>
+<span id="nouns-nouns-19"></span>
 ## Nouns
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/nouns/
@@ -1778,7 +1784,7 @@ Don’t use verbs as nouns or nouns as verbs.
 
 ---
 
-<span id="plurals-page-20"></span>
+<span id="plurals-plurals-20"></span>
 ## Plurals
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/plurals/
@@ -1878,7 +1884,7 @@ errors in your databases.
 
 ---
 
-<span id="possessives-page-21"></span>
+<span id="possessives-possessives-21"></span>
 ## Possessives
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/possessives/
@@ -1961,7 +1967,7 @@ are numerous.
 
 ---
 
-<span id="prefixes-and-suffixes-page-22"></span>
+<span id="prefixes-and-suffixes-prefixes-suffixes-22"></span>
 ## Prefixes and suffixes
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/prefixes-suffixes/
@@ -2003,7 +2009,7 @@ a prefix or suffix to a word is called _affixing_.
 
 ---
 
-<span id="prepositions-page-23"></span>
+<span id="prepositions-prepositions-23"></span>
 ## Prepositions
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/prepositions/
@@ -2048,7 +2054,7 @@ to read and interpret.
 
 ---
 
-<span id="pronouns-page-24"></span>
+<span id="pronouns-pronouns-24"></span>
 ## Pronouns
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/pronouns/
@@ -2248,7 +2254,7 @@ in sentences.
 
 ---
 
-<span id="tense-page-25"></span>
+<span id="tense-tense-25"></span>
 ## Tense
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/tense/
@@ -2297,7 +2303,7 @@ single consistent API and user experience. if you select it.
 
 ---
 
-<span id="verbs-page-26"></span>
+<span id="verbs-verbs-26"></span>
 ## Verbs
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/verbs/
@@ -2365,7 +2371,7 @@ within a sentence.
 
 ---
 
-<span id="voice-page-27"></span>
+<span id="voice-voice-27"></span>
 ## Voice
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/voice/
@@ -2432,7 +2438,7 @@ Passive voice can be used when:
 
 ---
 
-<span id="word-choice-page-28"></span>
+<span id="word-choice-word-choice-28"></span>
 ## Word choice
 
 **Source:** https://make.wordpress.org/docs/style-guide/language-grammar/word-choice/
@@ -2561,7 +2567,7 @@ a definition that is different from its widely used meaning, explain it with con
 
 ---
 
-<span id="punctuation-page-29"></span>
+<span id="punctuation-punctuation-29"></span>
 ## Punctuation
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/
@@ -2600,7 +2606,7 @@ the rendered output.
 
 ---
 
-<span id="apostrophes-page-30"></span>
+<span id="apostrophes-apostrophes-30"></span>
 ## Apostrophes
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/apostrophes/
@@ -2708,7 +2714,7 @@ For more information, see [Possessives](https://make.wordpress.org/docs/style-gu
 
 ---
 
-<span id="colons-page-31"></span>
+<span id="colons-colons-31"></span>
 ## Colons
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/colons/
@@ -2818,7 +2824,7 @@ and [Code in text](https://make.wordpress.org/docs/style-guide/developer-content
 
 ---
 
-<span id="commas-page-32"></span>
+<span id="commas-commas-32"></span>
 ## Commas
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/commas/
@@ -3005,7 +3011,7 @@ in the terminal.
 
 ---
 
-<span id="dashes-page-33"></span>
+<span id="dashes-dashes-33"></span>
 ## Dashes
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/dashes/
@@ -3195,7 +3201,7 @@ Windows, macOS, or Linux.
 
 ---
 
-<span id="ellipses-page-34"></span>
+<span id="ellipses-ellipses-34"></span>
 ## Ellipses
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/ellipses/
@@ -3320,7 +3326,7 @@ spoken language tone. Avoid using suspension points in your documentation.
 
 ---
 
-<span id="exclamation-points-page-35"></span>
+<span id="exclamation-points-exclamation-points-35"></span>
 ## Exclamation points
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/exclamation-points/
@@ -3340,7 +3346,7 @@ such as _**Warning**, **Note**,_ or _**Caution**_.
 
 ---
 
-<span id="hyphens-page-36"></span>
+<span id="hyphens-hyphens-36"></span>
 ## Hyphens
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/hyphens/
@@ -3519,7 +3525,7 @@ Don’t use hyphens and dashes interchangeably. For more information, see [Dashe
 
 ---
 
-<span id="parentheses-page-37"></span>
+<span id="parentheses-parentheses-37"></span>
 ## Parentheses
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/parentheses/
@@ -3569,7 +3575,7 @@ provide emphasis for parenthetical phrases.
 
 ---
 
-<span id="periods-page-38"></span>
+<span id="periods-periods-38"></span>
 ## Periods
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/periods/
@@ -3715,7 +3721,7 @@ For more information, see [Text associated with images](https://make.wordpress.o
 
 ---
 
-<span id="question-marks-page-39"></span>
+<span id="question-marks-question-marks-39"></span>
 ## Question marks
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/question-marks/
@@ -3743,7 +3749,7 @@ Do you want to continue?”
 
 ---
 
-<span id="quotation-marks-page-40"></span>
+<span id="quotation-marks-quotation-marks-40"></span>
 ## Quotation marks
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/quotation-marks/
@@ -3837,7 +3843,7 @@ mean?’ as he hurriedly tried to fix it.”
 
 ---
 
-<span id="semicolons-page-41"></span>
+<span id="semicolons-semicolons-41"></span>
 ## Semicolons
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/semicolons/
@@ -3959,7 +3965,7 @@ with performing such installations:
 
 ---
 
-<span id="slashes-page-42"></span>
+<span id="slashes-slashes-42"></span>
 ## Slashes
 
 **Source:** https://make.wordpress.org/docs/style-guide/punctuation/slashes/
@@ -4117,7 +4123,7 @@ For more information, see [Dates and times](https://make.wordpress.org/docs/styl
 
 ---
 
-<span id="formatting-page-43"></span>
+<span id="formatting-formatting-43"></span>
 ## Formatting
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/
@@ -4130,7 +4136,7 @@ This section provides formatting guidelines for writing WordPress documentation.
 
 ---
 
-<span id="dates-and-times-page-44"></span>
+<span id="dates-and-times-dates-times-44"></span>
 ## Dates and times
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/dates-times/
@@ -4359,7 +4365,7 @@ For example, _Fall 2021_.
 
 ---
 
-<span id="examples-and-scenarios-page-45"></span>
+<span id="examples-and-scenarios-examples-45"></span>
 ## Examples and scenarios
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/examples/
@@ -4493,7 +4499,7 @@ Instead, use the following fictional street address:
 
 ---
 
-<span id="filenames-file-formats-and-types-page-46"></span>
+<span id="filenames-file-formats-and-types-filenames-46"></span>
 ## Filenames, file formats, and types
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/filenames/
@@ -4633,7 +4639,7 @@ to use:
 
 ---
 
-<span id="footnotes-page-47"></span>
+<span id="footnotes-footnotes-47"></span>
 ## Footnotes
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/footnotes/
@@ -4666,15 +4672,18 @@ number. Use the symbols: *, †, ‡, §, ‖, ¶ – preferably in that order.
 
 ---
 
-<span id="headings-and-titles-page-48"></span>
+<span id="headings-and-titles-headings-48"></span>
 ## Headings and titles
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/headings/
 
 
+> **EMPTY UPSTREAM EXPORT**: WordPress.org serves this page's `?output_format=md` export with no body. The rule text is on the live page, which stays canonical: https://make.wordpress.org/docs/style-guide/formatting/headings/
+
+
 ---
 
-<span id="key-terms-page-49"></span>
+<span id="key-terms-key-terms-49"></span>
 ## Key terms
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/key-terms/
@@ -4694,7 +4703,7 @@ such as when introducing or discussing a new concept or a new word, use italics.
  **Not recommended:** An administrator’s tool of sorts, “phpMyAdmin” is a PHPPHP
 PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source
 general-purpose scripting language that is especially suited for web development
-and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 script meant for giving users the ability to interact with their MySQLMySQL MySQL
 is a relational database management system. A database is a structured collection
 of data where content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/)
@@ -4703,7 +4712,7 @@ databases.
  **Not recommended:** An administrator’s tool of sorts, **phpMyAdmin** is a PHPPHP
 PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source
 general-purpose scripting language that is especially suited for web development
-and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 script meant for giving users the ability to interact with their MySQLMySQL MySQL
 is a relational database management system. A database is a structured collection
 of data where content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/)
@@ -4712,7 +4721,7 @@ databases.
  **Recommended:** An administrator’s tool of sorts, _phpMyAdmin_ is a PHPPHP PHP(
 recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source 
 general-purpose scripting language that is especially suited for web development
-and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 script meant for giving users the ability to interact with their MySQLMySQL MySQL
 is a relational database management system. A database is a structured collection
 of data where content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/)
@@ -4720,7 +4729,7 @@ databases.
 
 ---
 
-<span id="lists-page-50"></span>
+<span id="lists-lists-50"></span>
 ## Lists
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/lists/
@@ -5085,7 +5094,7 @@ there, changing them:
 
 ---
 
-<span id="media-page-51"></span>
+<span id="media-media-51"></span>
 ## Media
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/media/
@@ -5310,7 +5319,7 @@ For more information about image accessibility, see the following resources:
 
 ---
 
-<span id="notices-page-52"></span>
+<span id="notices-notices-52"></span>
 ## Notices
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/notices/
@@ -5380,7 +5389,7 @@ you can supersede the aforementioned formatting style.
 
 ---
 
-<span id="numbers-page-53"></span>
+<span id="numbers-numbers-53"></span>
 ## Numbers
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/numbers/
@@ -5732,15 +5741,18 @@ use abbreviations, follow these guidelines:
 
 ---
 
-<span id="obsolete-content-page-54"></span>
+<span id="obsolete-content-obsolete-content-54"></span>
 ## Obsolete content
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/obsolete-content/
 
 
+> **EMPTY UPSTREAM EXPORT**: WordPress.org serves this page's `?output_format=md` export with no body. The rule text is on the live page, which stays canonical: https://make.wordpress.org/docs/style-guide/formatting/obsolete-content/
+
+
 ---
 
-<span id="phone-numbers-page-55"></span>
+<span id="phone-numbers-phone-numbers-55"></span>
 ## Phone numbers
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/phone-numbers/
@@ -5794,7 +5806,7 @@ with spaces.
 
 ---
 
-<span id="procedures-and-instructions-page-56"></span>
+<span id="procedures-and-instructions-procedures-56"></span>
 ## Procedures and instructions
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/procedures/
@@ -6004,7 +6016,7 @@ Avoid repeating procedures. Instead, reference those procedures and link to them
 
 ---
 
-<span id="tables-page-57"></span>
+<span id="tables-tables-57"></span>
 ## Tables
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/tables/
@@ -6186,7 +6198,7 @@ or link to its parent heading or subheading link targets.
 
 ---
 
-<span id="text-formatting-page-58"></span>
+<span id="text-formatting-text-58"></span>
 ## Text formatting
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/text/
@@ -6297,7 +6309,7 @@ WordCamp CentralWordCamp Central Website for all WordCamp activities globally. [
  If you see the error message, “Executable not found.” quit and restart the terminal. |  
  |  Filename extensions |  All lowercase. See [Filenames](https://make.wordpress.org/docs/style-guide/formatting/filenames/) |  `.css``.php` |  
  |  Filenames |  All lowercase. See [Filenames](https://make.wordpress.org/docs/style-guide/formatting/filenames/). |  `new-cache.php``wp-settings-1.php` |  
- |  Key terms |  Italicize the first mention of a new term. See [Key terms](https://make.wordpress.org/docs/style-guide/formatting/key-terms/). |  An administrator’s tool of sorts, _phpMyAdmin_ is a PHPPHP PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source general-purpose scripting language that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php) script meant for giving users the ability to interact with their MySQLMySQL MySQL is a relational database management system. A database is a structured collection of data where content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/) databases. |  
+ |  Key terms |  Italicize the first mention of a new term. See [Key terms](https://make.wordpress.org/docs/style-guide/formatting/key-terms/). |  An administrator’s tool of sorts, _phpMyAdmin_ is a PHPPHP PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source general-purpose scripting language that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php) script meant for giving users the ability to interact with their MySQLMySQL MySQL is a relational database management system. A database is a structured collection of data where content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/) databases. |  
  |  Markup language elements (tags) |  Use bold text in code font. Capitalization varies. |  **`<link>`****`<!DOCTYPE html>`** |  
  |  Mathematical constants and variables |  Use italics. |  _x/y + z = 4_ |  
  |  Placeholder variables |  Use italicized code text. See [Placeholders](https://make.wordpress.org/docs/style-guide/developer-content/placeholders/). |  `EMAIL_ADDRESS``PHONE_NUMBER` |  
@@ -6313,7 +6325,7 @@ sentence-ending punctuation and the first character of the next sentence.
 
 ---
 
-<span id="trademarks-page-59"></span>
+<span id="trademarks-trademarks-59"></span>
 ## Trademarks
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/trademarks/
@@ -6360,7 +6372,7 @@ For more information about possessive forms of trademarks, see [Company-, produc
 
 ---
 
-<span id="units-of-measurement-page-60"></span>
+<span id="units-of-measurement-units-of-measurement-60"></span>
 ## Units of measurement
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/units-of-measurement/
@@ -6457,7 +6469,7 @@ for more information.
 
 ---
 
-<span id="words-as-words-page-61"></span>
+<span id="words-as-words-words-as-words-61"></span>
 ## Words as words
 
 **Source:** https://make.wordpress.org/docs/style-guide/formatting/words-as-words/
@@ -6506,7 +6518,7 @@ or the _s_.
 
 ---
 
-<span id="linking-page-62"></span>
+<span id="linking-linking-62"></span>
 ## Linking
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/
@@ -6519,7 +6531,7 @@ This section provides linking guidelines for writing WordPress documentation.
 
 ---
 
-<span id="cross-references-page-63"></span>
+<span id="cross-references-cross-references-63"></span>
 ## Cross-references
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/cross-references/
@@ -6656,7 +6668,7 @@ linking from.
 
 ---
 
-<span id="external-links-page-64"></span>
+<span id="external-links-external-links-64"></span>
 ## External links
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/external-links/
@@ -6712,7 +6724,7 @@ server. For more information, see Links to pages on a different domain or server
 
 ---
 
-<span id="headings-as-link-targets-page-65"></span>
+<span id="headings-as-link-targets-heading-targets-65"></span>
 ## Headings as link targets
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/heading-targets/
@@ -6912,7 +6924,7 @@ to have templated posts, to simplify the concept. template files {:#custom_templ
 
 ---
 
-<span id="image-links-page-66"></span>
+<span id="image-links-image-links-66"></span>
 ## Image links
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/image-links/
@@ -6950,7 +6962,7 @@ Insert the URL in the `src` attribute of the `<img>` element:
 
 ---
 
-<span id="link-text-page-67"></span>
+<span id="link-text-link-text-67"></span>
 ## Link text
 
 **Source:** https://make.wordpress.org/docs/style-guide/linking/link-text/
@@ -7068,7 +7080,7 @@ Announcements](https://wordpress.org/news/)`.
 
 ---
 
-<span id="developer-content-page-68"></span>
+<span id="developer-content-developer-content-68"></span>
 ## Developer content
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/
@@ -7081,7 +7093,7 @@ This section provides developer content guidelines for writing WordPress documen
 
 ---
 
-<span id="code-examples-page-69"></span>
+<span id="code-examples-code-examples-69"></span>
 ## Code examples
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/code-examples/
@@ -7186,7 +7198,7 @@ Code example] For information on other methods, see the [Code reference](https:/
 
 ---
 
-<span id="code-in-text-page-70"></span>
+<span id="code-in-text-code-in-text-70"></span>
 ## Code in text
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/code-in-text/
@@ -7353,7 +7365,7 @@ For more information about coding standards for WordPress, see [Coding standards
 
 ---
 
-<span id="coding-standards-page-71"></span>
+<span id="coding-standards-coding-standards-71"></span>
 ## Coding standards
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/coding-standards/
@@ -7393,7 +7405,7 @@ The coding standard guides for WordPress are available in the [WordPress coding 
 
 ---
 
-<span id="command-line-syntax-page-72"></span>
+<span id="command-line-syntax-command-line-syntax-72"></span>
 ## Command-line syntax
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/command-line-syntax/
@@ -7637,7 +7649,7 @@ For more information about explaining placeholders in output, see [Placeholders 
 
 ---
 
-<span id="placeholders-page-73"></span>
+<span id="placeholders-placeholders-73"></span>
 ## Placeholders
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/placeholders/
@@ -7913,7 +7925,7 @@ In this output:
 
 ---
 
-<span id="ui-elements-and-interaction-page-74"></span>
+<span id="ui-elements-and-interaction-ui-elements-74"></span>
 ## UI elements and interaction
 
 **Source:** https://make.wordpress.org/docs/style-guide/developer-content/ui-elements/
@@ -8590,7 +8602,7 @@ magnification of a screen, window, or a page.
 
 ---
 
-<span id="word-list-and-usage-dictionary-page-75"></span>
+<span id="word-list-and-usage-dictionary-word-list-75"></span>
 ## Word list and usage dictionary
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/
@@ -8606,7 +8618,7 @@ This section provides word usage guidelines for writing WordPress documentation.
 
 ---
 
-<span id="numbers-page-76"></span>
+<span id="numbers-numbers-76"></span>
 ## Numbers
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/numbers/
@@ -8647,7 +8659,7 @@ For more information, see [Abbreviations](https://make.wordpress.org/docs/style-
 
 ---
 
-<span id="symbols-page-77"></span>
+<span id="symbols-symbols-77"></span>
 ## Symbols
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/symbols/
@@ -8816,7 +8828,7 @@ It’s OK to use the plus sign in UI, tables, or headings where space is limited
 
 ---
 
-<span id="a-page-78"></span>
+<span id="a-a-78"></span>
 ## A
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/a/
@@ -9287,7 +9299,7 @@ For word usage of specific terms, see [The American Heritage Dictionary](https:/
 
 ---
 
-<span id="b-page-79"></span>
+<span id="b-b-79"></span>
 ## B
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/b/
@@ -9647,7 +9659,7 @@ For more information, see [Button and icon](https://make.wordpress.org/docs/styl
 
 ---
 
-<span id="c-page-80"></span>
+<span id="c-c-80"></span>
 ## C
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/c/
@@ -10182,7 +10194,7 @@ For word usage of specific terms, see [The American Heritage Dictionary](https:/
 
 ---
 
-<span id="d-page-81"></span>
+<span id="d-d-81"></span>
 ## D
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/d/
@@ -10663,7 +10675,7 @@ Avoid using. Instead, use _because of, caused by_, or a contextually relevant al
 
 ---
 
-<span id="e-page-82"></span>
+<span id="e-e-82"></span>
 ## E
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/e/
@@ -10972,7 +10984,7 @@ For more information, see [File interactions](https://make.wordpress.org/docs/st
 
 ---
 
-<span id="f-page-83"></span>
+<span id="f-f-83"></span>
 ## F
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/f/
@@ -11287,7 +11299,7 @@ Whenever possible, use a simpler term such as _features_ instead.
 
 ---
 
-<span id="g-page-84"></span>
+<span id="g-g-84"></span>
 ## G
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/g/
@@ -11604,7 +11616,7 @@ For more information, see [Referring to file types](https://make.wordpress.org/d
 
 ---
 
-<span id="h-page-85"></span>
+<span id="h-h-85"></span>
 ## H
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/h/
@@ -11897,7 +11909,7 @@ See also [link](https://make.wordpress.org/docs/style-guide/word-list/l/#link).
 
 ---
 
-<span id="i-page-86"></span>
+<span id="i-i-86"></span>
 ## I
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/i/
@@ -12273,7 +12285,7 @@ and [Possessives](https://make.wordpress.org/docs/style-guide/language-grammar/p
 
 ---
 
-<span id="j-page-87"></span>
+<span id="j-j-87"></span>
 ## J
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/j/
@@ -12420,7 +12432,7 @@ See also [alignment](https://make.wordpress.org/docs/style-guide/word-list/a/#al
 
 ---
 
-<span id="k-page-88"></span>
+<span id="k-k-88"></span>
 ## K
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/k/
@@ -12572,7 +12584,7 @@ OK to use in UNIX-related documentation.
 
 ---
 
-<span id="l-page-89"></span>
+<span id="l-l-89"></span>
 ## L
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/l/
@@ -12638,7 +12650,7 @@ database management system. A database is a structured collection of data where
 content, configuration and other options are stored. [https://www.mysql.com](https://www.mysql.com/),
 PHPPHP PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used 
 open source general-purpose scripting language that is especially suited for web
-development and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)_.
+development and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)_.
 Use uppercase.
 
 For more information about spelling out abbreviations, see [Abbreviations](https://make.wordpress.org/docs/style-guide/language-grammar/abbreviations/).
@@ -12958,7 +12970,7 @@ and [Procedures and instructions](https://make.wordpress.org/docs/style-guide/fo
 
 ---
 
-<span id="m-page-90"></span>
+<span id="m-m-90"></span>
 ## M
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/m/
@@ -13444,7 +13456,7 @@ Capitalize _M_ and use uppercase for _SQL_.
 
 ---
 
-<span id="n-page-91"></span>
+<span id="n-n-91"></span>
 ## N
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/n/
@@ -13630,7 +13642,7 @@ For the keypad, use _numeric keypad_. Don’t use _numerical keypad_ or _numeric
 
 ---
 
-<span id="o-page-92"></span>
+<span id="o-o-92"></span>
 ## O
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/o/
@@ -13774,8 +13786,7 @@ folder, or a similar target. Don’t use _open_ for menus and commands.
 
 Use _open_, not _opened_, to describe the open state, such as _an open folder_.
 
-For more information, see [Interaction verbs]https://make.wordpress.org/docs/style-
-guide/developer-content/ui-elements/#open).
+For more information, see [Interaction verbs](https://make.wordpress.org/docs/style-guide/developer-content/ui-elements/#open).
 
 See also [close](https://make.wordpress.org/docs/style-guide/word-list/c/#close).
 
@@ -13841,7 +13852,7 @@ Don’t use as a synonym for _type over_.
 
 ---
 
-<span id="p-page-93"></span>
+<span id="p-p-93"></span>
 ## P
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/p/
@@ -14053,7 +14064,7 @@ uppercase.
 Don’t use a filename extension to refer to a type of file. For example, use _PHPPHP
 PHP (recursive acronym for PHP: Hypertext Preprocessor) is a widely-used open source
 general-purpose scripting language that is especially suited for web development
-and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 file_ file rather than _.php file_.
 
 For more information, see [Referring to file types](https://make.wordpress.org/docs/style-guide/formatting/filenames/#referring-to-file-types).
@@ -14291,7 +14302,7 @@ For more information, see [Referring to file types](https://make.wordpress.org/d
 
 ---
 
-<span id="q-page-94"></span>
+<span id="q-q-94"></span>
 ## Q
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/q/
@@ -14341,7 +14352,7 @@ Don’t use _quote_ to refer to cited content. Instead, use _quotation_.
 
 ---
 
-<span id="r-page-95"></span>
+<span id="r-r-95"></span>
 ## R
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/r/
@@ -14453,18 +14464,18 @@ Don’t use _we recommend_ or _WordPress recommends_. Instead, use _recommended_
 
  **Not recommended:** We recommend to use PHPPHP PHP (recursive acronym for PHP:
 Hypertext Preprocessor) is a widely-used open source general-purpose scripting language
-that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 version 7.4 or greater.
 
  **Not recommended:** WordPress recommends to use PHPPHP PHP (recursive acronym 
 for PHP: Hypertext Preprocessor) is a widely-used open source general-purpose scripting
 language that is especially suited for web development and can be embedded into 
-HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 version 7.4 or greater.
 
  **Recommended:** It’s recommended to use PHPPHP PHP (recursive acronym for PHP:
 Hypertext Preprocessor) is a widely-used open source general-purpose scripting language
-that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/preface.php](https://www.php.net/manual/en/preface.php)
+that is especially suited for web development and can be embedded into HTML. [https://www.php.net/manual/en/index.php](https://www.php.net/manual/en/index.php)
 version 7.4 or greater.
 
  
@@ -14644,7 +14655,7 @@ One word. Not _run time_ or _run-time_.
 
 ---
 
-<span id="s-page-96"></span>
+<span id="s-s-96"></span>
 ## S
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/s/
@@ -15239,7 +15250,7 @@ Don’t use to refer to a _computer_ by itself.
 
 ---
 
-<span id="t-page-97"></span>
+<span id="t-t-97"></span>
 ## T
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/t/
@@ -15687,7 +15698,7 @@ misunderstood.
 
 ---
 
-<span id="u-page-98"></span>
+<span id="u-u-98"></span>
 ## U
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/u/
@@ -16127,7 +16138,7 @@ See also [UI](https://make.wordpress.org/docs/style-guide/word-list/u/?output_fo
 
 ---
 
-<span id="v-page-99"></span>
+<span id="v-v-99"></span>
 ## V
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/v/
@@ -16252,7 +16263,7 @@ For more information about spelling out abbreviations, see [Abbreviations](https
 
 ---
 
-<span id="w-page-100"></span>
+<span id="w-w-100"></span>
 ## W
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/w/
@@ -16650,7 +16661,7 @@ Don’t use as an abbreviation for _World Wide Web_. Instead use [web](https://m
 
 ---
 
-<span id="x-page-101"></span>
+<span id="x-x-101"></span>
 ## X
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/x/
@@ -16709,7 +16720,7 @@ For more information, see [Referring to file types](https://make.wordpress.org/d
 
 ---
 
-<span id="y-page-102"></span>
+<span id="y-y-102"></span>
 ## Y
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/y/
@@ -16757,7 +16768,7 @@ For more information, see [Referring to file types](https://make.wordpress.org/d
 
 ---
 
-<span id="z-page-103"></span>
+<span id="z-z-103"></span>
 ## Z
 
 **Source:** https://make.wordpress.org/docs/style-guide/word-list/z/
@@ -16825,7 +16836,7 @@ For more information, see [Interaction verbs](https://make.wordpress.org/docs/st
 
 ---
 
-<span id="wordpress-glossary-page-104"></span>
+<span id="wordpress-glossary-wordpress-glossary-104"></span>
 ## WordPress Glossary
 
 **Source:** https://wordpress.org/documentation/article/wordpress-glossary/
@@ -18512,7 +18523,7 @@ On the World Wide Web, relative URIs come in two forms:
 A **relative URI with an absolute path** is interpreted relative to the domain root:
 
     ```wp-block-preformatted
-     /images/icecream.jpg  http://domain.example/images/icecream.jpg
+     /images/icecream.jpg → http://domain.example/images/icecream.jpg
     ```
 
 A **relative URI with a relative path** is interpreted relative to the URL of the
@@ -18520,7 +18531,7 @@ current document. E.g., on the web page _http://domain.example/icecream/chocolat
 html_,
 
     ```wp-block-preformatted
-     strawberry.html  http://domain.example/icecream/strawberry.html
+     strawberry.html → http://domain.example/icecream/strawberry.html
     ```
 
 [Wikipedia: URI Resolution](http://en.wikipedia.org/wiki/Uniform_Resource_Identifier#URI_resolution)
@@ -19129,8 +19140,8 @@ Typically used in conjunction with [HTML](https://codex.wordpress.org/Glossary#H
 XML defines data and [HTML](https://codex.wordpress.org/Glossary#HTML) displays 
 that data.
 
- *  External links: [Extensible Markup Language (XML) Resources at W3C org](http://www.w3.org/XML)
-   [XML 4.0 FAQ](http://www.ucc.ie/xml), [Overview of SGML Resources at W3C org](http://www.w3.org/MarkUp/SGML/)
+ * External links: [Extensible Markup Language (XML) Resources at W3C org](http://www.w3.org/XML)
+   [The XML FAQ](https://xml.silmaril.ie/), [Overview of SGML Resources at W3C org](http://www.w3.org/MarkUp/SGML/)
 
 ## 󠀁[XML-RPC](https://wordpress.org/documentation/article/wordpress-glossary/?output_format=md#xml-rpc)󠁿
 
