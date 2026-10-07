@@ -22,7 +22,7 @@ the bug.
 | 0 the constraint that shapes everything | ADR 0007 |
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019 |
-| 3 backend resolution | ADR 0003, 0014 |
+| 3 backend resolution | ADR 0003, 0014, 0031 |
 | 4 gates | ADR 0002, 0009, 0010, 0023 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
@@ -208,6 +208,23 @@ where it read as an afterthought.
   query): resolving the newest nvm node cost more than entering the container.
   The runtime prefers the project's own `node_modules/.bin/graft` because that
   is the version the project declares.
+- **The backend is resolved once per command, and the entry point crosses the
+  boundary once** (ADR 0031). When the backend is a container, `main` re-invokes
+  the runtime inside it, with the argument vector unchanged, and *replaces* the
+  process: the exit status and the stdout/stderr split stay the inner runtime's
+  own, which is what the hooks read. Every step after that is an ordinary `exec`
+  at about 10 ms instead of its own `ddev exec` at 0.8–1.3 s. Measured on
+  `updatronix`, `doctor` went from 16 crossings to **2** and from 25.5–26.9 s to
+  **8.9 s**; the two remaining crossings are the probe that decides whether DDEV
+  is running, and the re-entry itself. Four output lines differ, and all four are
+  facts about *where* the runtime is running rather than about what it found —
+  the two root paths and the two backend labels. `help` is answered outside the
+  container: it crosses nothing, and needing DDEV up to print the usage text
+  would be a regression bought with a speedup. The `HARNESS_*` knobs are
+  forwarded explicitly, because `ddev exec` carries no arbitrary host variables
+  into the container; a knob read inside the runtime and not named at the entry
+  point would read as unset there, so the list is derived from the file by
+  `tests/test_runtime.py` rather than trusted.
 
 ### The code graph is part of the toolchain
 

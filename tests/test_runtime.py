@@ -96,27 +96,42 @@ class RuntimeTemplateTest(unittest.TestCase):
             defined - called, set(), f"defined but never called: {sorted(defined - called)}"
         )
 
+    # The liveness probe throws its output away and runs `true`, so neither flag
+    # has anything to do there: `-q` would suppress a banner nobody reads, and
+    # `--raw` guards against DDEV re-parsing the command, which has nothing to
+    # re-parse. Every *other* call site carries a command that matters.
+    DDEV_EXEC_PROBE = "ddev exec -- true"
+
+    def ddev_exec_payload_sites(self) -> list[str]:
+        """Every `ddev exec` call site that runs a command of its own."""
+        return [
+            line
+            for line in self.text.splitlines()
+            if "ddev exec" in line
+            and not line.lstrip().startswith("#")
+            and self.DDEV_EXEC_PROBE not in line
+        ]
+
     def test_ddev_exec_suppresses_its_failure_banner(self) -> None:
         # Without -q, every legitimate gate failure is preceded by
         # "Failed to execute command …", which reads as a broken environment
-        # rather than a failing check. Both call sites need it.
-        self.assertEqual(
-            self.text.count("ddev exec -q"),
-            2,
-            "both _ddev_exec and run_sh must pass -q to ddev exec",
-        )
+        # rather than a failing check. Every call site needs it, and the count
+        # is pinned so that adding one is a decision rather than an accident.
+        sites = self.ddev_exec_payload_sites()
+        self.assertEqual(len(sites), 3, f"one more ddev exec call site: {sites}")
+        for line in sites:
+            self.assertIn("ddev exec -q", line)
         self.assertNotIn("ddev exec -- bash", self.text)
 
     def test_ddev_exec_does_not_reinterpret_the_command(self) -> None:
         # Without --raw, DDEV re-parses the command through its own bash, which
         # has nounset on: `echo "${UNSET}"` failed with "unbound variable", a
         # `$-` reported DDEV's shell options, and `set +u` had no effect because
-        # the expansion had already happened. Both call sites need it.
-        self.assertEqual(
-            self.text.count("ddev exec -q --raw"),
-            2,
-            "both _ddev_exec and run_sh must pass --raw to ddev exec",
-        )
+        # the expansion had already happened. Every call site needs it.
+        sites = self.ddev_exec_payload_sites()
+        self.assertEqual(len(sites), 3, f"one more ddev exec call site: {sites}")
+        for line in sites:
+            self.assertIn("ddev exec -q --raw", line)
         self.assertNotIn("ddev exec -q -d", self.text)
 
     def test_container_dir_is_absolute(self) -> None:
@@ -860,6 +875,176 @@ class DoctorToolProbeTest(unittest.TestCase):
             self.skipTest("every probe tool is installed on this host")
         for line in missing:
             self.assertIn(line.split()[1], self.TOOLS)
+
+
+class ReEntryContractTest(unittest.TestCase):
+    """The entry point's knob list, derived from the file rather than trusted.
+
+    ADR 0031 forwards the `HARNESS_*` knobs explicitly, because `ddev exec` does
+    not carry arbitrary host variables into the container. The failure that list
+    exists to prevent is a knob *added later* and not named at the entry point:
+    inside the container it would read as unset while the host still exports it,
+    and the gate would quietly judge something else. So the list is checked
+    against the file, not against a second copy of itself.
+    """
+
+    TOKEN_RE = re.compile(r"\bHARNESS_[A-Z0-9_]+\b")
+
+    # Consumed on the outer side, and deliberately *not* forwarded: the inner
+    # runtime has to resolve to `host`, and `IS_DDEV_PROJECT` is its signal.
+    OUTER_ONLY = {"HARNESS_BACKEND"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+
+    def forwarded(self) -> set[str]:
+        block = self.text[self.text.index("local -a forward=") :]
+        return set(self.TOKEN_RE.findall(block[: block.index("\ndone\n")]))
+
+    def test_every_knob_the_runtime_reads_is_forwarded(self) -> None:
+        # Constants the runtime *defines* are not knobs anyone exports.
+        constants = {
+            match.group(1)
+            for line in self.text.splitlines()
+            if (match := re.match(r"^(HARNESS_[A-Z0-9_]+)=", line))
+        }
+        needed = set(self.TOKEN_RE.findall(self.text)) - constants - self.OUTER_ONLY
+        self.assertEqual(
+            needed - self.forwarded(),
+            set(),
+            "these are read inside the runtime but not forwarded into the "
+            "container, so they would read as unset there",
+        )
+
+    def test_help_is_answered_without_crossing(self) -> None:
+        # `help` crosses nothing, and needing DDEV up to print the usage text
+        # would be a regression bought with a speedup.
+        main = self.text[self.text.index("main() {") :]
+        guard = main[: main.index("case \"$command\" in\n\t\"\") usage")]
+        self.assertIn('"" | -h | --help | help) ;;', guard)
+        self.assertIn('*) _reenter_in_container "$@" ;;', guard)
+
+
+class ReEntryInvocationTest(unittest.TestCase):
+    """What the re-entry hands `ddev`: the argument vector and the environment.
+
+    The end-to-end proof is a real `doctor` against a real project (ADR 0031).
+    This is the part a fixture can hold without a container: that the argv goes
+    through unchanged — quotes and spaces included — and that the knobs arrive
+    inside, by way of a `ddev` stub first on PATH that records both.
+    """
+
+    CONTAINER_DIR = "/var/www/html/probe"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        body, _, _ = RUNTIME.read_text(encoding="utf-8").rpartition('main "$@"')
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.tmp.cleanup)
+        cls.root = Path(cls.tmp.name)
+        cls.lib = cls.root / "runtime.bash"
+        cls.lib.write_text(body, encoding="utf-8")
+
+        cls.bin = cls.root / "bin"
+        cls.bin.mkdir()
+        stub = cls.bin / "ddev"
+        stub.write_text(
+            "#!/usr/bin/env bash\n"
+            'printf "%s\\n" "$@" > "$DDEV_ARGV"\n',
+            encoding="utf-8",
+        )
+        stub.chmod(0o755)
+
+        cls.wp_root = cls.root / "site"
+        cls.wp_root.mkdir()
+        (cls.wp_root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+
+    def reenter(
+        self, *args: str, backend: str = "ddev", extra: dict | None = None
+    ) -> subprocess.CompletedProcess:
+        script = (
+            'source "$LIB"\n'
+            'WP_ROOT="$WP_ROOT_DIR"\n'
+            'PROJECT_CONTAINER_DIR="$CONTAINER_DIR"\n'
+            'BACKEND="$BACKEND_KIND"\n'
+            '_reenter_in_container "$@"\n'
+            'printf "did not re-enter\\n"\n'
+        )
+        env = dict(
+            os.environ,
+            PATH=f"{self.bin}:{os.environ['PATH']}",
+            LIB=str(self.lib),
+            WP_ROOT_DIR=str(self.wp_root),
+            CONTAINER_DIR=self.CONTAINER_DIR,
+            BACKEND_KIND=backend,
+            DDEV_ARGV=str(self.root / "ddev.argv"),
+        )
+        env["HARNESS_ZIP_KEEP"] = "1"
+        env.update(extra or {})
+        return subprocess.run(
+            ["bash", "-c", script, "reenter", *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=60,
+        )
+
+    def recorded(self, name: str) -> list[str]:
+        path = self.root / name
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_the_argument_vector_goes_through_unchanged(self) -> None:
+        args = ("lint:files", "a b.php", "it's.php", 'he"llo.php', "")
+        result = self.reenter(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.recorded("ddev.argv")[-len(args) :], list(args))
+        self.assertEqual(
+            self.recorded("ddev.argv")[:-len(args)],
+            [
+                "exec",
+                "-q",
+                "--raw",
+                "-d",
+                self.CONTAINER_DIR,
+                "--",
+                "env",
+                "IS_DDEV_PROJECT=1",
+                "HARNESS_ZIP_KEEP=1",
+                "bash",
+                f"{self.CONTAINER_DIR}/bin/harness",
+            ],
+        )
+
+    def test_every_forwarded_knob_reaches_the_argv(self) -> None:
+        # `ddev exec` carries no arbitrary host variables into the container, so
+        # the only way a knob gets in is by being named in the argv. That is the
+        # whole reason the list exists.
+        knobs = {
+            "HARNESS_MUTATION_BASE": "base",
+            "HARNESS_COVERAGE_TIMEOUT": "90",
+            "HARNESS_COUNTERFACTUAL_MAX": "3",
+            "HARNESS_COUNTERFACTUAL_LOCK_WAIT": "7",
+            "HARNESS_DIST_ARCHIVE": "vendor/v",
+            "HARNESS_ZIP_KEEP": "1",
+            "WP_MULTISITE": "1",
+        }
+        result = self.reenter("doctor", extra=knobs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = self.recorded("ddev.argv")
+        for name, value in knobs.items():
+            with self.subTest(knob=name):
+                self.assertIn(f"{name}={value}", argv)
+        self.assertIn("IS_DDEV_PROJECT=1", argv)
+
+    def test_a_non_container_backend_never_re_enters(self) -> None:
+        for backend in ("host", "local"):
+            with self.subTest(backend=backend):
+                (self.root / "ddev.argv").unlink(missing_ok=True)
+                result = self.reenter("doctor", backend=backend)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("did not re-enter", result.stdout)
+                self.assertEqual(self.recorded("ddev.argv"), [])
 
 
 class PackagingTest(unittest.TestCase):

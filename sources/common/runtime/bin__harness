@@ -213,6 +213,49 @@ has_tool() {
 	run_sh "command -v $(printf '%q' "$1") >/dev/null 2>&1"
 }
 
+# One crossing, not one per step.
+#
+# `detect_backend` already knows how to run without a container: `IS_DDEV_PROJECT`
+# is set inside the web container, so it returns `host` and every `run` becomes a
+# direct `exec`. That branch was written so a composer script calling back into
+# this runner would not nest a second `ddev exec` — and it is also the fastest
+# way to run the harness. Until now nothing on the outside used it, so every
+# `run` and `run_sh` paid for its own `ddev exec` at 0.8-1.3 s a time to run a
+# command that takes about 10 ms.
+#
+# So the entry point re-enters itself, once, with the argument vector unchanged.
+# Only the container backend re-enters: `local` and `host` are already there.
+#
+# Four output lines legitimately differ, and all four are facts about *where* the
+# runtime is running rather than about what it found: the two root paths and the
+# two backend labels. Nothing else may move.
+#
+# `HARNESS_*` is forwarded explicitly because `ddev exec` does not carry
+# arbitrary host variables into the container — the same reason `WP_MULTISITE` is
+# forwarded where it is read. A knob read inside the runtime and not named here
+# would be read as unset inside the container while the host still exports it,
+# which is the failure this list exists to prevent; `tests/test_runtime.py`
+# derives the list from the file rather than trusting it.
+_reenter_in_container() {
+	[[ "$BACKEND" == "ddev" ]] || return 0
+
+	# The inner runtime must resolve to `host`, so `HARNESS_BACKEND` is
+	# deliberately *not* forwarded — `IS_DDEV_PROJECT` is the signal that it is
+	# already inside. It goes first so the array is never empty.
+	local -a forward=(IS_DDEV_PROJECT=1)
+	local knob
+	for knob in HARNESS_MUTATION_BASE HARNESS_COVERAGE_TIMEOUT \
+		HARNESS_COUNTERFACTUAL_MAX HARNESS_COUNTERFACTUAL_LOCK_WAIT \
+		HARNESS_DIST_ARCHIVE HARNESS_ZIP_KEEP WP_MULTISITE; do
+		[[ -n "${!knob:-}" ]] || continue
+		forward+=("${knob}=${!knob}")
+	done
+
+	cd "$WP_ROOT"
+	exec ddev exec -q --raw -d "$PROJECT_CONTAINER_DIR" -- \
+		env "${forward[@]}" bash "$PROJECT_CONTAINER_DIR/bin/harness" "$@"
+}
+
 require_tool() {
 	if ! has_tool "$1"; then
 		fail "'$1' is not available in the '$BACKEND' backend.
@@ -3829,6 +3872,12 @@ EOF
 main() {
 	_init
 	local command="${1:-}"
+	# `help` and an empty command are answered here and cross nothing; every
+	# other command belongs inside the container, and gets there in one crossing.
+	case "$command" in
+	"" | -h | --help | help) ;;
+	*) _reenter_in_container "$@" ;;
+	esac
 	shift || true
 	case "$command" in
 	"") usage ;;
