@@ -481,6 +481,32 @@ _lint_paths() {
 	done
 }
 
+# PHP_CodeSniffer's cache file.
+#
+# PHPCS builds the cache key from the content of the files it checked, the
+# content of the rulesets that were loaded, the PHP version and the loaded
+# extensions (`Util/Cache.php`), and it revalidates every entry against
+# `md5_file` and the file's permissions on the way back in — so a changed file
+# or a changed ruleset cannot be answered from a stale entry. Both halves of
+# that were measured rather than assumed: the commit that added this records
+# the probe (edit a file, edit the ruleset, re-run warm, require the new
+# violation to appear).
+#
+# `.cache/` is gitignored in every project and excluded from the release
+# archive, so the file neither ships nor is committed. All three entry points
+# share the one file on purpose: the cache is per file, not per run, so the
+# staged-file lint warms the full lint and the full lint warms the staged-file
+# lint.
+PHPCS_CACHE_REL=".cache/phpcs.cache"
+
+
+# PHPCS writes the cache file itself but not the directory holding it, and
+# `.cache/` is not guaranteed to exist in a fresh checkout.
+_phpcs_cache_dir() {
+	mkdir -p "$PROJECT_ROOT/.cache"
+}
+
+
 cmd_lint_wpcs() {
 	local config
 	config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
@@ -490,7 +516,8 @@ cmd_lint_wpcs() {
 	while IFS= read -r line; do
 		[[ -n "$line" ]] && targets+=("$line")
 	done < <(_lint_paths)
-	run vendor/bin/phpcs --standard="$config" "${targets[@]}"
+	_phpcs_cache_dir
+	run vendor/bin/phpcs --standard="$config" --cache="$PHPCS_CACHE_REL" "${targets[@]}"
 }
 
 cmd_lint() {
@@ -505,7 +532,8 @@ cmd_lint() {
 	while IFS= read -r line; do
 		[[ -n "$line" ]] && lint_targets+=("$line")
 	done < <(_lint_paths)
-	run vendor/bin/phpcs --standard="$phpcs_config" "${lint_targets[@]}"
+	_phpcs_cache_dir
+	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" "${lint_targets[@]}"
 
 	step "PHPStan (${phpstan_config})"
 	local -a targets=()
@@ -539,7 +567,8 @@ cmd_lint_files() {
 	phpcs_config="$(_require_config 'PHP_CodeSniffer' .config/phpcs.xml phpcs.xml phpcs.xml.dist)"
 	_require_binary phpcs squizlabs/php_codesniffer
 	step "WPCS (${#} file(s))"
-	run vendor/bin/phpcs --standard="$phpcs_config" "$@"
+	_phpcs_cache_dir
+	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" "$@"
 }
 
 cmd_test_js() {

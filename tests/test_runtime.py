@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -706,6 +707,81 @@ class RuntimeTemplateTest(unittest.TestCase):
         # A `grep -q` that finds nothing is not a failure, but ddev says it is.
         self.assertIn("|| true", self.text)
         self.assertNotIn("grep -qix pcov'", self.text)
+
+
+class PhpcsCacheInvocationTest(unittest.TestCase):
+    """All three lint entry points hand PHP_CodeSniffer one shared cache file.
+
+    PHPCS's cache is per file — it revalidates every entry against `md5_file`
+    and the file's permissions on the way back in — so the three entry points
+    sharing `.cache/phpcs.cache` is the design rather than an accident: the
+    staged-file lint warms the full lint and back. What a structural test cannot
+    show is that the flag reaches the checker's argv on all three paths, or that
+    the directory it names exists before PHPCS tries to write into it, so this
+    renders the runtime into a fixture and puts a phpcs there that records what
+    it was called with instead of linting.
+    """
+
+    CACHE_FLAG = "--cache=.cache/phpcs.cache"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        root = site / "wp-content/plugins/fixture"
+        (root / "lib").mkdir(parents=True)
+        (root / "fixture.php").write_text(
+            "<?php\n/**\n * Plugin Name: Fixture\n * Requires PHP: 8.1\n"
+            " * Text Domain: fixture\n */\n",
+            encoding="utf-8",
+        )
+        (root / "lib/thing.php").write_text("<?php\n", encoding="utf-8")
+        self.root = root
+        sync_project(Project.load(root))
+        self.run_harness("doctor")  # a synced tree first, so the fixture is sane
+
+        # The rulesets the entry points insist on, and binaries that record
+        # their argv instead of doing the work. The redirect fails if `.cache/`
+        # is not there, so a green run is also the directory assertion.
+        (root / ".config").mkdir(parents=True, exist_ok=True)
+        (root / ".config/phpcs.xml").write_text(
+            "<?xml version='1.0'?><ruleset name='fixture'/>", encoding="utf-8"
+        )
+        (root / ".config/phpstan.neon").write_text("parameters:\n", encoding="utf-8")
+        for name in ("phpcs", "phpstan"):
+            binary = root / "vendor/bin" / name
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text(
+                "#!/usr/bin/env bash\n"
+                'printf "%s\\n" "$@" > ".cache/argv.$(basename "$0")"\n',
+                encoding="utf-8",
+            )
+            binary.chmod(0o755)
+
+    def run_harness(self, *args: str) -> subprocess.CompletedProcess:
+        env = dict(os.environ, HARNESS_BACKEND="host")
+        return subprocess.run(
+            [str(self.root / "bin/harness"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=env,
+        )
+
+    def recorded_argv(self, name: str) -> list[str]:
+        return (self.root / f".cache/argv.{name}").read_text().splitlines()
+
+    def test_every_entry_point_passes_the_shared_cache_flag(self) -> None:
+        for args in (("lint:wpcs",), ("lint",), ("lint:files", "lib/thing.php")):
+            with self.subTest(command=" ".join(args)):
+                # A fresh checkout has no `.cache/`, and PHPCS writes the file
+                # but not the directory holding it.
+                shutil.rmtree(self.root / ".cache", ignore_errors=True)
+                result = self.run_harness(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(self.CACHE_FLAG, self.recorded_argv("phpcs"))
 
 
 class PackagingTest(unittest.TestCase):
