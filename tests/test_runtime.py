@@ -1757,10 +1757,19 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
     JOURNAL = ".cache/counterfactual-journal"
     SOURCE = "inc/core.php"
 
-    def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        site = Path(tmp.name)
+    @classmethod
+    def setUpClass(cls) -> None:
+        # The tree every test starts from, built and validated **once**.
+        #
+        # The fixture is identical for all thirteen tests until a test seeds it,
+        # and `doctor` on the same tree is the same check however many times it
+        # runs — so it ran thirteen times, thirteen `bash` starts each parsing
+        # the 166 KB runtime, for nothing the first had not already said.
+        # Building it once and copying it per test keeps the check and removes
+        # the repetition.
+        cls._template = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls._template.cleanup)
+        site = Path(cls._template.name)
         (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
         root = site / "wp-content/plugins/fixture"
         (root / "inc").mkdir(parents=True)
@@ -1769,9 +1778,25 @@ class CounterfactualRecoveryBehaviourTest(unittest.TestCase):
             " * Text Domain: fixture\n */\n",
             encoding="utf-8",
         )
-        self.root = root
         sync_project(Project.load(root))
-        self.run_harness("doctor")  # a synced tree first, so the fixture is sane
+        # A synced tree first, so the fixture is sane.
+        subprocess.run(
+            [str(root / "bin/harness"), "doctor"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env=dict(os.environ, HARNESS_BACKEND="host"),
+        )
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name)
+        shutil.copytree(
+            Path(self._template.name) / "wp-content", self.site / "wp-content"
+        )
+        self.root = self.site / "wp-content/plugins/fixture"
 
     def run_harness(self, *args: str) -> subprocess.CompletedProcess:
         env = dict(os.environ, HARNESS_BACKEND="host")
