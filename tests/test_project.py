@@ -8,10 +8,14 @@ identity.
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from harness import project as project_module
+from harness import registry as registry_module
 from harness.project import (
     Project,
     ProjectError,
@@ -523,6 +527,64 @@ class ArchiveNameTest(ProjectFixture):
         (path / ".harness").mkdir(parents=True, exist_ok=True)
         (path / ".harness/archive").write_text("   \n", encoding="utf-8")
         self.assertEqual("", Project.load(path).archive_name)
+
+
+class GitMemoisationTest(unittest.TestCase):
+    """`_git` spawns once per `(root, args)`, not once per caller.
+
+    `Project.load` reads `origin` and `HEAD` with two `git` calls, and a single
+    generator command runs discovery more than once, so the same two processes
+    were spawned for the same directory over and over. "Two calls agree" would
+    prove nothing here — that is already true without a cache — so these count
+    the spawns, and pin the case a cache can get wrong: a failure that must stay
+    a failure, cached as `None` (and so as `""`) rather than retried.
+    """
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_a_failure_is_cached_rather_than_retried(self) -> None:
+        # Not a git repository, so both calls fail. Without the cache the second
+        # one spawns `git` again and fails again — for every later caller too.
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            first = project_module._git(self.root, "rev-parse", "--short", "HEAD")
+            second = project_module._git(self.root, "rev-parse", "--short", "HEAD")
+        self.assertIsNone(first)
+        self.assertIsNone(second)
+        self.assertEqual(run.call_count, 1)
+
+    def test_an_answer_is_cached_too(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.root),
+                "remote",
+                "add",
+                "origin",
+                "git@example.invalid:fixture.git",
+            ],
+            check=True,
+        )
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            first = project_module._git(self.root, "remote", "get-url", "origin")
+            second = project_module._git(self.root, "remote", "get-url", "origin")
+        self.assertEqual(first, "git@example.invalid:fixture.git")
+        self.assertEqual(first, second)
+        self.assertEqual(run.call_count, 1)
+
+    def test_the_registry_copy_is_memoised_as_well(self) -> None:
+        # `registry` carries its own copy of `_git` and answers the same question
+        # about the same directories during the replica scan.
+        with mock.patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            first = registry_module._git(self.root, "remote", "get-url", "origin")
+            second = registry_module._git(self.root, "remote", "get-url", "origin")
+        self.assertIsNone(first)
+        self.assertIsNone(second)
+        self.assertEqual(run.call_count, 1)
 
 
 if __name__ == "__main__":

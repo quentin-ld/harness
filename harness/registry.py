@@ -8,6 +8,7 @@ never silently written to.
 
 from __future__ import annotations
 
+import functools
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
@@ -43,6 +44,10 @@ class Replica:
     commit: str
 
 
+# Memoised for the same reason as `project._git`: this copy answers the same two
+# questions about the same directories, and the replica scan and the discovery
+# that precedes it run in one process. A failure is cached as `None` too.
+@functools.lru_cache(maxsize=None)
 def _git(root: Path, *args: str) -> str | None:
     try:
         result = subprocess.run(

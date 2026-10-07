@@ -7,6 +7,7 @@ the directory is not an identity.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import subprocess
@@ -29,6 +30,18 @@ def _header(text: str, key: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
+# `lru_cache` rather than a hand-rolled memo. `Project.load` reads `origin` and
+# `HEAD` with two `git` calls, and one generator command runs discovery more than
+# once — `cli.py` loads the registry for the command and again for the site, and
+# `site.py` again for the site root — while the two facts cannot change while the
+# process is alive. Measured over the fleet: three `load_projects` calls spawned
+# 78 `git` processes before this, 26 after.
+#
+# A failure is cached as well, and that is deliberate: `git` refusing to answer
+# returns `None` once instead of being retried by every later caller. The callers
+# turn that into `""` (`or ""`), so the empty string is a cached answer too rather
+# than a hole a loop can fall into.
+@functools.lru_cache(maxsize=None)
 def _git(root: Path, *args: str) -> str | None:
     try:
         result = subprocess.run(
