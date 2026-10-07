@@ -1942,10 +1942,37 @@ cmd_mutation() {
 	local suite="test"
 	[[ "$phpunit_config" == *integration* ]] && suite="integration"
 
-	# The changed lines are part of the key: both gates are diff-scoped, and they
-	# have to agree on what changed before they can agree on what to read.
+	# Nothing to mutate is not a failure, and a whole coverage pass to discover
+	# it is a pass wasted.
+	#
+	# Infection's own answer comes *after* it has consumed the report — "Could
+	# not find any modified files in the configured sources for the git filter"
+	# — which is 23.5 s and 12 container crossings measured on a clean tree, on
+	# every push that touches no PHP. `counterfactual` reads the diff first and
+	# returns early; this is the same early exit.
+	#
+	# It sits **here** and not at the top of the function. The infection binary
+	# and the `<coverage>` section are checked above it, and each exists so that
+	# a gate which cannot run at all fails loudly; above them, a push that
+	# touches no PHP would report green on a project whose mutation gate is
+	# broken.
+	#
+	# Containment, checked rather than assumed: `_code_paths` is a superset of
+	# the config's `source.directories` — it is what generated them (`updatronix`
+	# gives `updatronix.php uninstall.php index.php inc` against `["inc"]`) — so
+	# an empty diff here implies Infection's own filter matched nothing either.
+	local targets
+	targets="$(_changed_lines "$base")"
+	if [[ -z "$targets" ]]; then
+		info "no changed line in the mutation scope — nothing to mutate"
+		return 0
+	fi
+
+	# The changed lines are part of the shared pass's key: both gates are
+	# diff-scoped, and they have to agree on what changed before they can agree
+	# on what to read.
 	local changed
-	changed="$(printf '%s' "$(_changed_lines "$base")" | md5sum | cut -d' ' -f1)"
+	changed="$(printf '%s' "$targets" | md5sum | cut -d' ' -f1)"
 
 	step "Coverage (${phpunit_config}) — Infection will not run the tests itself"
 	# The pass is shared with `counterfactual` and keyed on the tree, so a push

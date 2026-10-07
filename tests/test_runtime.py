@@ -337,6 +337,31 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("vendor/bin/phpunit", producer)
         self.assertIn("the suite does not pass", producer)
 
+    def test_mutation_reads_the_diff_before_running_the_coverage_pass(self) -> None:
+        # A push that touches no PHP used to pay a whole coverage pass — 23.5 s
+        # measured, 12 container crossings — for Infection to answer "Could not
+        # find any modified files". The early exit is `counterfactual`'s; what
+        # is new here is its *place*.
+        body = self.mutation_command()
+        early = body.index("_changed_lines")
+        # After the two fail-fast checks: the infection binary and the
+        # `<coverage>` section both exist so that a gate which cannot run at all
+        # fails loudly, and above them a PHP-free push would report green on a
+        # project whose mutation gate is broken.
+        self.assertLess(
+            body.index("vendor/bin/infection"),
+            early,
+            "a missing infection binary must fail before the diff is consulted",
+        )
+        self.assertLess(
+            body.index("<coverage"),
+            early,
+            "a config with no coverage section must fail before the diff is read",
+        )
+        # And before the pass it exists to skip.
+        self.assertLess(early, body.index('_gate_coverage "'))
+        self.assertIn("nothing to mutate", body)
+
     def test_mutation_explains_a_run_with_nothing_to_mutate(self) -> None:
         # Infection fails the MSI threshold at 0% with "Improve your tests!"
         # when the diff touches no covered line. That blames the tests for a
