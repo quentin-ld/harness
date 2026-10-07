@@ -709,20 +709,28 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertNotIn("grep -qix pcov'", self.text)
 
 
-class PhpcsCacheInvocationTest(unittest.TestCase):
-    """All three lint entry points hand PHP_CodeSniffer one shared cache file.
+class PhpcsInvocationTest(unittest.TestCase):
+    """What the three lint entry points hand PHP_CodeSniffer.
 
-    PHPCS's cache is per file — it revalidates every entry against `md5_file`
-    and the file's permissions on the way back in — so the three entry points
-    sharing `.cache/phpcs.cache` is the design rather than an accident: the
-    staged-file lint warms the full lint and back. What a structural test cannot
-    show is that the flag reaches the checker's argv on all three paths, or that
-    the directory it names exists before PHPCS tries to write into it, so this
-    renders the runtime into a fixture and puts a phpcs there that records what
-    it was called with instead of linting.
+    Both flags are load-bearing for a different reason. `--cache` is per file —
+    PHPCS revalidates every entry against `md5_file` and the file's permissions
+    on the way back in — so the three entry points sharing `.cache/phpcs.cache`
+    is the design rather than an accident: the staged-file lint warms the full
+    lint and back. `--parallel` is a flag on a checker, so what it must not do
+    is change the answer, and equivalence is the whole of its risk.
+
+    A structural test cannot show that either flag reaches the checker's argv on
+    all three paths, or that the cache directory exists before PHPCS tries to
+    write into it, so this renders the runtime into a fixture and puts a phpcs
+    there that records what it was called with instead of linting.
     """
 
     CACHE_FLAG = "--cache=.cache/phpcs.cache"
+    PARALLEL_FLAG = "--parallel=" + re.search(
+        r"^PHPCS_PARALLEL=(\d+)", RUNTIME.read_text(encoding="utf-8"), re.MULTILINE
+    ).group(1)
+
+    COMMANDS = (("lint:wpcs",), ("lint",), ("lint:files", "lib/thing.php"))
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -774,7 +782,7 @@ class PhpcsCacheInvocationTest(unittest.TestCase):
         return (self.root / f".cache/argv.{name}").read_text().splitlines()
 
     def test_every_entry_point_passes_the_shared_cache_flag(self) -> None:
-        for args in (("lint:wpcs",), ("lint",), ("lint:files", "lib/thing.php")):
+        for args in self.COMMANDS:
             with self.subTest(command=" ".join(args)):
                 # A fresh checkout has no `.cache/`, and PHPCS writes the file
                 # but not the directory holding it.
@@ -782,6 +790,13 @@ class PhpcsCacheInvocationTest(unittest.TestCase):
                 result = self.run_harness(*args)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(self.CACHE_FLAG, self.recorded_argv("phpcs"))
+
+    def test_every_entry_point_passes_the_parallel_flag(self) -> None:
+        for args in self.COMMANDS:
+            with self.subTest(command=" ".join(args)):
+                result = self.run_harness(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(self.PARALLEL_FLAG, self.recorded_argv("phpcs"))
 
 
 class PackagingTest(unittest.TestCase):

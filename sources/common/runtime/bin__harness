@@ -499,6 +499,17 @@ _lint_paths() {
 # lint.
 PHPCS_CACHE_REL=".cache/phpcs.cache"
 
+# PHP_CodeSniffer analyses files in parallel with `--parallel=<n>`, off by
+# default. 4 is this fleet's machine: four physical cores — `cpu0`-`cpu3` are
+# one thread of each, `cpu4`-`cpu7` their siblings — where `nproc` reports 8.
+#
+# It is a constant rather than `nproc` on purpose. Reading `nproc` costs one
+# more container crossing per lint (0.8-1.3 s on the ddev backend) and a warm
+# PHPCS is 0.7 s, so the crossing to size the pool would cost more than the pool
+# saves. The `nproc`-versus-physical-cores question is Infection's, where the
+# pool serves one long run rather than being paid for on every lint.
+PHPCS_PARALLEL=4
+
 
 # PHPCS writes the cache file itself but not the directory holding it, and
 # `.cache/` is not guaranteed to exist in a fresh checkout.
@@ -517,7 +528,7 @@ cmd_lint_wpcs() {
 		[[ -n "$line" ]] && targets+=("$line")
 	done < <(_lint_paths)
 	_phpcs_cache_dir
-	run vendor/bin/phpcs --standard="$config" --cache="$PHPCS_CACHE_REL" "${targets[@]}"
+	run vendor/bin/phpcs --standard="$config" --cache="$PHPCS_CACHE_REL" --parallel="$PHPCS_PARALLEL" "${targets[@]}"
 }
 
 cmd_lint() {
@@ -533,7 +544,7 @@ cmd_lint() {
 		[[ -n "$line" ]] && lint_targets+=("$line")
 	done < <(_lint_paths)
 	_phpcs_cache_dir
-	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" "${lint_targets[@]}"
+	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" --parallel="$PHPCS_PARALLEL" "${lint_targets[@]}"
 
 	step "PHPStan (${phpstan_config})"
 	local -a targets=()
@@ -568,7 +579,7 @@ cmd_lint_files() {
 	_require_binary phpcs squizlabs/php_codesniffer
 	step "WPCS (${#} file(s))"
 	_phpcs_cache_dir
-	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" "$@"
+	run vendor/bin/phpcs --standard="$phpcs_config" --cache="$PHPCS_CACHE_REL" --parallel="$PHPCS_PARALLEL" "$@"
 }
 
 cmd_test_js() {
