@@ -587,5 +587,57 @@ class GitMemoisationTest(unittest.TestCase):
         self.assertEqual(run.call_count, 1)
 
 
+class TestLayerProseTest(unittest.TestCase):
+    """The one generated paragraph every project shares, read back from the source.
+
+    `_test_layer` returns the tests-and-anti-tautology section that `README.md`,
+    `AGENTS.md` and `workflow.md` all carry — thirty-nine files from two returns —
+    and until this test existed nothing read it. The theme branch cited
+    `(ADR 0009)`: a decision that lives in the generator's `docs/adr/` and in no
+    project, so a name with no log behind it for the only reader who ever sees it,
+    which `DESIGN.md` §0 forbids.
+
+    The assertion is on the *text*, not on a marker, because the marker is the
+    guard's job (`tests/test_no_generator_leak.py`) and this test's job is saying
+    what the sentence has to say. Drop a command name and the guard stays green.
+    """
+
+    def test_a_plugin_names_the_commands_it_has(self) -> None:
+        text = project_module._test_layer("plugin")
+        for command in (
+            "bin/harness test",
+            "bin/harness integration",
+            "bin/harness coverage",
+            "bin/harness test:js",
+            "bin/harness e2e",
+            "bin/check-test-antipatterns.php",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, text)
+
+    def test_a_theme_names_the_commands_that_do_nothing(self) -> None:
+        text = project_module._test_layer("theme")
+        for command in (
+            "test",
+            "integration",
+            "coverage",
+            "mutation",
+            "counterfactual",
+            "test:js",
+            "e2e",
+        ):
+            with self.subTest(command=command):
+                self.assertIn(command, text)
+        self.assertIn("exit 0", text)
+
+    def test_neither_branch_cites_a_decision_number(self) -> None:
+        # The rule the branch broke, stated where it broke: a number with nothing
+        # behind it is not traceability, it is a broken pointer that looks like
+        # one. Say the reason; the generator's ADR log is the generator's.
+        for kind in ("plugin", "theme"):
+            with self.subTest(kind=kind):
+                self.assertNotIn("ADR", project_module._test_layer(kind))
+
+
 if __name__ == "__main__":
     unittest.main()
