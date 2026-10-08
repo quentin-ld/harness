@@ -551,8 +551,14 @@ shows it:
 2. `./bin/harness sync --check` — `in sync` for thirteen and the site root.
 3. The D13 guard is green on both halves, and its two failure probes were run and
    recorded.
-4. `grep -rn 'ADR [0-9]\|docs/adr\|_DDEV\|the generator\|wp-harness' sources/
-   harness/project.py` — empty.
+4. The scan is clean **for every document the round owns**:
+   `tests/test_no_generator_leak.py`, both halves, is green. What remains outside
+   it is §5.1 — the generated code's own messages and comments — and §5.2 — this
+   repository's `docs/`, its ADRs, and the site control plane, all of which are
+   allowed to name the generator. The broad
+   `grep -rn 'ADR [0-9]\|docs/adr\|_DDEV\|the generator\|wp-harness' sources/`
+   is **not** empty and is not meant to be; a criterion nobody can satisfy is the
+   one that gets marked done anyway.
 5. `grep -l 'One paragraph on what this is' wp-content/{plugins,themes}/*/README.md`
    — empty; nine READMEs carry a real title and a first paragraph.
 6. D8–D12 fixed in their own projects, and `git -C <project> status -sb` shows
