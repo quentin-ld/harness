@@ -921,10 +921,14 @@ def _compat_rows(project: Project) -> str:
     exactly what WordPress.org's readme parser rejects, and the fleet has
     already shipped one wrong floor by hand (`docs/TEXT-TASKS.md`, P10).
     """
-    wp = f"- WordPress **{project.wp_min or '6.2'}+**"
-    if project.wp_tested:
-        wp += f" (tested up to **{project.wp_tested}**)"
-    rows = [wp, f"- PHP **{project.php_min or '8.1'}+**"]
+    rows: list[str] = []
+    if project.wp_min:
+        wp = f"- WordPress **{project.wp_min}+**"
+        if project.wp_tested:
+            wp += f" (tested up to **{project.wp_tested}**)"
+        rows.append(wp)
+    if project.php_min:
+        rows.append(f"- PHP **{project.php_min}+**")
     if project.version:
         rows.append(f"- Version **{project.version}**")
     return "\n".join(rows)

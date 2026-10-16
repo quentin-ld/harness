@@ -208,10 +208,26 @@ class CompatFactsTest(ProjectFixture):
         rows = Project.load(self.make_plugin()).facts("0.0.0")["PROJECT_COMPAT_ROWS"]
         self.assertNotIn("tested up to", rows)
 
-    def test_a_theme_gets_the_same_facts(self) -> None:
+    def test_a_theme_gets_the_facts_its_header_declares(self) -> None:
+        # The theme fixture declares a version and a PHP floor, and no
+        # WordPress floor — so there is no WordPress line to render.
         facts = Project.load(self.make_theme()).facts("0.0.0")
         self.assertEqual(facts["PROJECT_VERSION"], "2")
-        self.assertIn("- WordPress **6.2+**", facts["PROJECT_COMPAT_ROWS"])
+        self.assertIn("- PHP **8.2+**", facts["PROJECT_COMPAT_ROWS"])
+        self.assertNotIn("WordPress", facts["PROJECT_COMPAT_ROWS"])
+
+    def test_a_header_that_declares_no_floor_renders_no_line_for_it(self) -> None:
+        # `peashup-theme` and `holidayinarles-theme` declare `Version` in
+        # `style.css` and no floors at all. A requirements block that filled in
+        # a default would announce a WordPress version the project never
+        # claimed — the defect `docs/TEXT-TASKS.md` P10 found five themes
+        # carrying in `readme.txt`.
+        path = self.make_theme()
+        (path / "style.css").write_text(
+            "/*\nTheme Name: Bare\nVersion: 1.0\n*/\n", encoding="utf-8"
+        )
+        rows = Project.load(path).facts("0.0.0")["PROJECT_COMPAT_ROWS"]
+        self.assertEqual(rows, "- Version **1.0**")
 
 
 class PhpunitDirTest(ProjectFixture):
