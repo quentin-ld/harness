@@ -123,7 +123,7 @@ tests
 # `.harness` is declared once, above, in the tooling group with `.harness/`.
 # It stood here a second time, and `_apply_lines` appends every occurrence of a
 # missing line rather than a deduplicated set — so every project that received
-# this template fresh got `.harness` twice. S10 forbids a duplicate line.
+# this template fresh got `.harness` twice. A duplicate line is a defect.
 infection.json5
 workflow.md
 AGENTS.md
