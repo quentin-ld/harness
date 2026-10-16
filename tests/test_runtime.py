@@ -867,6 +867,97 @@ class PhpcsInvocationTest(unittest.TestCase):
                 self.assertIn(self.PARALLEL_FLAG, self.recorded_argv("phpcs"))
 
 
+class ReadmeCheckTest(unittest.TestCase):
+    """`bin/harness readme check` — the hand-typed facts, read back from the header.
+
+    The `compat` region is generated and cannot drift. The badges and
+    `readme.txt` are typed by a person, and nothing compared them until this
+    command existed: `docs/TEXT-TASKS.md` found a version badge at 1.1.5 while
+    the plugin was 1.2.0, and closed it by hand. This is the machine that keeps
+    it closed on the push, in the runtime, with no dependency on the generator.
+    """
+
+    HEADER = (
+        "<?php\n/**\n * Plugin Name: Fixture\n * Version: 1.2.0\n"
+        " * Requires at least: 6.2\n * Tested up to: 7.1\n * Requires PHP: 8.1\n"
+        " * Text Domain: fixture\n */\n"
+    )
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        site = Path(tmp.name)
+        (site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        self.root = site / "wp-content/plugins/fixture"
+        self.root.mkdir(parents=True)
+        (self.root / "fixture.php").write_text(self.HEADER, encoding="utf-8")
+        sync_project(Project.load(self.root))
+
+    def run_harness(self, *args: str) -> subprocess.CompletedProcess:
+        env = dict(os.environ, HARNESS_BACKEND="host")
+        return subprocess.run(
+            [str(self.root / "bin/harness"), *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=env,
+        )
+
+    def add_badge(self, slug: str, value: str) -> None:
+        readme = self.root / "README.md"
+        readme.write_text(
+            readme.read_text(encoding="utf-8")
+            + f"\n[![b](https://img.shields.io/badge/{slug}-{value}-21759b)]()\n",
+            encoding="utf-8",
+        )
+
+    def test_a_synced_project_has_no_findings(self) -> None:
+        # The skeleton seeds the compat region and sync fills it from the
+        # header, so a project with nothing hand-typed announces nothing wrong.
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("no findings", result.stdout)
+
+    def test_a_version_badge_left_behind_is_a_finding(self) -> None:
+        # The exact defect P11 found in updatronix.
+        self.add_badge("version", "1.1.5")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[DR5]", result.stderr)
+        self.assertIn("1.1.5", result.stderr)
+
+    def test_a_matching_badge_is_silent(self) -> None:
+        self.add_badge("version", "1.2.0")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_url_encoded_php_badge_compares(self) -> None:
+        # shields.io writes `8.1+` as `8.1%2B`. A check that read that literally
+        # would report drift on every project carrying a PHP badge.
+        self.add_badge("PHP", "8.1%2B")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_stable_tag_that_disagrees_is_a_finding(self) -> None:
+        (self.root / "readme.txt").write_text(
+            "=== Fixture ===\nStable tag: 1.1.0\nRequires at least: 6.2\n"
+            "Tested up to: 7.1\nRequires PHP: 8.1\n",
+            encoding="utf-8",
+        )
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[DR7]", result.stderr)
+
+    def test_a_missing_region_is_reported(self) -> None:
+        (self.root / "README.md").write_text(
+            "# Fixture\n\nNothing else.\n", encoding="utf-8"
+        )
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[ST3]", result.stderr)
+
+
 class DoctorToolProbeTest(unittest.TestCase):
     """`doctor`'s tool table comes back from one crossing, `MISS` included.
 
