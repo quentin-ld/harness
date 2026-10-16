@@ -55,6 +55,8 @@ guard goes next to these three.
 
 ## 3. G — the generator's own documents
 
+**The `G` family is closed, rescoped, or recorded — see §11.**
+
 The generator may name itself (ADR 0001, 0012), so a self-reference is not a defect.
 Everything else is a claim about the world, and the world is now twelve projects.
 
@@ -642,3 +644,52 @@ untouched templates and then green.
 The generator's suite is green at 754 tests, `sync --check` reports `in sync.`,
 the twelve projects are staged whole, and nothing under `wp-content/` is
 committed.
+
+---
+
+## 11. The G family, and two corrections to this register
+
+The `G` family was worked in three commits after §10 — `eac694b`, `61cd525`,
+`5f8b210` — with a new guard, `LiveDocumentFleetCountTest` in
+`tests/test_doc_claims.py`, watched failing on `DESIGN.md:87` and then green.
+
+| item | verdict | what settled it |
+|---|---|---|
+| `G1` | CLOSED, **rescoped** | The fleet count is fixed in the **contract documents** — DESIGN's tree, its §10 stage table, README's rollout table; `DESIGN.md:87` was the last "thirteen project repositories". The round registers and the ADRs are dated records and are left alone. |
+| `G2` | HISTORY | The dated registers keep their counts; that is what §2 of this register always said. |
+| `G3` | CLOSED | `PLUMBING-CONTROL.md` §7 carries a dated note that `harness docs find` was built. |
+| `G4` | CLOSED | `GAP-ANALYSIS.md` and `QUESTIONS.md` say §6's checks are implemented. |
+| `G5` | CLOSED | `GAP-ANALYSIS.md`'s rows: met 14, partial 15, R33 counted once. |
+| `G6` | CLOSED | §5 is **sixteen** defects, not ten — this register's own "seventeen" was wrong too. |
+| `G7` | CLOSED | `MANIFEST.md`: "thirteen checks close a dozen of them". |
+| `G8` | CLOSED | "754 tests", not 279, in `REQUIREMENTS.md` and `GAP-ANALYSIS.md`. |
+| `G9` | CLOSED | AR13 is **met**: level 8 is declared in the generated config. |
+| `G10` | CLOSED | ADR 0019 no longer names a `merge_satisfied()` that never existed. |
+| `G11` | CLOSED | ADR 0009 says "the fleet skills", not "the twelve". |
+| `G12` | CLOSED | `README.md`'s rollout table reports the adopted, green state. |
+| `G13` | CLOSED | DESIGN §10's stage 5 names the four remaining themes and `peashup-ai-product-manager`. |
+| `G14` | CLOSED | DESIGN: fifteen Python modules. |
+| `G15` | CLOSED | US English in the contract documents and eight ADRs. |
+| `G16` | CLOSED | `via` out of DESIGN and QUESTIONS. |
+| `G17` | CLOSED | TOOLCHAIN's H2 is unnumbered like its peers. |
+| `G18` | QUESTION | Bare fences are the house style for command output; nothing changed. |
+| `G19` | QUESTION | `ETAT-DES-LIEUX-REVIEW.md` is a French-language artifact written for the owner; the repository's US-English rule is about the fleet's prose. Left, and said so. |
+| `G20` | HISTORY | `PERFORMANCE-PROMPT.md`'s "868 lines" was true of its own day; the file is 918 now. |
+| `G21` | CLOSED | The style guide's status reads built, with the mirror's current figures. |
+| `G22` | CLOSED | The pilot note says eight themes, matching its own survey. |
+| `G23` | CLOSED | The zenpress assessment says 188, which its own rows sum to. |
+| `G24` | **not a defect** | This register was wrong. `strictness-finish-prompt.md:7` says "the register you **produce** is …" — an artifact to create, not a file that exists. |
+| `G25` | CLOSED | QUESTIONS points at `harness/skilldoc.py`, where the rules are. |
+| `G26` | HISTORY | The ADRs' thirteen and fourteen were true when written. |
+
+**Two corrections to this register**, which is what its own §1 asks for:
+
+- `G1`'s original list named every `*-PROMPT.md` and `*-CONTROL.md`. Those are
+  completed rounds that date themselves, so their count is history; only the
+  contract documents carry a claim about the fleet as it is. The guard follows
+  the same line, and checks only the orientation shape, because "measured over
+  the thirteen repositories" and "the first sync touched all thirteen projects"
+  are true statements about a day.
+- `G24` was not a finding at all.
+
+`P` and `X` remain `OPEN`.
