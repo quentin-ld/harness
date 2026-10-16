@@ -20,7 +20,7 @@ from pathlib import Path
 
 from harness import inspect
 from harness.registry import DEFAULT_SITE, load_projects
-from harness.sources import SOURCES
+from harness.sources import CLASSES, SOURCES
 
 REPO = Path(__file__).resolve().parent.parent
 TOOLCHAIN = REPO / "docs/TOOLCHAIN.md"
@@ -391,3 +391,47 @@ class RegisterReferenceNoteTest(unittest.TestCase):
                         f"{path.name} names no command that re-derives a reference "
                         f"at {sha}",
                     )
+
+
+class SiteSkillClaimsTest(unittest.TestCase):
+    """The site control plane's skills, read back from `sources/`.
+
+    The skills at the site root are templates like any other, so a fact they
+    state is a fact `sync` renders — and `.reasonix/` is gitignored, so nothing
+    in a project's own tree would notice one going stale. `graft` said "fourteen
+    repositories" for two rounds after the fleet was twelve, and the `harness`
+    skill said "twenty-two sources" and gave a five-class ownership table where
+    `DESIGN.md` gives seven. A count here is a copy of a fact, and a copy drifts;
+    these read the source.
+    """
+
+    SITE = REPO / "sources/site/reasonix"
+
+    def flat(self, relative: str) -> str:
+        return (self.SITE / relative).read_text(encoding="utf-8")
+
+    def test_the_harness_skill_counts_the_sources_sync_writes(self) -> None:
+        text = self.flat("harness/SKILL.md")
+        match = re.search(r"(\w+(?:-\w+)?)\s+sources `sync` writes", text)
+        self.assertIsNotNone(match, "the site harness skill states no source count")
+        self.assertEqual(count_word(match.group(1)), len(SOURCES), match.group(0))
+
+    def test_the_harness_skill_names_every_ownership_class(self) -> None:
+        # The table is what a reader uses to decide where a fix belongs, so a
+        # class left out of it is a class nobody finds a definition of.
+        text = self.flat("harness/SKILL.md")
+        for name in CLASSES:
+            with self.subTest(name=name):
+                self.assertIn(f"`{name}`", text)
+
+    def test_the_graft_skill_takes_the_fleet_count_from_the_token(self) -> None:
+        # The one fact a site skill may not spell out: the fleet grows and
+        # shrinks, and a number written here is a number the next round leaves
+        # behind. `AGENTS.site.md` already renders `{{FLEET_COUNT}}`.
+        text = self.flat("graft/SKILL.md")
+        self.assertIn("{{FLEET_COUNT}}", text)
+        self.assertNotRegex(
+            text,
+            r"\b(?:eleven|twelve|thirteen|fourteen|\d+)\s+repositories\b",
+            "the fleet count is written out rather than rendered from a token",
+        )

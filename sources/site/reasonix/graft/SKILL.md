@@ -1,15 +1,11 @@
 ---
 name: graft
-description: >-
-  Locate and understand code in any project of this fleet before grepping or
-  reading files. Use for any task that starts from "where is X", "how does Y
-  work", "what calls Z", "what does this change break", or a file that is not
-  yours to guess about — the answer is a graph query, not a file read.
+description: Locate and understand code in any project of this fleet before grepping or reading files. Use for a where-is-X, how-does-Y or what-calls-Z task.
 ---
 
 # graft across the fleet
 
-This workspace holds fourteen repositories under `wp-content/`, and **each has
+This workspace holds {{FLEET_COUNT}} repositories under `wp-content/`, and **each has
 its own `graft/` graph**. There is no graph at the site root and no `bin/`
 here: a query is always run *in a project*, through that project's runtime.
 

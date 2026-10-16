@@ -1,6 +1,6 @@
 ---
 name: harness
-description: Change the generator that produces this fleet's harness — add or edit a template, sync it into projects, distil a third-party skill, or diagnose drift. Use when the request concerns the harness itself, the generated files, the git hooks, the anti-tautology gates, or aligning projects with each other.
+description: Change the generator behind this fleet's harness — a template, a sync, a distilled skill, or a drift to diagnose.
 ---
 
 # Changing the harness
@@ -9,24 +9,23 @@ The generator lives in `~/_DDEV/_harness/harness` and is versioned. Everything
 it writes into projects is derived from it. The site root you are in is a
 *product* of that generator, not a source.
 
-It sits inside that site's own web root, one level above `wp-content/`, so
-one workspace holds the generator, the site and every project it generates,
-and nothing outside that directory is needed to work on the fleet. The
-generator is a *sibling* of `wp-content/`, never below it: project discovery
-reads `wp-content/plugins` and `wp-content/themes`, so it is not a project
-and `rollout.toml` never lists it.
+It sits inside that site's own web root, a **sibling** of `wp-content/`, never
+below it: project discovery reads `wp-content/plugins` and
+`wp-content/themes`, so the generator is not a project and `rollout.toml` never
+lists it. One workspace then holds the generator, the site and every project it
+generates, and nothing outside that directory is needed to work on the fleet.
 
 ## Onboarding a project
 
-`docs/MANIFEST.md` is the contract: the five project shapes, the twenty-two
+`docs/MANIFEST.md` is the contract: the five project shapes, the twenty-four
 sources `sync` writes and what each ownership class means, the migration in
 order, what the migration removes, and — the part worth reading twice — the
 defects the four migrations so far surfaced in projects whose gates were all
 green.
 
 Read it before onboarding anything. Every project added to this fleet goes
-through it, and section 6 lists the checks the harness should be running and
-is not yet.
+through it, and section 6 is the checks the harness closes: all six are
+implemented.
 
 ## Commands
 
@@ -51,6 +50,8 @@ works until the next sync, then silently reverts. The manifest at
 | `block` | one marked region inside a hand-written file | `sources/**/blocks/**` |
 | `merge` | declared keys inside a structured file | `sources/**/merge/**` |
 | `mirror` | generated from another file in the same project | that file |
+| `lines` | append what is missing to a line list; never remove, never reorder | `sources/**/lines/**` |
+| `seed` | written once, then the project's; never rewritten | `sources/**/seed/**` |
 | `adopt` | never written, only checked | the project itself |
 
 `mirror` is the one class whose source is not in this repository:
