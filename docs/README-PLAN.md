@@ -4,8 +4,16 @@ A single, durable README pattern for every project in the fleet, kept in sync
 mechanically. Phase 0 is measured in `docs/README-CONFORMANCE.md`; this document
 is the plan and the decisions behind it.
 
-**Status:** planned and reconciled. Phase 0 complete. No project `README.md` has
-been edited and no generator source has changed.
+**Status: the plan as planned, kept as written.** Its status line read "Phase 0
+complete. No project `README.md` has been edited and no generator source has
+changed." That was true when it was written and false from the program's first
+commit onward: this is what was planned, not what exists. The outcome is the
+contract (`docs/README-CONTRACT.md`), the generated `compat` region and the
+check that reads it back (`ADR 0032`), the gate in every project's `pre-push`
+(`ADR 0033`), twelve aligned READMEs, and a fleet that reports zero findings.
+`docs/README-CONFORMANCE.md` is the same split in two halves: its §1–§6 are the
+Phase 0 measurement at `c187d47`, and its §7 says where each of its findings
+stands today. The phases below are marked as the record of what each one did.
 
 **This is alignment, not rollback of the harness `rollout.toml`.** The word
 "rollout" already means the harness *adoption* order (`DESIGN.md` §10, enforced

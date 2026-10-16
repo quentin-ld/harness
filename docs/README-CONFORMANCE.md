@@ -1,18 +1,30 @@
 # README conformance — the fleet, measured
 
-Phase 0 of the README alignment program (`docs/README-PLAN.md`). This is the
-ground truth the contract will be checked against, and it is a **measurement**,
-not a decision: every cell below is re-derivable with the command printed beside
-it. Measured at generator commit `c187d47`.
+**This is the Phase 0 baseline, not the current state.** It is the measurement
+the README alignment program (`docs/README-PLAN.md`) opened on, taken at
+generator commit `c187d47`, before any README was aligned. It is kept as written
+because the program's *reason* is in here: §2's matrix and §4's findings describe
+**that** commit, and a reader who wants to know what was wrong with the fleet has
+to be able to see it. §7 says where each finding stands today. Nothing in §2 and
+§4 has been re-measured — treating either as a statement about the present
+repository is the mistake this note exists to prevent.
 
-Nothing in this pass changed a project. The two files this produces are
-`docs/README-PLAN.md` and this one.
+It is a **measurement**, not a decision: every cell below is re-derivable with
+the command printed beside it.
+
+Nothing in *this pass* changed a project. The two files this pass produced are
+`docs/README-PLAN.md` and this one. Everything since is the program: the contract
+(`docs/README-CONTRACT.md`), the generated `compat` region and the check that
+reads it back (`ADR 0032`), the gate in every project's `pre-push` (`ADR 0033`),
+twelve aligned READMEs, and a fleet whose gate reports zero findings.
 
 ---
 
 ## 1. What the block inventory is
 
-The contract (Phase 1) reads a README as twelve blocks:
+Phase 0 read a README as twelve blocks. The contract's list is fourteen
+(`docs/README-CONTRACT.md` §4): these twelve, plus the title and the generated
+`## Development` block, which this pass had not yet separated out.
 
 | # | block | what it is |
 |---|---|---|
@@ -62,9 +74,10 @@ index; 10 carry no badge row; 9 place the managed region before Installation.**
 
 - **OK** — the region sits after Installation and before Support (`updatronix`,
   `updatronix-pro`). These two were positioned by hand.
-- **BAD** — the region sits between the intro and Installation. This is the
-  `README.skeleton.md` marker position, not an authoring mistake; the fix is the
-  template (see `README-PLAN.md` §2, C4).
+- **BAD** — the region sits between the intro and Installation. This was the
+  `README.skeleton.md` marker position, not an authoring mistake; the fix was the
+  template (`README-PLAN.md` §2, C4), landed in `ADR 0032`, and no project puts
+  the region there now.
 - **last** — appended at the end with no Support section after it
   (`peashup-theme`).
 
@@ -83,24 +96,33 @@ engine before being told what to do in the next thirty seconds.
 
 ---
 
-## 3. Marker and generator inventory
+## 3. Marker and generator inventory, at the baseline
 
 ```bash
 grep -rn "harness:start" <project>/README.md <project>/AGENTS.md <project>/workflow.md
 ```
 
-| fact | value |
+| fact | value at `c187d47` |
 |---|---|
 | marker syntax | `<!-- harness:start -->` / `<!-- harness:end -->`, **unnamed** |
-| regions per file | exactly one — `render.py:replace_block` raises on two |
+| regions per file | exactly one — `render.py:replace_block` raised on two |
 | files carrying one | `README.md`, `AGENTS.md`, `workflow.md` |
 | README sources | `seed` from `common/blocks/README.skeleton.md`, then `block` from `common/blocks/README.harness.md` |
 | what the block contains | the `## Development` section only |
-| validation today | `harness sync --check` (exit 2 on drift); nothing checks prose |
+| validation | `harness sync --check` (exit 2 on drift); nothing checked prose |
 
-`harness:pot`, `harness:zip`, `harness:verify` and `harness:mutation` in a
-project are **npm/composer script names**, not markers. Confirmed in
-`package.json` and `composer.json`.
+Two of those rows are what the program changed. `ADR 0032` turned the
+one-region rule into one region **per name**, so `README.md` now carries three
+sources in order — the seed, the default `## Development` block, and the `compat`
+block — and the unnamed pair is still the default region, which is why the marker
+syntax row is unchanged. The last row is where the check came from: the runtime
+now answers `bin/harness readme check` in every project's `pre-push`, with the
+ids `ST3`, `ST5`, `DR1`–`DR8`, `LK1`, `LK2` and `PR2` (`ADR 0033`, and the
+contract's §12 for what is enforced and what is still specified).
+
+The paragraph below is unchanged: `harness:pot`, `harness:zip`, `harness:verify`
+and `harness:mutation` in a project are **npm/composer script names**, not
+markers. Confirmed in `package.json` and `composer.json`.
 
 ---
 
@@ -193,3 +215,39 @@ grep -m1 -iE "^Stable tag:" <project>/readme.txt
 
 Every number in §2 and §4 came from one of these. Phase 0 is complete when each
 cell has a command behind it, which is the state above.
+
+---
+
+## 7. Where the findings of §4 stand today
+
+§1–§6 describe `c187d47`. This section reads the same seven findings at the
+current head and names the command that answers each. It is the reconciliation,
+not a re-measurement: nothing above has been rewritten.
+
+| finding | state | what answers it |
+|---|---|---|
+| F1 — no theme `readme.txt` carried a `Stable tag` | **closed** | `DR7` now asserts the tag's **presence** where the file exists, not only its agreement with the header; the six themes carry `Stable tag: 1.1.2`, `2.0.1`, `2.0.1`, `2.0.3`, `1.2.1`, `1.1.2` |
+| F2 — `Tested up to` splits the fleet in two (plugins `7.1`, themes `6.4`–`6.8`) | **open, a project declaration** | Each population is internally consistent, and the value is a claim about the project, not a README defect. It is a finding the moment one project declares it twice and the copies disagree — which `DR2`, `DR6` and `DR8` now catch on every push |
+| F3 — `Requires at least` has no declared rule (6.0–6.8) | **open, the owner's call** | Report rather than invent: where the header states no floor, the generated region renders **no line** for it, which is the fix rather than the bug |
+| F4 — the hero asset lived in two different places | **closed** | Contract §6 settles plugins on `.wordpress-org/`, and `updatronix-pro`'s icon, banner and icon-128 moved there from `assets/img/`; `LK1` resolves the README's image paths |
+| F5 — `updatronix-pro`'s version badge had an empty link | **closed** | `LK2` reports `](` with nothing between, in the generator and in every project's runtime; the badge now points at the plugin page |
+| F6 — two themes declare no site requirements | **open, the owner's call** | `holidayinarles-theme` and `peashup-theme` carry no `readme.txt` and no floor in the header. What that means for WordPress.org is assumption A1 of the plan, and it is still the owner's question |
+| F7 — the drift is real, not theoretical | **closed by machine** | The TEXT round closed P10/P11/P15 by hand; `DR1`–`DR8` now close that class before a push |
+
+**Checks the program added, in the order they landed:** `LK2` (a link with an
+empty target), then `DR7`'s presence rule, `ST5` (a table's header and separator
+row), `LK1` (a relative image path resolves) and `PR2` (a features or docs bullet
+opens with a bold lead-in). The contract's §12 is the authority on which clauses
+are enforced and which are still specified, each with its blocker.
+
+**Verification, today:**
+
+```bash
+cd harness
+./bin/harness readme check --gate    # 12 project(s), no findings, exit 0
+cd ../wp-content
+for d in plugins/*/ themes/*/; do
+  [ -d "$d/.git" ] || continue
+  (cd "$d" && bin/harness readme check >/dev/null 2>&1) || echo "FAIL ${d}"
+done                                  # prints nothing: all twelve exit 0
+```
