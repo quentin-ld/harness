@@ -14,6 +14,20 @@ TOKEN_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
 BLOCK_START = "<!-- harness:start -->"
 BLOCK_END = "<!-- harness:end -->"
 
+# A **named** region: `<!-- harness:<name>:start -->` … `<!-- harness:<name>:end -->`.
+# The default region stays unnamed so every marker already in a project keeps
+# working; a name is added only where a second region has to share one file.
+REGION_NAME_RE = re.compile(r"[a-z][a-z0-9-]*")
+
+# Any harness marker, of either form. A payload carrying one is refused: the
+# engine adds the markers, and a template that brings its own makes the region
+# ambiguous on the second sync — a quiet failure that compounds instead of
+# failing. `harness:start-notes` is deliberately not a marker: the name slot is
+# only a marker when a second colon closes it.
+_HARNESS_MARKER_RE = re.compile(
+    r"<!--\s*harness:(?:[a-z][a-z0-9-]*:)?(?:start|end)\s*-->"
+)
+
 # The one top-level key a merge template may use for *instructions* rather than
 # for content. It is consumed by the sync engine and never reaches a project
 # file, which is why it is reserved: a project's own key with this name would be
@@ -34,9 +48,6 @@ BLOCK_ANCHORS = (
     "## Contributing",
     "## License",
     "## Changelog",
-)
-_BLOCK_RE = re.compile(
-    re.escape(BLOCK_START) + r".*?" + re.escape(BLOCK_END), re.DOTALL
 )
 
 
@@ -60,75 +71,127 @@ def render_tokens(template: str, facts: dict[str, Any]) -> str:
     return TOKEN_RE.sub(_sub, template)
 
 
-def find_block(document: str) -> str | None:
-    """Return the body between the harness markers, or ``None`` when absent."""
-    match = _BLOCK_RE.search(document)
+def region_markers(name: str | None = None) -> tuple[str, str]:
+    """The start and end marker of a region. ``None`` is the default region."""
+    if name is None:
+        return BLOCK_START, BLOCK_END
+    if not REGION_NAME_RE.fullmatch(name):
+        raise RenderError(f"invalid harness region name: {name!r}")
+    return f"<!-- harness:{name}:start -->", f"<!-- harness:{name}:end -->"
+
+
+def _region_pattern(name: str | None) -> re.Pattern[str]:
+    start, end = region_markers(name)
+    return re.compile(re.escape(start) + r".*?" + re.escape(end), re.DOTALL)
+
+
+def find_region(document: str, name: str | None = None) -> str | None:
+    """The marked region, markers included, or ``None`` when it is absent."""
+    match = _region_pattern(name).search(document)
     return match.group(0) if match else None
 
 
-def replace_block(document: str, block: str) -> str:
-    """Insert or replace the one marked region in ``document``.
+def find_block(document: str) -> str | None:
+    """Return the body between the harness markers, or ``None`` when absent."""
+    return find_region(document)
 
-    Exactly one region per file: two regions make "which one wins" ambiguous,
-    and ambiguity in a generator is a silent data-loss bug.
+
+def replace_block(document: str, block: str) -> str:
+    """Insert or replace the default region in ``document``.
+
+    Exactly one region per file: two make "which one wins" ambiguous, and
+    ambiguity in a generator is a silent data-loss bug.
     """
+    return _write_region(document, block, None, create=True)
+
+
+def replace_region(document: str, name: str, block: str) -> str:
+    """Replace a **named** region that is already in the document.
+
+    Absent is an error, not an insert. Placement is a decision about the
+    document rather than about the payload: the generator cannot tell whether a
+    requirements table belongs under `## Compatibility` or under the hero, so a
+    document without the region gets its markers placed once, by hand, from
+    `docs/README-CONTRACT.md`. The default region is the one exception, and only
+    because its position is defined -- before the colophon.
+    """
+    return _write_region(document, block, name, create=False)
+
+
+def _write_region(
+    document: str, block: str, name: str | None, *, create: bool
+) -> str:
+    start, end = region_markers(name)
+
     # A payload that carries its own markers turns the second sync into
     # corruption: the regex finds the marker *inside* the content and starts
     # replacing from there. It is a quiet failure and it compounds, so it is
     # refused up front rather than repaired.
-    if BLOCK_START in block or BLOCK_END in block:
+    if _HARNESS_MARKER_RE.search(block):
         raise RenderError(
             "the block payload contains harness markers; a template must not "
             "carry its own — refer to them in prose without the literal syntax"
         )
 
-    has_start = BLOCK_START in document
-    has_end = BLOCK_END in document
+    has_start = start in document
+    has_end = end in document
     if has_start != has_end:
         raise RenderError(
             "unbalanced harness markers: exactly one of start/end is present"
         )
 
-    body = f"{BLOCK_START}\n{block.strip()}\n{BLOCK_END}"
-    existing = _BLOCK_RE.findall(document)
+    body = f"{start}\n{block.strip()}\n{end}"
+    pattern = _region_pattern(name)
+    existing = pattern.findall(document)
 
     if has_start and not existing:
         raise RenderError("harness markers are present but out of order")
 
     if not existing:
-        if document == "":
-            return body + "\n"
-
-        # Before the footer, when the file has one. Appending is right for a
-        # document that is prose all the way down and wrong for one that ends
-        # in a colophon: the managed section would land after "Support &
-        # Contribution" and read as an afterthought. Matched at the start of a
-        # line, because these words appear in prose far more often than they
-        # appear as headings, and the earliest real heading is the one that
-        # ends the body.
-        positions = []
-        for anchor in BLOCK_ANCHORS:
-            match = re.search(rf"^{re.escape(anchor)}", document, re.MULTILINE)
-            if match:
-                positions.append(match.start())
-
-        if positions:
-            at = min(positions)
-            head = document[:at].rstrip("\n") + "\n\n"
-            return head + body + "\n\n" + document[at:]
-
-        if document.endswith("\n\n"):
-            separator = ""
-        elif document.endswith("\n"):
-            separator = "\n"
-        else:
-            separator = "\n\n"
-        return document + separator + body + "\n"
+        if not create:
+            raise RenderError(
+                f"no {name!r} region in the document; place its markers first"
+            )
+        return _insert_default(document, body)
 
     if len(existing) > 1:
         raise RenderError(f"expected one harness block, found {len(existing)}")
 
-    return _BLOCK_RE.sub(lambda _m: body, document, count=1)
+    return pattern.sub(lambda _m: body, document, count=1)
+
+
+def _insert_default(document: str, body: str) -> str:
+    """Where the default region lands when the document has none.
+
+    Before the footer, when the file has one. Appending is right for a
+    document that is prose all the way down and wrong for one that ends
+    in a colophon: the managed section would land after "Support &
+    Contribution" and read as an afterthought. Matched at the start of a
+    line, because these words appear in prose far more often than they
+    appear as headings, and the earliest real heading is the one that
+    ends the body.
+    """
+    if document == "":
+        return body + "\n"
+
+    positions = []
+    for anchor in BLOCK_ANCHORS:
+        match = re.search(rf"^{re.escape(anchor)}", document, re.MULTILINE)
+        if match:
+            positions.append(match.start())
+
+    if positions:
+        at = min(positions)
+        head = document[:at].rstrip("\n") + "\n\n"
+        return head + body + "\n\n" + document[at:]
+
+    if document.endswith("\n\n"):
+        separator = ""
+    elif document.endswith("\n"):
+        separator = "\n"
+    else:
+        separator = "\n\n"
+    return document + separator + body + "\n"
 
 
 def detect_indent(document: str) -> str:

@@ -450,7 +450,25 @@ def _apply_block(
         return Action(source.dest, BLOCK, CREATED, "file would be created")
 
     try:
-        updated = R.replace_block(existing, rendered)
+        if source.region:
+            # A named region is placed by the document, never by the payload.
+            # Where a requirements table belongs is a decision the generator
+            # cannot make, so a document without the markers is reported rather
+            # than guessed at: the markers go in once, by hand, from
+            # `docs/README-CONTRACT.md`. Not an error, because the fleet is
+            # mid-migration and a red `sync --check` is a gate people route
+            # around.
+            if R.find_region(existing, source.region) is None:
+                files[source.dest] = {"class": BLOCK, "sha256": sha256(rendered)}
+                return Action(
+                    source.dest,
+                    BLOCK,
+                    UNCHANGED,
+                    f"no '{source.region}' region for {source.src} — place its markers",
+                )
+            updated = R.replace_region(existing, source.region, rendered)
+        else:
+            updated = R.replace_block(existing, rendered)
     except R.RenderError as exc:
         return Action(source.dest, BLOCK, ERROR, str(exc))
 

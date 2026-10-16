@@ -117,6 +117,90 @@ class ReplaceBlockTest(unittest.TestCase):
         self.assertIn("payload", result)
 
 
+class NamedRegionTest(unittest.TestCase):
+    """A second region in one file, named. The default region stays unnamed.
+
+    A project's markers are already committed in twelve repositories, so the
+    default region may not change shape. The name is added only where a second
+    region has to share the file, which is the README's requirements table.
+    """
+
+    def setUp(self) -> None:
+        self.start_c, self.end_c = R.region_markers("compat")
+
+    def region(self, name: str, body: str) -> str:
+        start, end = R.region_markers(name)
+        return f"{start}\n{body}\n{end}"
+
+    def test_the_default_region_is_still_unnamed(self) -> None:
+        self.assertEqual(R.region_markers(), (R.BLOCK_START, R.BLOCK_END))
+
+    def test_a_named_region_closes_its_name_with_a_second_colon(self) -> None:
+        self.assertEqual(self.start_c, "<!-- harness:compat:start -->")
+        self.assertEqual(self.end_c, "<!-- harness:compat:end -->")
+
+    def test_an_invalid_name_is_refused(self) -> None:
+        for bad in ("Compat", "com pat", "", "a:b", "1x", "a_b", "a b"):
+            with self.subTest(name=bad):
+                with self.assertRaises(R.RenderError):
+                    R.region_markers(bad)
+
+    def test_a_named_region_is_replaced_in_place(self) -> None:
+        document = f"# T\n\n{self.region('compat', 'old')}\n\ntail\n"
+        result = R.replace_region(document, "compat", "new")
+        self.assertNotIn("old", result)
+        self.assertIn("new", result)
+        self.assertIn("tail", result)
+        self.assertIn(self.start_c, result)
+
+    def test_a_named_region_is_never_inserted(self) -> None:
+        # Placement is the document's decision, not the payload's: the
+        # generator cannot know where a requirements table belongs.
+        with self.assertRaises(R.RenderError):
+            R.replace_region("# T\n\nBody\n", "compat", "payload")
+
+    def test_the_two_regions_are_isolated(self) -> None:
+        compat = self.region("compat", "req")
+        default = f"{R.BLOCK_START}\ndev\n{R.BLOCK_END}"
+        document = f"# T\n\n{compat}\n\n{default}\n"
+        self.assertEqual(R.find_region(document, "compat"), compat)
+        self.assertEqual(R.find_region(document), default)
+
+    def test_the_default_region_does_not_match_a_named_one(self) -> None:
+        # `<!-- harness:start -->` is not a substring of
+        # `<!-- harness:compat:start -->`, so the default region stays absent
+        # in a document that only carries the named one.
+        document = f"# T\n\n{self.region('compat', 'req')}\n"
+        self.assertIsNone(R.find_region(document))
+        self.assertIsNone(R.find_block(document))
+
+    def test_editing_one_region_leaves_the_other_byte_identical(self) -> None:
+        default = f"{R.BLOCK_START}\ndev\n{R.BLOCK_END}"
+        document = f"# T\n\n{self.region('compat', 'req')}\n\n{default}\n"
+        after = R.replace_region(document, "compat", "REQ")
+        self.assertIn(default, after)
+        self.assertIn(self.region("compat", "REQ"), after)
+
+    def test_duplicate_named_regions_raise(self) -> None:
+        document = f"{self.region('compat', 'a')}\n{self.region('compat', 'b')}\n"
+        with self.assertRaises(R.RenderError):
+            R.replace_region(document, "compat", "new")
+
+    def test_unbalanced_named_markers_raise(self) -> None:
+        with self.assertRaises(R.RenderError):
+            R.replace_region(f"x\n{self.start_c}\n", "compat", "payload")
+
+    def test_a_payload_carrying_a_named_marker_is_refused(self) -> None:
+        # The guard is not limited to the default markers: a compat payload that
+        # brought its own would corrupt the file on the next sync.
+        with self.assertRaises(R.RenderError):
+            R.replace_block("body\n", f"prose {self.start_c} inline")
+
+    def test_replacing_a_named_region_is_idempotent(self) -> None:
+        once = R.replace_region(f"# T\n\n{self.region('compat', 'x')}\n", "compat", "P")
+        self.assertEqual(once, R.replace_region(once, "compat", "P"))
+
+
 class MergeJsonTest(unittest.TestCase):
     def test_adds_missing_keys_and_keeps_existing_ones(self) -> None:
         document = '{\n\t"require": {},\n\t"custom": 1\n}\n'

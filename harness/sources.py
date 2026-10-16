@@ -66,6 +66,10 @@ class SourceFile:
     mode: int | None = None
     condition: Callable[[Project], bool] | None = None
     from_project: bool = False
+    # The managed region's name, for a `block` source that shares its
+    # destination with another one. `None` is the default unnamed region, which
+    # is what every marker already committed in a project uses.
+    region: str | None = None
     note: str = ""
 
     def applies_to(self, project: Project) -> bool:
@@ -198,6 +202,20 @@ SOURCES: tuple[SourceFile, ...] = (
         dest="README.md",
         scope=_scopes(ALL),
         note="development onboarding; the rest of the README stays hand-written",
+    ),
+    # The second region on the same destination, and the reason the block class
+    # grew a name. Its facts come from the plugin/theme header, so the version,
+    # the WordPress and PHP floors and the licence a README announces are the
+    # ones the code carries. The project's own prose stays outside the markers.
+    # A project that has no `compat` region yet is reported, never guessed at:
+    # the markers are placed once, by hand, from `docs/README-CONTRACT.md`.
+    SourceFile(
+        klass=BLOCK,
+        src="common/blocks/README.compat.md",
+        dest="README.md",
+        scope=_scopes(ALL),
+        region="compat",
+        note="requirements/version facts from the header; prose stays hand-written",
     ),
     # --- package scripts: merged, never replaced ------------------------------
     #

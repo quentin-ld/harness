@@ -21,7 +21,7 @@ the bug.
 |---|---|
 | 0 the constraint that shapes everything | ADR 0007 |
 | 1 layers | ADR 0001, 0007, 0011 |
-| 2 ownership classes | ADR 0001, 0013, 0018, 0019 |
+| 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
 | 4 gates | ADR 0002, 0009, 0010, 0023 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
@@ -155,20 +155,32 @@ and idempotent like the rest of the class: a merge is satisfied only when the
 declared keys are present *and* the deleted ones are absent.
 
 The `block` class already existed in these repos as `<!-- graft:start -->`; it is
-generalised, not invented.
+generalised, not invented. A `block` source may **name** its region — `README.md`
+carries the unnamed default and a `compat` region — so one file can hold two
+managed regions without either knowing about the other (ADR 0032). The name slot
+is only a marker when a second colon closes it, so `<!-- harness:start-notes -->`
+stays ordinary prose.
 
-One destination carries **two** sources when they are ordered rather than
+One destination carries **three** sources when they are ordered rather than
 competing. `README.md` is `seed`ed once with a skeleton — a project with no
-README has no onboarding at all — and the marked region inside it is then
-`block`-managed. The skeleton is written first on purpose, because the block
-fills the empty markers it leaves behind, and a test asserts that order. Any
-other pair on one destination is two sources disagreeing about one file.
+README has no onboarding at all — and the two marked regions inside it are then
+`block`-managed: the development onboarding, then the compatibility facts read
+from the plugin or theme header. The skeleton is written first on purpose,
+because the blocks fill the empty markers it leaves behind, and a test asserts
+that order. Any other pair on one destination is two sources disagreeing about
+one file.
 
-A `block` written into a document that has no region yet lands where a reader
-would look for it: before the earliest of `## Support`, `## Contributing`,
-`## License` or `## Changelog` if the document has one, appended only when it
-does not. Appending put the development section of a README after its colophon,
-where it read as an afterthought.
+The **default** region is the unnamed `<!-- harness:start -->` pair, and it is
+the only one the engine will insert. A `block` written into a document that has
+no region yet lands where a reader would look for it: before the earliest of
+`## Support`, `## Contributing`, `## License` or `## Changelog` if the document
+has one, appended only when it does not. Appending put the development section
+of a README after its colophon, where it read as an afterthought.
+
+A **named** region is never inserted. Where a requirements table belongs is a
+decision about the document that the payload cannot make, so a document without
+the markers is reported rather than guessed at, and the markers are placed once,
+by hand, from `docs/README-CONTRACT.md`.
 
 ---
 

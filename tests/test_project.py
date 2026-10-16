@@ -153,6 +153,67 @@ class ShapeTest(ProjectFixture):
         )
 
 
+class CompatFactsTest(ProjectFixture):
+    """The facts the README's compatibility region renders.
+
+    All from the header, so an announced version cannot diverge from the code,
+    and omitted rather than guessed when the header is silent — a fabricated
+    `Tested up to` is what WordPress.org's readme parser rejects.
+    """
+
+    def test_the_version_comes_from_the_header(self) -> None:
+        self.assertEqual(
+            Project.load(self.make_plugin()).facts("0.0.0")["PROJECT_VERSION"],
+            "1.0.3",
+        )
+
+    def test_the_tested_version_comes_from_the_header(self) -> None:
+        path = self.make_plugin()
+        style = path / "updatronix.php"
+        style.write_text(
+            PLUGIN_MAIN.replace(
+                "Requires PHP:", "Tested up to:      6.7\n * Requires PHP:"
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            Project.load(path).facts("0.0.0")["PROJECT_WP_TESTED"], "6.7"
+        )
+
+    def test_the_licence_falls_back_to_the_fleet_licence(self) -> None:
+        self.assertEqual(
+            Project.load(self.make_plugin()).facts("0.0.0")["PROJECT_LICENSE"],
+            "GPL-2.0-or-later",
+        )
+
+    def test_the_licence_comes_from_the_header_when_it_is_there(self) -> None:
+        path = self.make_plugin()
+        style = path / "updatronix.php"
+        style.write_text(
+            PLUGIN_MAIN.replace("Text Domain:", "License: MIT\n * Text Domain:"),
+            encoding="utf-8",
+        )
+        self.assertEqual(
+            Project.load(path).facts("0.0.0")["PROJECT_LICENSE"], "MIT"
+        )
+
+    def test_the_rows_name_the_floors_and_the_version(self) -> None:
+        rows = Project.load(self.make_plugin()).facts("0.0.0")["PROJECT_COMPAT_ROWS"]
+        self.assertIn("- WordPress **6.2+**", rows)
+        self.assertIn("- PHP **8.1+**", rows)
+        self.assertIn("- Version **1.0.3**", rows)
+
+    def test_a_silent_header_adds_no_guessed_row(self) -> None:
+        # The fixture declares no `Tested up to`, so the row must not appear.
+        rows = Project.load(self.make_plugin()).facts("0.0.0")["PROJECT_COMPAT_ROWS"]
+        self.assertNotIn("tested up to", rows)
+
+    def test_a_theme_gets_the_same_facts(self) -> None:
+        facts = Project.load(self.make_theme()).facts("0.0.0")
+        self.assertEqual(facts["PROJECT_VERSION"], "2")
+        self.assertIn("- WordPress **6.2+**", facts["PROJECT_COMPAT_ROWS"])
+
+
 class PhpunitDirTest(ProjectFixture):
     """Which directory holds the PHPUnit configuration.
 

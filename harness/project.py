@@ -74,6 +74,13 @@ class Project:
     header_php_min: str
     composer_php_min: str
     wp_min: str
+    # The WordPress version the project has been tested against, the version it
+    # ships as, and its licence. All three come from the same header block as
+    # `wp_min`, so the README's compatibility region can announce a version the
+    # code actually carries rather than one a person typed twice.
+    wp_tested: str
+    version: str
+    license: str
     version_const: str
     remote: str
     commit: str
@@ -193,6 +200,9 @@ class Project:
         composer_php_min = _composer_php_min(root) or ""
         php_min = header_php_min or composer_php_min
         wp_min = _header(header_text, "Requires at least") or ""
+        wp_tested = _header(header_text, "Tested up to") or ""
+        version = _header(header_text, "Version") or ""
+        licence = _header(header_text, "License") or ""
 
         return cls(
             root=root,
@@ -205,6 +215,9 @@ class Project:
             header_php_min=header_php_min,
             composer_php_min=composer_php_min,
             wp_min=wp_min,
+            wp_tested=wp_tested,
+            version=version,
+            license=licence,
             version_const=_version_const(root, main_file),
             remote=_git(root, "remote", "get-url", "origin") or "",
             commit=_git(root, "rev-parse", "--short", "HEAD") or "",
@@ -254,6 +267,15 @@ class Project:
             "PROJECT_MAIN_FILE": self.main_file,
             "PROJECT_PHP_MIN": self.php_min or "8.1",
             "PROJECT_WP_MIN": self.wp_min or "6.2",
+            # The compatibility facts, all from the header. `PROJECT_COMPAT_ROWS`
+            # is the bullet list pre-assembled, because `render_tokens`
+            # substitutes and does nothing else -- a line that must appear only
+            # when the header declares it has to be built here, not branched in
+            # the template.
+            "PROJECT_WP_TESTED": self.wp_tested,
+            "PROJECT_VERSION": self.version,
+            "PROJECT_LICENSE": self.license or "GPL-2.0-or-later",
+            "PROJECT_COMPAT_ROWS": _compat_rows(self),
             "PROJECT_VERSION_CONST": self.version_const,
             "PROJECT_REMOTE": self.remote,
             "PROJECT_WEB_ROOT_REL": self.rel_web_root,
@@ -887,6 +909,25 @@ def _gate_rows(kind: str) -> str:
             "| `pre-release` | unbounded | full lint, i18n, packaging |",
         )
     )
+
+
+def _compat_rows(project: Project) -> str:
+    """The requirements bullets of the README's compatibility region.
+
+    Built from the header alone, which is the point: the region announces the
+    WordPress and PHP floors and the version the project declares, so an
+    announced version cannot diverge from the code. A fact the header does not
+    state is left out rather than guessed -- a fabricated `Tested up to` is
+    exactly what WordPress.org's readme parser rejects, and the fleet has
+    already shipped one wrong floor by hand (`docs/TEXT-TASKS.md`, P10).
+    """
+    wp = f"- WordPress **{project.wp_min or '6.2'}+**"
+    if project.wp_tested:
+        wp += f" (tested up to **{project.wp_tested}**)"
+    rows = [wp, f"- PHP **{project.php_min or '8.1'}+**"]
+    if project.version:
+        rows.append(f"- Version **{project.version}**")
+    return "\n".join(rows)
 
 
 def _identify(root: Path) -> tuple[str, str, str, str]:

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from harness import HARNESS_VERSION
 from harness import docs as docs_pkg
+from harness import readme as readme_pkg
 from harness.project import Project, ProjectError
 from harness.registry import (
     DEFAULT_SITE,
@@ -86,6 +87,47 @@ def cmd_docs_find(args: argparse.Namespace) -> int:
         print(excerpt.text)
         print()
     return EXIT_OK
+
+
+def cmd_readme_check(args: argparse.Namespace) -> int:
+    """Announced README facts, read back from each header.
+
+    Reports by default. The fleet is mid-migration: nine READMEs have no
+    compatibility region yet on purpose, and a command that failed on all twelve
+    before the work is finished is one people route around (ADR 0021). `--gate`
+    makes the findings the exit status, which is how this joins a push once the
+    fleet is aligned — decision D7 of `docs/README-PLAN.md`.
+    """
+    site = Path(args.site)
+    projects, skipped = load_projects(site)
+    projects = _select(projects, args.project)
+
+    if not projects:
+        print("no project to check.", file=sys.stderr)
+        return EXIT_ERROR
+
+    findings: dict[str, list[readme_pkg.Finding]] = {}
+    for slug, finding in readme_pkg.check_fleet(projects):
+        findings.setdefault(slug, []).append(finding)
+
+    print(f"wp-harness readme check — {len(projects)} project(s)")
+    for project in projects:
+        issues = findings.get(project.slug, [])
+        if not issues:
+            print(f"  ok   {project.slug}")
+            continue
+        print(f"  FIND {project.slug}")
+        for issue in issues:
+            print(f"       {issue}")
+    for line in skipped:
+        print(f"  skipped: {line}")
+
+    total = sum(len(issues) for issues in findings.values())
+    if not total:
+        print("\nno findings.")
+        return EXIT_OK
+    print(f"\n{total} finding(s).")
+    return EXIT_DRIFT if args.gate else EXIT_OK
 
 
 def cmd_projects(args: argparse.Namespace) -> int:
@@ -513,6 +555,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("--context", type=int, default=1, help="lines around each hit")
     p_find.add_argument("--json", action="store_true", help="machine-readable output")
     p_find.set_defaults(func=cmd_docs_find)
+
+    p_readme = sub.add_parser(
+        "readme", help="check a README against docs/README-CONTRACT.md"
+    )
+    readme_actions = p_readme.add_subparsers(dest="readme_action", required=True)
+    p_readme_check = readme_actions.add_parser(
+        "check", help="announced facts in README.md and readme.txt vs the header"
+    )
+    p_readme_check.add_argument("--project", nargs="*", help="restrict to these slugs")
+    p_readme_check.add_argument(
+        "--gate", action="store_true", help="exit non-zero when there is a finding"
+    )
+    p_readme_check.set_defaults(func=cmd_readme_check)
 
     return parser
 

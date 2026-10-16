@@ -323,6 +323,71 @@ class PluginThemeSplitTest(FixtureMixin):
         self.assertIn("mutation-testing", skills)
 
 
+class ReadmeCompatSourceTest(FixtureMixin):
+    """The README's second managed region: version, floors, licence.
+
+    Its facts come from the header, so what a README announces cannot diverge
+    from the code. It is named because it shares `README.md` with the
+    development region, and the default region may not change shape — its
+    markers are already committed in every project.
+    """
+
+    def compat(self) -> SourceFile:
+        matches = [source for source in SOURCES if source.region == "compat"]
+        self.assertEqual(len(matches), 1, "expected exactly one compat source")
+        return matches[0]
+
+    def test_it_is_a_named_block_on_the_readme(self) -> None:
+        source = self.compat()
+        self.assertEqual(source.klass, BLOCK)
+        self.assertEqual(source.dest, "README.md")
+        self.assertEqual(source.region, "compat")
+        self.assertEqual(source.scope, frozenset({ALL}))
+        self.assertFalse(source.from_project)
+
+    def test_the_default_region_keeps_its_name_unset(self) -> None:
+        default = [
+            source
+            for source in SOURCES
+            if source.dest == "README.md" and source.src.endswith("README.harness.md")
+        ]
+        self.assertEqual(len(default), 1)
+        self.assertIsNone(default[0].region)
+
+    def test_the_readme_carries_the_seed_and_two_regions_in_order(self) -> None:
+        # Order is the contract: the skeleton is seeded first, then each region
+        # is filled, and the default region is filled before the named one.
+        classes = [s.klass for s in SOURCES if s.dest == "README.md"]
+        regions = [s.region for s in SOURCES if s.dest == "README.md"]
+        self.assertEqual(classes, [SEED, BLOCK, BLOCK])
+        self.assertEqual(regions, [None, None, "compat"])
+
+    def test_the_template_renders_the_header_facts(self) -> None:
+        facts = self.make_project("plugin").facts("0.0.0")
+        rendered = R.render_tokens(
+            (SOURCES_DIR / self.compat().src).read_text(encoding="utf-8"), facts
+        )
+        self.assertIn("### Requirements", rendered)
+        self.assertIn("WordPress", rendered)
+        self.assertIn("PHP", rendered)
+
+    def test_the_skeleton_places_both_regions(self) -> None:
+        text = (SOURCES_DIR / "common/blocks/README.skeleton.md").read_text("utf-8")
+        self.assertIn(R.BLOCK_START, text)
+        self.assertIn(R.BLOCK_END, text)
+        self.assertIn("<!-- harness:compat:start -->", text)
+        self.assertIn("<!-- harness:compat:end -->", text)
+
+    def test_the_skeleton_orders_development_after_installation(self) -> None:
+        # The defect the program opened on: READMEs led with `## Development`
+        # because the skeleton put its markers between the intro and
+        # `## Installation`. It is a template position, not an author's mistake.
+        text = (SOURCES_DIR / "common/blocks/README.skeleton.md").read_text("utf-8")
+        self.assertLess(text.index("## Compatibility"), text.index("## Installation"))
+        self.assertLess(text.index("## Installation"), text.index(R.BLOCK_START))
+        self.assertLess(text.index(R.BLOCK_START), text.index("## Support"))
+
+
 class SiteSourceIntegrityTest(unittest.TestCase):
     """The site control plane is generated too, and was uncovered.
 
