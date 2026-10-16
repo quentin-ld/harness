@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0023 |
+| 4 gates | ADR 0002, 0009, 0010, 0023, 0033 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
@@ -274,7 +274,7 @@ Three stages, wired through `.githooks/` + `core.hooksPath` (ADR 0010):
 | stage | budget (a target) | contents |
 |---|---|---|
 | `pre-commit` | < 10 s | lint on staged files only, AST anti-pattern scan, the suite when PHP changed |
-| `pre-push` | < 90 s | `lint` (WPCS + PHPStan, over the project), the project's suite, `mutation`, `counterfactual` |
+| `pre-push` | < 270 s | `lint` (WPCS + PHPStan, over the project), `readme check`, the project's suite, `mutation`, `counterfactual` |
 | `pre-release` | unbounded | integration suite, PHP matrix, coverage, Plugin Check, i18n, packaging |
 
 **The budgets are targets.** The hooks report what they cost and do not fail when
@@ -291,6 +291,22 @@ The diff scope lives where it means something — in `mutation` and
 lint, and its `pre-release` is the full lint, i18n and packaging. A theme still
 receives all three hooks; each branches on `PROJECT_KIND`, rendered into it,
 rather than asking the runtime.
+
+**The README is gated too, and the gate lives in the runtime** (ADR 0033).
+`bin/harness readme check` reads four facts back from the project header — the
+WordPress floor, the version it was tested against, the PHP floor, and the
+version it ships as — and compares them with what the README's `compat` region
+announces, with its shields.io badges, and with `readme.txt`. The region cannot
+drift, because it is generated; the badges and `readme.txt` are typed by a
+person, which is how a version badge came to sit at `1.1.5` while the plugin was
+`1.2.0`. **Absent is not a finding on either side**: a project that declares
+nothing has nothing to disagree with, and inventing a value for it is the defect
+rather than the repair.
+
+It sits in the runtime rather than only in the generator because a push is gated
+in the project, and no project may depend on this repository (§0). The
+generator's own `readme check` stays, and reports: it is the owner's fleet-wide
+view, over twelve projects at once.
 
 Hooks are bash, not Husky: Husky needs `node_modules` in every repo, and the
 project toolchain lives inside DDEV. `.githooks/` is committed and works for a
