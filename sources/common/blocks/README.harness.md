@@ -21,7 +21,7 @@ bin/harness setup   # one-time: dependencies and this project's toolchain
 | `npm run test:all` | every linter, and the suites the project has |
 | `npm run build:all` | `test:all`, then the `.pot`, then the bundle |
 | `composer run verify:php` | the pre-push gate: standards and static analysis |
-| `composer run verify:all` | the same, plus the suites the project has |
+| `composer run verify:all` | the same, plus the integration suite where the project has one |
 | `composer run lint:wpcs` / `npm run lint` / `npm run lint:css` | WPCS, ESLint, Stylelint — the `:fix` variants rewrite |
 | `composer run lint:pcp` | Plugin Check, where the project ships through WordPress.org |
 | `composer run make:pot` | regenerate `languages/{{PROJECT_TEXT_DOMAIN}}.pot` |

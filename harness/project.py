@@ -860,7 +860,8 @@ def _test_layer(kind: str) -> str:
         "**Tests.** This project is a theme, and the harness carries no test "
         "layer for themes: `test`, `integration`, `coverage`, `mutation`, "
         "`counterfactual`, `test:js` and `e2e` each print one sentence and exit "
-        "0. Lint, the build and the hooks are unchanged."
+        "0. A `tests/` directory the project already has stays in its repository "
+        "and is not run; lint, the build and the hooks are unchanged."
     )
 
 
@@ -871,7 +872,7 @@ def _gate_rows(kind: str) -> str:
             (
                 "| `pre-commit` | target < 10 s | staged-file lint, anti-pattern "
                 "scan, unit tests when PHP changed |",
-                "| `pre-push` | target < 90 s | full lint, the suite, Infection "
+                "| `pre-push` | target < 270 s | full lint, the suite, Infection "
                 "and counterfactual on the diff |",
                 "| `pre-release` | unbounded | integration suite, Plugin Check, "
                 "i18n, packaging |",
@@ -879,9 +880,8 @@ def _gate_rows(kind: str) -> str:
         )
     return "\n".join(
         (
-            "| `pre-commit` | target < 10 s | staged-file lint and the "
-            "anti-pattern scan |",
-            "| `pre-push` | target < 90 s | full lint |",
+            "| `pre-commit` | target < 10 s | staged-file lint |",
+            "| `pre-push` | target < 270 s | full lint |",
             "| `pre-release` | unbounded | full lint, i18n, packaging |",
         )
     )
