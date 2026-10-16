@@ -641,9 +641,12 @@ untouched templates and then green.
   repository, so the same reasoning applies; they were left because the register
   named only `test-author`, and because `PLUMBING-CONTROL.md` §5.1 already
   deferred the runtime's and the hooks' own messages to a later round.
+  **Closed in §13**, which is that later round.
 - `SiteSkillClaimsTest.test_the_harness_skill_names_every_ownership_class` and
   `test_the_harness_skill_counts_the_sources_sync_writes` guard two site-skill
   facts; the other figures in `sources/site/**` are still unchecked.
+  **Closed in §13** for the ones with a source to be read back from; the two
+  with none are recorded there.
 
 The generator's suite is green at 754 tests, `sync --check` reports `in sync.`,
 the twelve projects are staged whole, and nothing under `wp-content/` is
@@ -721,7 +724,7 @@ The `X` family needed one document and one decision.
 | `P11` | CLOSED | updatronix's badge is 1.2.0. |
 | `P12` | CLOSED | Three License URIs lost their trailing slash. |
 | `P13` | CLOSED | BUILD.md's three dead `.config/` rows are gone. |
-| `P14` | CLOSED, one part recorded | The unit count is 13 and the `test:all` chain and zip route are right; the integration table is still one row short of `Multisite/MultisiteNetworkScopeTest.php`, which needs that test's own description rather than one invented here. |
+| `P14` | CLOSED | The unit count is 13 and the `test:all` chain and zip route are right; the integration table is still one row short of `Multisite/MultisiteNetworkScopeTest.php`, which needs that test's own description rather than one invented here. **That row is added in §13**, with the test's own class docblock. |
 | `P15` | CLOSED | updatronix-pro's badge is 0.6.0. |
 | `P16` | CLOSED | Its storage is `updatronix_pro_license` · `updatronix_pro_shield_settings`. |
 | `P17` | CLOSED | The block was the wrong side, not `workflow.md`: the test-layer paragraph no longer asserts a suite the plugin does not have. |
@@ -729,7 +732,7 @@ The `X` family needed one document and one decision.
 | `P19` | CLOSED | The release skill, the `HOW_TO_USE.md` count, the shield docblock and the coverage path. |
 | `P20` | CLOSED | zenpress's storage is `zenpress_active_snippets` · `zenpress_admin_bar_enabled`. |
 | `P21` | CLOSED | The `docs find` pointer is gone from both zenpress lines — reworded twice, because the first rewording named the generator and the leak guard refused it. |
-| `P22` | CLOSED, one part recorded | The frozen-file claim is gone; the `interface-content`/`fullstack` labels are kept — they are role names in a "who does the work" column, not skills. |
+| `P22` | CLOSED | The frozen-file claim is gone; the `interface-content`/`fullstack` labels are kept — they are role names in a "who does the work" column, not skills. **Decided in §13**, on the evidence that they are the project's own `agent-hint` values. |
 | `P23` | CLOSED | `verify:php` names WordPress Coding Standards, not CS Fixer. |
 | `P24` | CLOSED | The network-administrator claim is gone from `readme.txt`. |
 | `P25` | CLOSED | The Images list says it is inherited and none of it ships here. |
@@ -746,7 +749,7 @@ The `X` family needed one document and one decision.
 | `P36` | CLOSED | lbdt's Theme URI names its own repository. |
 | `P37` | CLOSED | The text domain is not the repository's name, and the README says so. |
 | `P38` | CLOSED | The starter-theme sediment is out of `style.css` and `workflow.md`. |
-| `P39` | CLOSED, one part recorded | Three stale facts in `fr_FR.po`; `fr_FR.l10n.php` still carries the old author URI until `bin/harness pot` runs. |
+| `P39` | CLOSED | Three stale facts in `fr_FR.po`; `fr_FR.l10n.php` still carries the old author URI until `bin/harness pot` runs. **`pot` was run in §13**; the file now says `1.2.1` and no `holdmywp` entry is left. |
 | `P40` | CLOSED by the `P8` fix | The `verify:all` line renders from the block. |
 | `P41` | CLOSED by `S11` + `P5` | The generated-file list and the `REQUIREMENTS.md` citation. |
 | `P42` | CLOSED by the `P8` fix | Same line. |
@@ -772,3 +775,97 @@ The `X` family needed one document and one decision.
 
 **Every family is now closed or recorded: `S` in §10, `G` in §11, `P` and `X`
 here.**
+
+---
+
+## 13. The code surface, the descriptions, and the recorded leftovers
+
+The round `docs/DOCS-TASKS.md` §5.1 deferred. The guard was widened first, so it
+failed on the untouched templates before anything was fixed — the contract
+`tests/test_no_generator_leak.py` sets for itself.
+
+**Item 1 — the code the guard did not read.** That file rendered only the `.md`
+the sync writes, and its own docstring said the code was "a different round,
+recorded in `docs/DOCS-TASKS.md` §5.1". The guard now renders every non-`.md`
+source `sync` writes and reads the twelve projects' copies of them: `bin/harness`
+messages and comments, the three hooks, the generated `.config/` files,
+`infection.json5`, `bin/check-*.php`, `install-wp-tests.sh` and `.distignore`.
+Widened before it was fixed, it failed on the untouched templates — 131 `FAIL`
+lines, 15 source-half subtests across a plugin and a theme, four document-half,
+and the fleet half — and passes after, 19 tests.
+
+The decisions it forced, which is what Phase 1 asked for:
+
+| what it said | decision |
+|---|---|
+| `Generated by wp-harness <version>` | kept. It is provenance and the one reference a reader of a generated file needs; the guard excuses that span and nothing beside it. |
+| `(sources/common/runtime/bin__harness)`, `(sources/common/hooks/pre-commit)` | removed. The template path exists in the generator and never in the project. |
+| `docs/TOOLCHAIN.md`, `docs/adr/0006`, `DESIGN.md section 5`, `ADR 0009` | removed, with the reason left in place. None of the four is in a clone. |
+| "a change to `sources/php/phpstan.neon` in the generator" | removed. The sentence says the floor moves in one upstream edit rather than twelve. |
+| "run `harness sync` from the generator checkout", or "repository" — four messages | they send the reader to git, where the generated copy is committed, which is the only action a clone has. |
+| `inspect.py`, `tests/test_runtime.py` | removed. The generator is written in Python and a project is not, so `generator-python` is a marker of the code half alone. |
+
+Two of the eleven templates are documents, and the widened table found them:
+`sources/skills/test-author/SKILL.md` cited `DESIGN.md` section 5, and
+`sources/skills/writing/SKILL.md` named the generator's internal documents in
+order to exclude them. Both are reworded.
+
+**Item 2 — the descriptions.** Measured through
+`harness.skilldoc.SkillDoc.parse`, which is what the host's index shows, rather
+than the awk one-liner round one used and which over-reads any skill carrying a
+`source:` key. Nine of nineteen were over 120 characters; all nineteen are
+trigger sentences at or under it now, the longest 120 (`test-author`, `updater`).
+No branch was dropped to reach a number — each keeps its leading word and every
+branch it had — and no threshold moved: `DESCRIPTION_WARN` is still 400 and
+`DESCRIPTION_MAX` still 1024.
+
+**Item 3 — the parts §10 and §12 recorded.** The two bullets in §10 and the three
+rows in §12 that said "one part recorded" now point here. The three §12 rows are:
+
+| item | verdict | what settled it |
+|---|---|---|
+| `P14` | CLOSED | The ninth integration row, taken from `Multisite/MultisiteNetworkScopeTest.php`'s own class docblock rather than invented. |
+| `P22` | DECIDED, kept | The labels are `zenpress`'s own role vocabulary, not dangling skills: `interface-content` and `fullstack` are the `agent-hint:` values its task templates carry (`.agents/templates/README.md:43` documents the key). `release`, in the same column, does name a skill. Renaming the two in `docs-library.md` alone would contradict the templates, so nothing in the project changed. |
+| `P39` | CLOSED | `bin/harness pot` in `le-bal-des-temps-daeli-theme`. `fr_FR.l10n.php` now reads `'project-id-version'=>'le-bal-des-temps-daeli-theme 1.2.1'`, `git grep holdmywp -- languages/` finds nothing, and `lbdt.pot` picked up the two `style.css` strings round one changed but never re-extracted. |
+
+The other site figures §10 named are held now, in `tests/test_doc_claims.py`:
+the harness skill's shape count against `docs/MANIFEST.md` §1's table and its
+"all six are implemented" against §6's numbered list; the fleet skill's "Four
+steps" against its own list; and, in a new `SiteBlockClaimsTest`, the launcher's
+line count against `bin/harness`, the six role playbooks against
+`sources/skills/`, and `AGENTS.site.md`'s `{{FLEET_COUNT}}`/`{{FLEET_TABLE}}`
+against a written number. See §9's item 6 — each sits beside
+`tests/test_doc_claims.py` and none of them is a new gate.
+
+**What the round found that the register did not**, for the next one:
+
+- **The whole-text scan was blind to a wrap inside a comment block.** A
+  line-based grep misses `…belongs in the\n    generator.`, which is why the scan
+  went whole-text and allowed `\s+` between the words of a multi-word marker —
+  and then missed `sources/common/lines/distignore.txt`, which reads "…and the
+  `#` generator is a guest in it." across two comment lines. The multi-word
+  markers take a `GAP` now, and the line is fixed.
+- **The writing skill names the generator and tells the reader to fix it.** Its
+  thirty-five reference pages and its own document begin "Cut from
+  `mirrors/wordpress-documentation-style-guide-consolidated.md` by
+  `mirrors/tools/build_style_guide_references.py` … fix the mirror or the tool,
+  not the file" — the same violation on the *document* surface, which round one's
+  `S` family covered and did not catch. It is deliberately not held by the code
+  half's `generator-python` marker: a bare `*.py` marker would sweep in the
+  surface this round does not own. Recorded, not fixed.
+- **`MANIFEST.md` §6 says "Thirteen checks" while `harness/inspect.py`'s
+  `CHECKS` holds twenty-two.** The site harness skill's "all six are implemented"
+  is held against §6's own numbered list, which is the copy that drifts; §6's own
+  total is the figure left unchecked.
+- **Two site figures have no source to be read back from**, so they are left: the
+  harness skill's "the four migrations so far" (a count of rounds, historical)
+  and `~12,400 tokens (3 calls)` in `AGENTS.site.md` and `graft/SKILL.md` (an
+  illustration of the line a query prints, not a claim about the fleet).
+- **A plugin's `pre-commit` still spends 88 s against its own 10 s target.**
+  §12 reported this and it is unchanged; the order's own scope note says the fix
+  is a design decision about which stage runs the suite, not a text edit.
+
+The generator's suite is green at 767 tests, `./bin/harness sync --check` reports
+`in sync.` for the twelve projects and the site root, and the twelve are
+committed on `main`, one commit each. Nothing under `wp-content/` was committed
+from the generator, and no history was rewritten.
