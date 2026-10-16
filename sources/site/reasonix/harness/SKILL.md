@@ -20,7 +20,7 @@ generates, and nothing outside that directory is needed to work on the fleet.
 `docs/MANIFEST.md` is the contract: the five project shapes, the twenty-four
 sources `sync` writes and what each ownership class means, the migration in
 order, what the migration removes, and — the part worth reading twice — the
-defects the four migrations so far surfaced in projects whose gates were all
+defects the migrations so far surfaced in projects whose gates were all
 green.
 
 Read it before onboarding anything. Every project added to this fleet goes

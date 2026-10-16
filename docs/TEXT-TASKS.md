@@ -850,17 +850,28 @@ against a written number. See §9's item 6 — each sits beside
   `mirrors/wordpress-documentation-style-guide-consolidated.md` by
   `mirrors/tools/build_style_guide_references.py` … fix the mirror or the tool,
   not the file" — the same violation on the *document* surface, which round one's
-  `S` family covered and did not catch. It is deliberately not held by the code
-  half's `generator-python` marker: a bare `*.py` marker would sweep in the
-  surface this round does not own. Recorded, not fixed.
-- **`MANIFEST.md` §6 says "Thirteen checks" while `harness/inspect.py`'s
-  `CHECKS` holds twenty-two.** The site harness skill's "all six are implemented"
-  is held against §6's own numbered list, which is the copy that drifts; §6's own
-  total is the figure left unchecked.
-- **Two site figures have no source to be read back from**, so they are left: the
-  harness skill's "the four migrations so far" (a count of rounds, historical)
-  and `~12,400 tokens (3 calls)` in `AGENTS.site.md` and `graft/SKILL.md` (an
-  illustration of the line a query prints, not a claim about the fleet).
+  `S` family covered and did not catch.
+  **Recorded, not fixed, for a reason that is not scope:** those pages are the
+  *output* of that script — `build_style_guide_references.py` writes
+  `sources/skills/writing/references/` — so the fix belongs in the tool or in
+  the mirror, and editing the pages by hand is the rule this round exists to
+  enforce. `mirrors/tools/**` is neither `sources/**` nor `harness/*.py`, which
+  is the whole of this round's licence, so the change is the next round's.
+- **`MANIFEST.md` §6 describes thirteen checks where `harness/inspect.py`'s
+  `CHECKS` holds twenty-two.** Not a stale number: §6 says "All six are
+  implemented", names seven more, and counts its own thirteen. What has gone
+  unstated for nine checks is §6's *prose*, and the site harness skill's "all six
+  are implemented" is held against §6's own numbered list — the copy that drifts,
+  now that it is checked at all.
+- **One site figure has no source to be read back from**, so it is left:
+  `~12,400 tokens (3 calls)` in `AGENTS.site.md` and in the site graft skill. It
+  illustrates the line a query prints rather than claiming anything about the
+  fleet, and the `~` says so. The harness skill's "the four migrations so far" was
+  the other, and it was not recorded — no source counts migrations, so the
+  numeral is gone rather than held.
+- **A plugin's `pre-commit` still spends 88 s against its own 10 s target.**
+  §12 reported this and it is unchanged; the order's own scope note says the fix
+  is a design decision about which stage runs the suite, not a text edit.
 - **A plugin's `pre-commit` still spends 88 s against its own 10 s target.**
   §12 reported this and it is unchanged; the order's own scope note says the fix
   is a design decision about which stage runs the suite, not a text edit.
