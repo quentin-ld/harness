@@ -435,3 +435,76 @@ class SiteSkillClaimsTest(unittest.TestCase):
             r"\b(?:eleven|twelve|thirteen|fourteen|\d+)\s+repositories\b",
             "the fleet count is written out rather than rendered from a token",
         )
+
+
+class LiveDocumentFleetCountTest(unittest.TestCase):
+    """The contract documents state the fleet the registry finds.
+
+    Five documents are the contract — `DESIGN.md` the design, `docs/MANIFEST.md`
+    the migration, `docs/TOOLCHAIN.md` the floor, `README.md` and `AGENTS.md` the
+    onboarding — and each draws the fleet or says how big it is. `DESIGN.md`'s
+    tree said "thirteen project repositories" while the fleet was twelve.
+
+    Only the *orientation* shape is checked. A measurement is not: "measured
+    over the thirteen repositories" and "the first `sync` touched all thirteen
+    projects" are true statements about a day, and a guard that refused them
+    would refuse the record along with the claim. A round register and an ADR are
+    left alone for the same reason, one document further out.
+    """
+
+    NUMBER = "(?:" + "|".join(NUMBER_WORDS) + r"|\d+)"
+    CLAIM = re.compile(
+        r"\b(" + NUMBER + r")\s+projects?\s+under\b"
+        r"|\b(" + NUMBER + r")\s+project\s+repositories\b"
+        r"|\bthe fleet'?s\s+(" + NUMBER + r")\s+(?:\w+\s+)?projects?\b",
+        re.IGNORECASE,
+    )
+
+    def documents(self) -> list[Path]:
+        # Named, not globbed: "which documents are the contract" is a judgement a
+        # filename pattern cannot make — the registers and the ADRs live beside
+        # these and are history.
+        live = [
+            REPO / "DESIGN.md",
+            REPO / "README.md",
+            REPO / "AGENTS.md",
+            REPO / "docs/MANIFEST.md",
+            REPO / "docs/TOOLCHAIN.md",
+        ]
+        return [path for path in live if path.is_file()]
+
+    def test_the_contract_documents_are_found(self) -> None:
+        names = {path.name for path in self.documents()}
+        self.assertIn("DESIGN.md", names)
+        self.assertIn("MANIFEST.md", names)
+        self.assertIn("TOOLCHAIN.md", names)
+
+    def test_every_fleet_count_is_the_one_the_registry_finds(self) -> None:
+        projects, _ = load_projects(DEFAULT_SITE)
+        if not projects:
+            self.skipTest(
+                f"no git repository under {DEFAULT_SITE}/wp-content — the claim "
+                "is about a fleet that is not on this machine"
+            )
+        expected = len(projects)
+        found = 0
+        for path in self.documents():
+            text = path.read_text(encoding="utf-8")
+            for match in self.CLAIM.finditer(text):
+                found += 1
+                number = next(group for group in match.groups() if group)
+                line = text.count("\n", 0, match.start()) + 1
+                with self.subTest(file=path.name, line=line):
+                    value = int(number) if number.isdigit() else count_word(number)
+                    self.assertEqual(
+                        value,
+                        expected,
+                        f"{path.name}:{line} says {number!r} of a fleet that "
+                        f"harness/registry.py finds as {expected}",
+                    )
+        self.assertTrue(
+            found,
+            "no live document states the fleet size, so this guard checks nothing "
+            "— either the documents stopped saying it, or the pattern stopped "
+            "seeing it",
+        )

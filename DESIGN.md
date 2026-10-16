@@ -78,18 +78,18 @@ fleet.
 ~/_DDEV/_harness/                   the WordPress site (DDEV) — the workspace
    ├── .reasonix/skills/            the site control plane, generated (ADR 0001)
    ├── harness/                     the generator, a git repository
-   │   ├── harness/                 fourteen Python modules, all of them modules
+   │   ├── harness/                 fifteen Python modules, all of them modules
    │   ├── sources/                 the source of truth for everything generated
    │   ├── tests/                   the unittest suite
    │   ├── mirrors/                 the upstream documentation mirrors (§8)
    │   ├── docs/adr/                the decision log
    │   └── rollout.toml             the adoption order, enforced (§10)
-   └── wp-content/plugins|themes/   thirteen project repositories
+   └── wp-content/plugins|themes/   twelve project repositories
        ├── bin/harness              generated runtime, bash, no deps
        ├── .harness/manifest.json   what the generator owns + content hashes
        ├── .agents/                 canonical skills, templates, docs
        ├── .reasonix/skills/        generated from .agents/skills
-       ├── .githooks/               generated, wired via core.hooksPath
+       ├── .githooks/               generated, wired through core.hooksPath
        └── .config/                 tooling configuration
 ```
 
@@ -119,7 +119,7 @@ not only into the projects.
 `harness sync` writes files, and it must never destroy hand-written work. Every
 managed file is assigned exactly one class, of **seven** (ADR 0001, ADR 0013):
 
-| class | behaviour | example |
+| class | behavior | example |
 |---|---|---|
 | `owned` | fully generated; hand edits are overwritten | `bin/harness`, `.githooks/*`, `.agents/skills/**` |
 | `block` | only the region between `<!-- harness:start -->` / `<!-- harness:end -->` is rewritten | `AGENTS.md`, `workflow.md`, `README.md` |
@@ -824,7 +824,7 @@ second is a repository that *is* the skill: `blader/humanizer` keeps its
 `SKILL.md` at the root and has no `humanizer/` folder, so a root file is accepted
 when the repository name equals the skill name. Treating that as "no `SKILL.md`
 at the declared path" is what kept a working English humanizer out of the
-catalogue for two rounds.
+catalog for two rounds.
 
 **`promote` has two gates, and both refuse** (ADR 0020). A brief still containing
 `TODO(` is an unread brief. A brief the deterministic scan blocks — a credential,
@@ -932,7 +932,7 @@ lost: the first `harness sync` with no arguments touched all thirteen projects.
 | 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, port off LocalWP) |
 | 3 | `zenpress` |
 | 4 | `holdmywp-theme`, `peashup-theme`, `basecoat`, `basecoat-gp` — the pilot, one per shape |
-| 5 | the other six themes, then `peashup-maintenance-mode` when it exists |
+| 5 | the remaining four themes and `peashup-ai-product-manager`, then `peashup-maintenance-mode` when it exists |
 
 ```bash
 $ cat rollout.toml | head -12      # current = 5

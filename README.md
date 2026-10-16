@@ -93,7 +93,7 @@ count or a command name is a correction and needs no ADR.
 | stage | scope | state |
 |---|---|---|
 | 1 | generator, runtime, site control plane, tests | done |
-| 2 | `updatronix`, `updatronix-pro` | synced; gates not yet green |
-| 3 | `zenpress` | not started |
-| 4 | the 10 themes | not started |
-| 5 | other DDEV sites, LocalWP checkouts | not started |
+| 2 | `updatronix`, `updatronix-pro` | adopted; gates green |
+| 3 | `zenpress` | adopted; gates green |
+| 4 | `holdmywp-theme`, `peashup-theme`, `basecoat`, `basecoat-gp` | adopted; gates green |
+| 5 | the remaining four themes and `peashup-ai-product-manager` | adopted; gates green |
