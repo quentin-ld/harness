@@ -304,6 +304,8 @@ so the mechanism is already there.
 
 ## 5. P — the projects
 
+**Every item is closed or recorded — see §12.**
+
 Two kinds of item: a **template-carried** one (the text comes from `sources/**`, so the
 fix is there and it is counted once) and a **project-own** one (the text is the
 project's, so the fix is a project edit). Where a template item is marked `(12×)` the
@@ -517,6 +519,8 @@ description. `sed -n '1,12p' wp-content/themes/peashup-theme/style.css`.
 
 ## 6. X — the site control plane, and cross-fleet facts
 
+**Every item is settled — see §12.**
+
 **X1 · DRIFT · HIGH — OPEN.** `.reasonix/skills/graft/SKILL.md:12` (the rendered
 site copy) says "fourteen repositories". The fix is S2 — edit the template, sync — but
 the rendered file is what an agent at the site root actually reads.
@@ -693,3 +697,78 @@ The `G` family was worked in three commits after §10 — `eac694b`, `61cd525`,
 - `G24` was not a finding at all.
 
 `P` and `X` remain `OPEN`.
+
+---
+
+## 12. The P and X families
+
+The `P` family was worked in the generator at `a525df4` and `c41f959`, with one
+sync after each, and in the twelve projects, each committed on its own branch.
+The `X` family needed one document and one decision.
+
+| item | verdict | what settled it |
+|---|---|---|
+| `P1` | CLOSED | `_gate_rows` carries the hook's real budget, 270 s. |
+| `P2` | CLOSED | A theme's `pre-commit` row no longer names the anti-pattern scan. |
+| `P3` | CLOSED | The theme test-layer paragraph says the project's own `tests/` stays and is not run. |
+| `P4` | CLOSED by `S11` | The generated-files list was the same block. |
+| `P5` | CLOSED | `check-prose-drift.php` no longer cites `REQUIREMENTS.md`. |
+| `P6` | CLOSED | The `scripts/` row is gone from the two projects that carried it — two, not three. |
+| `P7` | CLOSED by `S14` | The `workflow.md` pointer was the audit checklist's. |
+| `P8` | CLOSED | The README block says `verify:all` adds the integration suite where the project has one. |
+| `P9` | CLOSED | Two themes dropped the `"main"` key; two point it at `assets/src/index.js`. |
+| `P10` | CLOSED | Five `readme.txt` floors, 5.7/7.4 → 8.1. |
+| `P11` | CLOSED | updatronix's badge is 1.2.0. |
+| `P12` | CLOSED | Three License URIs lost their trailing slash. |
+| `P13` | CLOSED | BUILD.md's three dead `.config/` rows are gone. |
+| `P14` | CLOSED, one part recorded | The unit count is 13 and the `test:all` chain and zip route are right; the integration table is still one row short of `Multisite/MultisiteNetworkScopeTest.php`, which needs that test's own description rather than one invented here. |
+| `P15` | CLOSED | updatronix-pro's badge is 0.6.0. |
+| `P16` | CLOSED | Its storage is `updatronix_pro_license` · `updatronix_pro_shield_settings`. |
+| `P17` | CLOSED | The block was the wrong side, not `workflow.md`: the test-layer paragraph no longer asserts a suite the plugin does not have. |
+| `P18` | CLOSED | Pro's `.agents/README.md` no longer contradicts `.agents/docs/README.md`. |
+| `P19` | CLOSED | The release skill, the `HOW_TO_USE.md` count, the shield docblock and the coverage path. |
+| `P20` | CLOSED | zenpress's storage is `zenpress_active_snippets` · `zenpress_admin_bar_enabled`. |
+| `P21` | CLOSED | The `docs find` pointer is gone from both zenpress lines — reworded twice, because the first rewording named the generator and the leak guard refused it. |
+| `P22` | CLOSED, one part recorded | The frozen-file claim is gone; the `interface-content`/`fullstack` labels are kept — they are role names in a "who does the work" column, not skills. |
+| `P23` | CLOSED | `verify:php` names WordPress Coding Standards, not CS Fixer. |
+| `P24` | CLOSED | The network-administrator claim is gone from `readme.txt`. |
+| `P25` | CLOSED | The Images list says it is inherited and none of it ships here. |
+| `P26` | CLOSED | basecoat's readme says `@wordpress/scripts`, not esbuild. |
+| `P27` | CLOSED | `workflow.md` no longer claims tables it does not have. |
+| `P28` | CLOSED | holdmywp's Tests row says the harness runs none and the project's own stay unrun. |
+| `P29` | CLOSED | `.harness/shape` and the `tests/bootstrap.php` pointer. |
+| `P30` | CLOSED | The docblock's own contradiction: the cast breaks the future-date case. |
+| `P31` | CLOSED | Three inverted "Development section below" references. |
+| `P32` | CLOSED | The prefix count agrees: three. |
+| `P33` | CLOSED | The bare `graft map` goes through `bin/harness`. |
+| `P34` | CLOSED | The `@package` claim now matches "Homey Child". |
+| `P35` | CLOSED | Sentence case, and the serial comma in both test-layer lists. |
+| `P36` | CLOSED | lbdt's Theme URI names its own repository. |
+| `P37` | CLOSED | The text domain is not the repository's name, and the README says so. |
+| `P38` | CLOSED | The starter-theme sediment is out of `style.css` and `workflow.md`. |
+| `P39` | CLOSED, one part recorded | Three stale facts in `fr_FR.po`; `fr_FR.l10n.php` still carries the old author URI until `bin/harness pot` runs. |
+| `P40` | CLOSED by the `P8` fix | The `verify:all` line renders from the block. |
+| `P41` | CLOSED by `S11` + `P5` | The generated-file list and the `REQUIREMENTS.md` citation. |
+| `P42` | CLOSED by the `P8` fix | Same line. |
+| `P43` | CLOSED | peashup-ai's License URI. |
+| `P44` | CLOSED | peashup-theme's Theme URI and stub description. |
+| `X1` | CLOSED by `S2` | The site's graft skill renders `{{FLEET_COUNT}}` → 12. |
+| `X2` | CLOSED by `S1`, `S4`, `S5` | The site's harness skill renders 24 sources, seven classes, all six implemented. |
+| `X3` | HISTORY | `PLUMBING-CONTROL.md` §5 Q1 is a dated register. |
+| `X4` | CLOSED | `DESIGN.md` §8 documents the `.agents/` files no `sync` writes. |
+| `X5` | QUESTION | The mirror's frontmatter fold is the re-render `DESIGN.md` §7 describes, not drift; the manifest classes it `mirror`. Left, and said so. |
+
+**What the round found that the register did not**, for the next one:
+
+- The guard that keeps a generated document from naming the generator
+  (`tests/test_no_generator_leak.py`) caught this round's own `P21` rewording.
+  That is the guard working: a project document that says where the fleet's
+  mirror lives has to name the fleet, not this repository.
+- `updatronix-pro`'s `pre-commit` took 88 s against the block's 10 s target, and
+  `updatronix`'s 15 s. The block already calls the budgets targets rather than
+  guarantees and the hook prints what it took, so this is reported rather than a
+  defect — but it is the case the block's own advice ("move that suite to
+  `pre-push`") was written for.
+
+**Every family is now closed or recorded: `S` in §10, `G` in §11, `P` and `X`
+here.**
