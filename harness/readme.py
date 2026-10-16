@@ -19,8 +19,9 @@ READMEs have no compatibility region yet on purpose, and a gate that fires on
 every project before the work is finished is a gate people route around (ADR
 0021). `--gate` turns a finding into a failure.
 
-The check ids are the contract's (`docs/README-CONTRACT.md` section 12): `ST`
-structure, `DR` drift. The `LK` link checks are not implemented yet.
+The check ids are the contract's (`docs/README-CONTRACT.md` section 12), which
+marks each clause `enforced` or `specified`. Enforced here: `ST3`, `DR1`–`DR8`,
+`LK2`. The rest are named in §12 with what blocks each one.
 """
 
 from __future__ import annotations
@@ -56,6 +57,11 @@ _TXT_STABLE = re.compile(r"^Stable tag:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECA
 _TXT_REQUIRES = re.compile(r"^Requires at least:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _TXT_TESTED = re.compile(r"^Tested up to:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _TXT_PHP = re.compile(r"^Requires PHP:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+
+# A link with no target: `](` closed with nothing between. It renders as a link
+# the reader can see and cannot follow, which is how one project's version badge
+# pointed at nothing for its whole life.
+_EMPTY_LINK = re.compile(r"\]\(\s*\)")
 
 
 @dataclass(frozen=True)
@@ -157,6 +163,15 @@ def check_project(project: Project) -> list[Finding]:
     )
 
     findings += _readme_txt(project)
+
+    # A link to nowhere. The badges are the population this was written for, and
+    # `](` with nothing between is a defect wherever it appears.
+    for match in _EMPTY_LINK.finditer(text):
+        line = text.count("\n", 0, match.start()) + 1
+        findings.append(
+            Finding("LK2", f"README.md:{line} has a link with an empty target")
+        )
+
     return findings
 
 

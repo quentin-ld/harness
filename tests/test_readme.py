@@ -129,7 +129,21 @@ class CompatRegionTest(Fixture):
 
 class BadgeTest(Fixture):
     def badge(self, slug: str, value: str) -> str:
-        return f"[![x](https://img.shields.io/badge/{slug}-{value}-21759b)]()"
+        return (
+            f"[![x](https://img.shields.io/badge/{slug}-{value}-21759b)]"
+            "(https://example.test/)"
+        )
+
+    def test_a_link_with_an_empty_target_is_a_finding(self) -> None:
+        # A badge a reader can see and cannot follow. `updatronix-pro`'s version
+        # badge pointed at nothing, and `[LK2]` is the check that finds it.
+        self.write_readme(
+            self.document(
+                badges="[![x](https://img.shields.io/badge/version-1.2.0-2E77BC)]()"
+            )
+        )
+        self.assertIn("LK2", self.checks())
+        self.assertIn("empty target", self.messages())
 
     def test_a_version_badge_at_the_wrong_version_is_drift(self) -> None:
         # The defect TEXT-TASKS P11 found: the badge said 1.1.5 while the plugin

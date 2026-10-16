@@ -4,14 +4,16 @@ The canonical specification every project README conforms to. Phase 1 of the
 README alignment program (`docs/README-PLAN.md`); the fleet is measured in
 `docs/README-CONFORMANCE.md`.
 
-**Status: draft for sign-off.** The clauses below are prescriptive, and §12
-turns each into a check that Phase 2 implements. Nothing is enforced yet.
+**Status: enforced.** §12 marks each clause `enforced` or `specified`. An enforced
+clause is implemented twice — by `harness readme check`, for the owner's
+fleet-wide view, and by the runtime's `bin/harness readme check`, which runs in
+every project's `pre-push` (`ADR 0033`). A `specified` clause is written down and
+not implemented, and §12 names what blocks it.
 
-**Not yet an ADR.** `ADR 0015` requires a decision to be recorded as an ADR
-**and** a `DESIGN.md` edit in the same commit, and `DESIGN.md` describes what the
-harness *does now*. The contract is a specification, not yet a behaviour, so the
-ADR (0032) and the `DESIGN.md` section land with the Phase 2 renderer change that
-makes the document true.
+**Recorded by `ADR 0032` and `ADR 0033`.** `ADR 0015` requires a decision to be
+recorded as an ADR *and* a `DESIGN.md` edit in the same commit: 0032 for the
+named region the compatibility facts live in, 0033 for the gate. The fleet is
+measured in `docs/README-CONFORMANCE.md`.
 
 ---
 
@@ -19,9 +21,11 @@ makes the document true.
 
 Every clause is exactly one of:
 
-- **`[STn]` `[DRn]` `[LKn]` `[PRn]`** — checkable, and implemented by
-  `harness readme check` in Phase 2. `ST` structure, `DR` drift, `LK` links,
-  `PR` prose.
+- **`[STn]` `[DRn]` `[LKn]` `[PRn]`, marked *enforced* in §12** — checkable, and
+  checked today. `ST` structure, `DR` drift, `LK` links, `PR` prose.
+- **the same ids, marked *specified* in §12** — written down, checkable, and not
+  yet implemented. It is a promise, and the one thing it must not be taken for is
+  a gate: until it is enforced, a violation passes silently.
 - **(judgement)** — a rule a human applies. Named, but never a gate: a gate that
   fires on a judgement call is a gate people route around (`ADR 0021`).
 
@@ -225,9 +229,13 @@ a generated region) but every value it asserts is **checked against the header**
 | licence | `LICENSE` / the header `License:` | full |
 | downloads | WordPress.org, plugin only | optional |
 
-Every badge link must be well-formed and target the project's own page — no
-`[]()`, which `updatronix-pro`'s version badge currently has. `[LK2]`
-`[DR5]` `[DR6]`
+Every link in the document must have a target. `[]()` is a link the reader can
+see and cannot follow, and one project's version badge carried it until `[LK2]`
+was implemented. `[LK2]` `[DR5]` `[DR6]`
+
+That a badge points at the project's **own** page — the plugin page or the
+repository, either one — is **(judgement)**: no local check can tell the project's
+page from another's, and a plausible destination is not wrong.
 
 ---
 
@@ -304,29 +312,38 @@ Everything else in this section is **(judgement)** and never blocks a push.
 
 ## 12. Check catalogue
 
-`harness readme check`, Phase 2. Each id maps to one assertion. Members report or
-block per decision D7.
+Each id maps to one assertion. **`enforced`** means both implementations carry
+it, so a violation is a finding and, in the runtime, a failed push.
+**`specified`** means it is written down and not implemented, with the reason — a
+check with no blocker is a check nobody has got to yet, and saying so is cheaper
+than pretending.
 
-| id | asserts | scope |
-|---|---|---|
-| `[ST1]` | exactly one H1, first non-blank line | structure |
-| `[ST2]` | hero parts present as the tier requires | structure |
-| `[ST3]` | required blocks present, present blocks in canonical order, headings matched against the synonym set | structure |
-| `[ST4]` | each region present at most once | structure |
-| `[ST5]` | every table has a header and separator row | structure |
-| `[DR1]` | compat WordPress-requires == header `Requires at least` | drift |
-| `[DR2]` | compat WordPress-tested == header `Tested up to` | drift |
-| `[DR3]` | compat PHP == header `Requires PHP` | drift |
-| `[DR4]` | compat version == header `Version` | drift |
-| `[DR5]` | version badges == header `Version` | drift |
-| `[DR6]` | requirement badges == the header | drift |
-| `[DR7]` | `readme.txt` `Stable tag` == header `Version` (where the file exists) | drift |
-| `[DR8]` | `readme.txt` requirements == the header | drift |
-| `[DR9]` | README install facts agree with `readme.txt` `== Installation ==` | drift |
-| `[LK1]` | every relative image path resolves | links |
-| `[LK2]` | every badge URL is well-formed and targets the project | links |
-| `[LK3]` | docs-index and support links resolve | links |
-| `[PR2]` | features/docs bullets open with a bold lead-in | prose |
+| id | asserts | scope | status |
+|---|---|---|---|
+| `[ST1]` | exactly one H1, first non-blank line | structure | specified — blocked on a decision, see below |
+| `[ST2]` | hero parts present as the tier requires | structure | specified — the tier is a project fact that does not exist; §2 is prose and a check cannot read it |
+| `[ST3]` | required blocks present, present blocks in canonical order, headings matched against the synonym set | structure | enforced for the one part built: the `compat` region's presence |
+| `[ST4]` | each region present at most once | structure | specified — `render` already refuses a second region of a name, so a check would restate a sync-time error |
+| `[ST5]` | every table has a header and separator row | structure | specified |
+| `[DR1]` | compat WordPress-requires == header `Requires at least` | drift | enforced |
+| `[DR2]` | compat WordPress-tested == header `Tested up to` | drift | enforced |
+| `[DR3]` | compat PHP == header `Requires PHP` | drift | enforced |
+| `[DR4]` | compat version == header `Version` | drift | enforced |
+| `[DR5]` | version badges == header `Version` | drift | enforced |
+| `[DR6]` | requirement badges == the header | drift | enforced |
+| `[DR7]` | `readme.txt` `Stable tag` == header `Version` (where the file exists) | drift | enforced |
+| `[DR8]` | `readme.txt` requirements == the header | drift | enforced |
+| `[DR9]` | README install facts agree with `readme.txt` `== Installation ==` | drift | specified — comparing two prose lists is a judgement, and §11 keeps a judgement out of the gates |
+| `[LK1]` | every relative image path resolves | links | specified |
+| `[LK2]` | every link has a non-empty target | links | enforced |
+| `[LK3]` | docs-index and support links resolve | links | specified — "resolve" needs the network for an external URL, and verification here is local-only (`DESIGN.md` §4) |
+| `[PR2]` | features/docs bullets open with a bold lead-in | prose | specified |
+
+**`[ST1]` is blocked on a decision, not on work.** `peashup-theme`'s H1 is
+`# Theme Development Workflow` — the title of the document it is — while the theme
+is named `Peashup`. Whether that README is a product page or a workflow document
+is the owner's call, and a check that gated it would be making that call by
+default. It stays `specified` until the call is made.
 
 ---
 

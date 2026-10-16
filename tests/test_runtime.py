@@ -904,13 +904,23 @@ class ReadmeCheckTest(unittest.TestCase):
             env=env,
         )
 
-    def add_badge(self, slug: str, value: str) -> None:
+    def add_badge(
+        self, slug: str, value: str, target: str = "https://example.test/"
+    ) -> None:
         readme = self.root / "README.md"
         readme.write_text(
             readme.read_text(encoding="utf-8")
-            + f"\n[![b](https://img.shields.io/badge/{slug}-{value}-21759b)]()\n",
+            + f"\n[![b](https://img.shields.io/badge/{slug}-{value}-21759b)]({target})\n",
             encoding="utf-8",
         )
+
+    def test_a_link_with_an_empty_target_is_a_finding(self) -> None:
+        # A badge a reader can see and cannot follow: the defect that lived in
+        # updatronix-pro's version badge until `[LK2]` was implemented.
+        self.add_badge("version", "1.2.0", target="")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[LK2]", result.stderr)
 
     def test_a_synced_project_has_no_findings(self) -> None:
         # The skeleton seeds the compat region and sync fills it from the
