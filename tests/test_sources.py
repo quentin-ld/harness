@@ -371,6 +371,19 @@ class ReadmeCompatSourceTest(FixtureMixin):
         self.assertIn("WordPress", rendered)
         self.assertIn("PHP", rendered)
 
+    def test_the_region_does_not_generate_the_licence(self) -> None:
+        # The header states the licence in WordPress's spelling (`GPL v2 or
+        # later`) while a GitHub README and its badge use the SPDX id
+        # (`GPL-2.0-or-later`). Rendering one into the other would make the
+        # badge disagree with the region, so the licence stays hand-written —
+        # and so does the link to the project's own `LICENSE` file.
+        facts = self.make_project("plugin").facts("0.0.0")
+        rendered = R.render_tokens(
+            (SOURCES_DIR / self.compat().src).read_text(encoding="utf-8"), facts
+        )
+        self.assertNotIn("License", rendered)
+        self.assertNotIn("licence", rendered.lower())
+
     def test_the_skeleton_places_both_regions(self) -> None:
         text = (SOURCES_DIR / "common/blocks/README.skeleton.md").read_text("utf-8")
         self.assertIn(R.BLOCK_START, text)

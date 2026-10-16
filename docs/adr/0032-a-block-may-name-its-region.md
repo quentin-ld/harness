@@ -53,8 +53,16 @@ so a mid-migration fleet does not turn `sync --check` red.
 
 **`README.md` carries three sources, in order:** the `seed` skeleton, the default
 development block, then the `compat` block. The compatibility region renders from
-the header through `PROJECT_COMPAT_ROWS`, `PROJECT_VERSION`, `PROJECT_WP_TESTED`
-and `PROJECT_LICENSE` — all parsed from the same header block as `wp_min`.
+the header through `PROJECT_COMPAT_ROWS` — the WordPress and PHP floors and the
+version, parsed from the same header block as `wp_min`, so an announced version
+cannot diverge from the code.
+
+**The licence is deliberately not generated.** The header states it in
+WordPress's spelling (`GPL v2 or later`) while a GitHub README and its badge use
+the SPDX id (`GPL-2.0-or-later`). Rendering one into the other would make the
+badge disagree with the region and would drop the link to the project's own
+`LICENSE` file. `PROJECT_LICENSE` is a fact on the project's surface; no README
+template uses it.
 
 **The skeleton seeds both regions**, and places the default region after
 `## Installation` rather than before it. That is a correction, not a decision:
