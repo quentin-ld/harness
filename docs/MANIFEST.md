@@ -187,7 +187,7 @@ Do these in sequence. Each one has a check next to it.
       `phpcs:ignore WordPress.Security.NonceVerification.Missing` that **says why**,
       on the line that reads. The same file usually has the precedent already.
    4. **`empty()` and `'' ===` are not the same test.** `empty( '0' )` is true and
-      `empty( 0 )` is true, so `'' === $x` changes behaviour for both. Where it
+      `empty( 0 )` is true, so `'' === $x` changes behavior for both. Where it
       matters — a version string, a timestamp, a flag — keep the `'0'` and `0`
       cases in the comparison rather than trading a gate for a subtle bug.
    5. **`! (bool) ( $x ?? null )` is the safe default, not the final answer.** It
@@ -349,7 +349,7 @@ project does not declare — the same residue one file further out from
 That is the shortest path to the one requirement with no mechanism behind it. The
 owner's stated goal is to express a need and be confident in the result
 (`REQUIREMENTS.md` R28), and confidence is a property of coverage of the failure
-modes. Section 5 is the failure modes, measured. Twelve checks close a dozen of
+modes. Section 5 is the failure modes, measured. Thirteen checks close a dozen of
 them in an afternoon; a new platform would not close any.
 
 ---

@@ -14,8 +14,8 @@ Of 33 requirements from the owner's transcripts:
 
 | status | count | which |
 |---|---|---|
-| met | 12 | R1 R2 R3 R4 R7 R10 R11 R12 R13 R14 R18 R25 R31 R33 |
-| partial | 16 | R5 R6 R8 R9 R15 R16 R17 R19 R23 R24 R26 R27 R29 R30 R32 R33 |
+| met | 14 | R1 R2 R3 R4 R7 R10 R11 R12 R13 R14 R18 R25 R31 R33 |
+| partial | 15 | R5 R6 R8 R9 R15 R16 R17 R19 R23 R24 R26 R27 R29 R30 R32 |
 | absent | 3 | R20 R21 R22 |
 | goal state, no mechanism | 1 | R28 |
 
@@ -129,9 +129,9 @@ Real, and narrower than it looks:
 
 - No JS tests anywhere, though every theme and plugin ships JS.
 - No E2E. `updatronix` is largely an admin UI.
-- Nothing tests the harness's output as a harness. 279 tests cover the
+- Nothing tests the harness's output as a harness. 754 tests cover the
   generator; the runtime is covered by running it against real projects, which is
-  why MANIFEST.md section 5 is ten defects long.
+  why MANIFEST.md section 5 is sixteen defects long.
 - No dependency audit (AR7), no SBOM.
 - PHPStan level is undeclared (AR13).
 
@@ -161,9 +161,9 @@ mechanism should be a gate, not a convention.
 
 This is the requirement with no mechanism at all, and it is the one the whole
 document points at. Confidence is a property of coverage of the failure modes,
-and the failure modes are already catalogued: **MANIFEST.md section 5 is ten
-defects that shipped in projects whose gates were green, and section 6 lists six
-checks that would have caught six of them and are not implemented.**
+and the failure modes are already cataloged: **MANIFEST.md section 5 is sixteen
+defects that shipped in projects whose gates were green, and section 6's thirteen
+checks — all implemented — close them.**
 
 That is the shortest path. Not a new platform — six checks that read files and
 compare declarations against uses.

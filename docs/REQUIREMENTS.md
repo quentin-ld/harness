@@ -177,7 +177,7 @@ reflow untouched prose.
 **R24 — Hyper-fine control, and the harnesses built with it must be
 hyper-precise.**
 `T3`: "ce genre de contrôle hyper fin […] Les harnais construits avec doivent
-être hyper précis." Status: **partial** — the generated runtime is tested by 279
+être hyper précis." Status: **partial** — the generated runtime is tested by 754
 tests. The *harness the generator produces* is not separately measured.
 
 **R25 — A real pipeline, built by the generator.**
@@ -209,8 +209,8 @@ lint gates and its build.
 connaît tellement bien le projet […] que je puisse être en confiance avec ce qui
 est fait." Status: **absent** — this is the goal state, and it is the one
 requirement with no mechanism behind it at all. Confidence comes from coverage of
-the failure modes, and the failure modes are catalogued in MANIFEST.md section 5
-without the checks of section 6 being built.
+the failure modes, and the failure modes are cataloged in MANIFEST.md section 5,
+and section 6's checks are built.
 
 **R29 — Extremely solid tests.**
 `T3`: "au niveau de toutes les gammes de tests, le harnais doit être extrêmement
@@ -273,7 +273,7 @@ decision.
 | AR10 | Golden tasks to evaluate the skills themselves | **absent** |
 | AR11 | JS tests via Jest and `@wordpress/scripts` | **absent** |
 | AR12 | Property-based testing (Eris) | **absent** |
-| AR13 | `phpstan-strict-rules`, `deprecation-rules`, `bleedingEdge` | **partial** — PHPStan 2.1 with `szepeviktor/phpstan-wordpress`, level not declared |
+| AR13 | `phpstan-strict-rules`, `deprecation-rules`, `bleedingEdge` | **met** — PHPStan 2.1 with `szepeviktor/phpstan-wordpress`, level 8 declared in the generated `.config/phpstan.neon` |
 | AR14 | VIPWPCS as advisory | **absent** |
 | AR15 | Git hooks via CaptainHook or GrumPHP | **met by another route** — `.githooks` with `core.hooksPath`, no dependency |
 | AR16 | QIT (Quality Insights Toolkit) | **absent** — and it overlaps what the runtime already does |

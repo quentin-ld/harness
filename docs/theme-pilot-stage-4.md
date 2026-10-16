@@ -24,7 +24,7 @@ last touched in January, and its toolchain predates the rest. It was synced once
 and reverted exactly — it was clean at `9376497`, so every change belonged to
 that sync and none of its own work was touched.
 
-## Two defects the pilot found before nine themes repeated them
+## Two defects the pilot found before eight themes repeated them
 
 **`sources/` had three `plugin`-only templates.** `.config/phpcs.xml`,
 `.config/phpcs-project.xml` and `infection.json5` were scoped to plugins, so a

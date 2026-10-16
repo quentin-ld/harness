@@ -58,7 +58,7 @@ The rule breakdown before the fix was entirely mechanical — 1,487 indentation
 array alignments, 163 short array syntax. Nothing in it was a logic finding,
 which is what made a four-thousand-change diff safe to apply.
 
-## Why the remaining 204 were left
+## Why the remaining 188 were left
 
 They are **semantic**, not mechanical:
 

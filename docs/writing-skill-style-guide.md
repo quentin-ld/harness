@@ -1,7 +1,7 @@
 # The `writing` skill carries the WordPress Documentation Style Guide, and the humanizer pass becomes recorded
 
-Status: **decided, not started.** Nine decisions came out of one grill on
-2026-10-07; nothing below is implemented. File:line references are as they stood
+Status: **built.** Nine decisions came out of one grill on
+2026-10-07; the skill and its references ship in `sources/skills/writing/`. File:line references are as they stood
 at `a4e590d`.
 
 Owner's request, as written: *"Inclure les règles d'écriture complète de
@@ -22,7 +22,7 @@ The style guide is already mirrored, and its shape is the whole problem:
 
 | | |
 |---|---|
-| mirror | `mirrors/wordpress-documentation-style-guide-consolidated.md` — 1,020,802 bytes, 19,166 lines, 104 pages |
+| mirror | `mirrors/wordpress-documentation-style-guide-consolidated.md` — 1,022,202 bytes, 19,177 lines, 105 pages |
 | the rules | 70 pages, 8,259 lines, 417 KB ≈ 100k tokens, in six categories |
 | the dictionary | the word list, 29 pages, 420 KB, plus a 2,334-line glossary |
 | its own distillation | the `Highlights` page, 117 lines: one line per rule, grouped by the guide's own categories |

@@ -61,9 +61,9 @@ in one step makes it impossible to tell which change caused which finding.
 
 ### Q3 · How do the six checks land?
 
-MANIFEST.md section 6 lists six checks that would have caught six of the ten
-defects the migrations found. They read files and compare declarations against
-uses; none is implemented.
+MANIFEST.md section 6 lists thirteen checks that close the sixteen defects the
+migrations found. They read files and compare declarations against uses; all of
+them are implemented.
 
 - **A. `harness doctor` reports them, never fails.** Doctor is already the
   "what is wrong" command and is run on demand.
@@ -139,9 +139,9 @@ explicit router would be an agent pretending to be the host.
 R19 asks for an agent that owns discovery, fetching, distilling and the
 soundness of what arrives. The pipeline is a CLI today (`harness skills`).
 
-➡️ A skill that wraps the CLI, plus the scan rules written down in
-`docs/SKILL-SAFETY.md`. The rules currently live in `skilldoc.py` and are not
-readable by a human deciding whether to promote something.
+➡️ A skill that wraps the CLI, plus the scan rules written down where a human can
+read them — they live in `harness/skilldoc.py` today and are not readable by a
+human deciding whether to promote something.
 
 ### Q10 · French — translation or writing?
 
@@ -251,7 +251,7 @@ uses.
 
 `updatronix` is largely an admin UI and has no E2E.
 
-➡️ Playwright via `@wordpress/e2e-test-utils-playwright`, one critical flow per
+➡️ Playwright through `@wordpress/e2e-test-utils-playwright`, one critical flow per
 project, not a suite. E2E is expensive and flaky; one flow that would catch an
 admin page failing to render is worth more than ten that duplicate integration
 tests.
