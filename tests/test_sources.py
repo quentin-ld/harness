@@ -362,14 +362,16 @@ class ReadmeCompatSourceTest(FixtureMixin):
         self.assertEqual(classes, [SEED, BLOCK, BLOCK])
         self.assertEqual(regions, [None, None, "compat"])
 
-    def test_the_template_renders_the_header_facts(self) -> None:
+    def test_the_template_renders_bullets_and_not_the_heading(self) -> None:
+        # The heading is the project's, so a requirements list can hold a bullet
+        # the header cannot supply without the region pushing it down the list.
         facts = self.make_project("plugin").facts("0.0.0")
         rendered = R.render_tokens(
             (SOURCES_DIR / self.compat().src).read_text(encoding="utf-8"), facts
         )
-        self.assertIn("### Requirements", rendered)
-        self.assertIn("WordPress", rendered)
-        self.assertIn("PHP", rendered)
+        self.assertTrue(rendered.lstrip().startswith("- WordPress"))
+        self.assertIn("- PHP **8.1+**", rendered)
+        self.assertNotIn("### ", rendered)
 
     def test_the_region_does_not_generate_the_licence(self) -> None:
         # The header states the licence in WordPress's spelling (`GPL v2 or
@@ -390,6 +392,16 @@ class ReadmeCompatSourceTest(FixtureMixin):
         self.assertIn(R.BLOCK_END, text)
         self.assertIn("<!-- harness:compat:start -->", text)
         self.assertIn("<!-- harness:compat:end -->", text)
+
+    def test_the_skeleton_writes_the_heading_the_region_does_not(self) -> None:
+        # The region is bullets only, so the heading it sits under has to come
+        # from somewhere — for a new project, here.
+        text = (SOURCES_DIR / "common/blocks/README.skeleton.md").read_text("utf-8")
+        self.assertIn("### Requirements", text)
+        self.assertLess(
+            text.index("### Requirements"),
+            text.index("<!-- harness:compat:start -->"),
+        )
 
     def test_the_skeleton_orders_development_after_installation(self) -> None:
         # The defect the program opened on: READMEs led with `## Development`

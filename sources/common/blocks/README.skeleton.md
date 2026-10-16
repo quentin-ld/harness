@@ -12,6 +12,8 @@ before saying how — the reader decides in the first two lines.
 
 ## Compatibility
 
+### Requirements
+
 <!-- harness:compat:start -->
 <!-- harness:compat:end -->
 

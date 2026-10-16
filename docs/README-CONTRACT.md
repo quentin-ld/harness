@@ -147,6 +147,13 @@ subsections (`### Multisite`, `### Privacy`, `### Uninstall and data`). The
 region carries the numbers; the prose around it carries the qualifications, and
 never repeats a number the region already states. `[DR1]`–`[DR4]`
 
+**The `### Requirements` heading is the project's, and the region holds bullets
+only.** A requirements list can hold a bullet the header cannot supply —
+`updatronix-pro`'s first is "the free Updatronix plugin installed and active" —
+and a region that owned the heading would force every such bullet below the
+generated floors. The project keeps its own order; the harness owns its own
+numbers.
+
 **The licence stays hand-written, outside the region.** The header states it in
 WordPress's spelling (`GPL v2 or later`) while a GitHub README and its badge use
 the SPDX id (`GPL-2.0-or-later`). Generating the header's spelling into the
@@ -254,7 +261,7 @@ and the harness owns exactly their contents. `[ST4]`
 | region | markers | content | source of truth |
 |---|---|---|---|
 | default | `<!-- harness:start -->` … `<!-- harness:end -->` | the `## Development` section | `common/blocks/README.harness.md` + `project.facts()` |
-| `compat` | `<!-- harness:compat:start -->` … `<!-- harness:compat:end -->` | `### Requirements` — the WordPress and PHP floors, and the version | the plugin/theme header, through `PROJECT_COMPAT_ROWS` |
+| `compat` | `<!-- harness:compat:start -->` … `<!-- harness:compat:end -->` | the requirement bullets — the WordPress and PHP floors, and the version | the plugin/theme header, through `PROJECT_COMPAT_ROWS` |
 
 **The unnamed pair stays the default region**, so no project's existing markers
 change (decision D9). `harness:compat:*` is the first named region; the renderer

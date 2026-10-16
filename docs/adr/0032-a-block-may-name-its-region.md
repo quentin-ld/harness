@@ -55,7 +55,9 @@ so a mid-migration fleet does not turn `sync --check` red.
 development block, then the `compat` block. The compatibility region renders from
 the header through `PROJECT_COMPAT_ROWS` — the WordPress and PHP floors and the
 version, parsed from the same header block as `wp_min`, so an announced version
-cannot diverge from the code.
+cannot diverge from the code. It carries **bullets only**: the `### Requirements`
+heading is the project's, so a project whose first requirement is a prerequisite
+keeps it above the generated floors rather than below them.
 
 **The licence is deliberately not generated.** The header states it in
 WordPress's spelling (`GPL v2 or later`) while a GitHub README and its badge use
