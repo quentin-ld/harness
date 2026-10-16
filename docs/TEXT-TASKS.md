@@ -196,6 +196,10 @@ the fourteen projects". REALITY: twelve. See G1.
 
 ## 4. S — the `sources/**` templates
 
+**All nineteen items below are `CLOSED`** — corrected in four commits
+(`279efbb`, `a83a000`, `2a77bad`, `685f774`) with one `./bin/harness sync` after
+them. See §10.
+
 These files are written into twelve projects. A wrong fact here is wrong twelve
 times, and `sync --check` is green, so nothing else notices.
 
@@ -588,3 +592,53 @@ For the item ids above, the correction (run from `docs/TEXT-PROMPT.md`) is done 
    planner's fleet defect and not a text one.
 6. No gate is lowered and no `--no-verify` is used; every new guard, if any, sits
    beside `tests/test_doc_claims.py`.
+
+---
+
+## 10. The correction, so far
+
+The `S` family was corrected in four commits after this register was written —
+`279efbb`, `a83a000`, `2a77bad`, `685f774` — with one `./bin/harness sync` after
+them (450 files across the twelve projects and the site root) and one new guard,
+`SiteSkillClaimsTest` in `tests/test_doc_claims.py`, watched failing on the
+untouched templates and then green.
+
+| item | what closed it | verdict |
+|---|---|---|
+| `S1` | the site harness skill says twenty-four sources, checked against `SOURCES` | CLOSED |
+| `S2` | the site graft skill renders `{{FLEET_COUNT}}`; the guard refuses a written number | CLOSED |
+| `S3` | the two sentences agree on "sibling" | CLOSED |
+| `S4` | §6 is what the harness closes, not what it owes | CLOSED |
+| `S5` | the table carries all seven classes; the guard checks `CLASSES` | CLOSED |
+| `S6` | the usage says Vitest | CLOSED |
+| `S7` | ten callers, `verify` named | CLOSED |
+| `S8` | the orphaned usage line is gone | CLOSED |
+| `S9` | `.cache/infection/infection.json` | CLOSED |
+| `S10` | the nineteen descriptions are trigger sentences | CLOSED |
+| `S11` | the block names what the manifest owns, not "everything else" | CLOSED |
+| `S12` | the qa duplication is cut, its specifics folded into `Approach` | CLOSED |
+| `S13` | US English in every skill, against the guide's own word list | CLOSED |
+| `S14` | the skills point at `AGENTS.md`, which every project has | CLOSED |
+| `S15` | `test-author` no longer names the generator's `docs/TOOLCHAIN.md` | CLOSED |
+| `S16` | the `.distignore` comment names no generator task id | CLOSED |
+| `S17` | the ignore lists' arithmetic matches twelve | CLOSED |
+| `S18` | a blank line after the architect frontmatter | CLOSED |
+| `S19` | no project template hard-codes the fleet count | CLOSED |
+
+`G`, `P` and `X` remain `OPEN`: this round corrected the templates only.
+
+**Two things the round found that this register did not list**, for the next one:
+
+- `sources/php/phpstan.neon:8`, `sources/php/config__phpcs.xml:14` and
+  `sources/common/hooks/pre-push` also name the generator's `docs/TOOLCHAIN.md` —
+  the defect `S15` fixed in `test-author`. A project must not depend on this
+  repository, so the same reasoning applies; they were left because the register
+  named only `test-author`, and because `PLUMBING-CONTROL.md` §5.1 already
+  deferred the runtime's and the hooks' own messages to a later round.
+- `SiteSkillClaimsTest.test_the_harness_skill_names_every_ownership_class` and
+  `test_the_harness_skill_counts_the_sources_sync_writes` guard two site-skill
+  facts; the other figures in `sources/site/**` are still unchecked.
+
+The generator's suite is green at 754 tests, `sync --check` reports `in sync.`,
+the twelve projects are staged whole, and nothing under `wp-content/` is
+committed.
