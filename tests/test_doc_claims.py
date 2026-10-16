@@ -436,6 +436,95 @@ class SiteSkillClaimsTest(unittest.TestCase):
             "the fleet count is written out rather than rendered from a token",
         )
 
+    def test_the_harness_skill_counts_the_shapes_the_manifest_declares(self) -> None:
+        # §10 left the site skills' figures other than the source count and the
+        # ownership classes unchecked. Both of these are copied from
+        # `docs/MANIFEST.md`, and a copy drifts: read the document, not the
+        # skill.
+        manifest = (REPO / "docs/MANIFEST.md").read_text(encoding="utf-8")
+        shapes = section(manifest, "## 1. The five shapes")
+        # The header row is `| shape | … |`; the rule under it is `|---|---|`,
+        # which does not open with a space and is not a row.
+        declared = len(re.findall(r"^\| (?!shape\b)", shapes, re.MULTILINE))
+        text = self.flat("harness/SKILL.md")
+        match = re.search(r"the contract: the (\w+(?:-\w+)?) project shapes", text)
+        self.assertIsNotNone(match, "the site harness skill states no shape count")
+        self.assertEqual(count_word(match.group(1)), declared, match.group(0))
+
+    def test_the_harness_skill_counts_the_checks_the_manifest_says_are_done(self) -> None:
+        # The sentence wraps, so the pattern allows the break: "all six are
+        # implemented" is one logical line in a rendered document and two in the
+        # template, and a line-based pattern would read neither.
+        manifest = (REPO / "docs/MANIFEST.md").read_text(encoding="utf-8")
+        listed = section(manifest, "## 6. Checks worth encoding")
+        implemented = len(re.findall(r"^\d+\. ", listed, re.MULTILINE))
+        text = self.flat("harness/SKILL.md")
+        match = re.search(r"all (\w+(?:-\w+)?) are\s+implemented", text)
+        self.assertIsNotNone(match, "the site harness skill states no check count")
+        self.assertEqual(count_word(match.group(1)), implemented, match.group(0))
+
+    def test_the_fleet_skill_counts_its_own_onboarding_steps(self) -> None:
+        # A step count that disagrees with the list under it is how a reader
+        # skips the step that was added last.
+        text = self.flat("fleet/SKILL.md")
+        steps = section(text, "## 2 · Onboard before you edit")
+        listed = len(re.findall(r"^\d+\. ", steps, re.MULTILINE))
+        match = re.search(r"(\w+) steps, in order", text)
+        self.assertIsNotNone(match, "the site fleet skill states no step count")
+        self.assertEqual(count_word(match.group(1)), listed, match.group(0))
+
+
+class SiteBlockClaimsTest(unittest.TestCase):
+    """The site root's own `AGENTS.md` block, read back from what it names.
+
+    `sources/site/blocks/AGENTS.site.md` is the front door: it is what an agent
+    at the site root reads first, and it is written into a file no project
+    carries, so only this file can hold it. Its figures are the same kind — a
+    count of the launcher, a list of playbooks that have to exist — and they
+    were unchecked until now.
+    """
+
+    BLOCK = REPO / "sources/site/blocks/AGENTS.site.md"
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = cls.BLOCK.read_text(encoding="utf-8")
+
+    def test_the_block_counts_the_launcher_it_describes(self) -> None:
+        # The two-file rule turns on this number: a reader who is told the
+        # launcher is five lines can tell it apart from the runtime at a glance.
+        match = re.search(r"launcher\*\* — (\w+(?:-\w+)?) lines\b", self.text)
+        self.assertIsNotNone(match, "the block states no line count for the launcher")
+        self.assertEqual(
+            count_word(match.group(1)),
+            len((REPO / "bin/harness").read_text(encoding="utf-8").splitlines()),
+            match.group(0),
+        )
+
+    def test_the_block_names_playbooks_that_exist(self) -> None:
+        # A pointer to a skill no project carries sends a reader looking for a
+        # folder that is not there, which S14 was.
+        match = re.search(r"`\.agents/skills/<role>/SKILL\.md` \(([^)]+)\)", self.text)
+        self.assertIsNotNone(match, "the block names no role playbooks")
+        folders = {path.name for path in (REPO / "sources/skills").iterdir() if path.is_dir()}
+        named = re.findall(r"`([a-z][a-z0-9-]*)`", match.group(1))
+        self.assertTrue(named, "the block's playbook list is empty")
+        for name in named:
+            with self.subTest(name=name):
+                self.assertIn(name, folders, f"the block names {name!r}, which is no skill")
+
+    def test_the_block_renders_the_fleet_count(self) -> None:
+        # Same rule as the graft skill's: the fleet grows and shrinks, and the
+        # table under it is rendered (`site.py`'s `fleet_table`), so a number
+        # written here is a number the next onboarding leaves behind.
+        self.assertIn("{{FLEET_COUNT}}", self.text)
+        self.assertIn("{{FLEET_TABLE}}", self.text)
+        self.assertNotRegex(
+            self.text,
+            r"\b(?:eleven|twelve|thirteen|fourteen|\d+)\s+git repositories\b",
+            "the fleet count is written out rather than rendered from a token",
+        )
+
 
 class LiveDocumentFleetCountTest(unittest.TestCase):
     """The contract documents state the fleet the registry finds.
