@@ -326,7 +326,7 @@ class TwoClassificationsTest(unittest.TestCase):
             encoding="utf-8"
         )
         self.assertIn("_counterfactual_other_gate_note", runtime)
-        self.assertIn("Run \\`bin/harness mutation\\` too (DESIGN.md section 5)", runtime)
+        self.assertIn("Run \\`bin/harness mutation\\` too", runtime)
 
 
 class RegisterReferenceNoteTest(unittest.TestCase):

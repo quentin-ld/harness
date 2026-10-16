@@ -3485,7 +3485,10 @@ class CounterfactualOtherGateTest(unittest.TestCase):
         note = self.note(self.LINE + " // counterfactual: equivalent — the operand is an int")
         self.assertIn("@infection-ignore-all", note)
         self.assertIn("bin/harness mutation", note)
-        self.assertIn("DESIGN.md section 5", note)
+        # The note used to close with `(DESIGN.md section 5)`. The citation went
+        # in the round that widened the leak guard — a project carries no
+        # `docs/adr/` and no `DESIGN.md`, and naming a gate is what this test is
+        # for, so the two assertions above are the whole subject.
 
     def test_a_line_carrying_the_annotation_gets_no_note(self) -> None:
         self.with_infection(True)

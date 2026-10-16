@@ -6,8 +6,8 @@
 # repository and must not exist in the archive.
 #
 # The harness only ever APPENDS missing lines. Order and existing entries are
-# preserved and nothing is removed: this file is the project's, and the
-# generator is a guest in it.
+# preserved and nothing is removed: this file is the project's, and the harness
+# is a guest in it.
 #
 # The list is complete on purpose, and it was not. It carried only the
 # harness's own files — `.harness/`, `.githooks/`, `.reasonix/`,
