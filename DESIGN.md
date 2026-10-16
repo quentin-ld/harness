@@ -876,6 +876,13 @@ pointers — 1238 lines in the two projects that carry one — and the fetched p
 text those links point at is the mirror. The two projects' appendices turned out
 to be the same document apart from the marker name, so one mirror serves both.
 
+**A project also keeps files the harness never writes.** `.agents/HOW_TO_USE.md`,
+`.agents/README.md`, `.agents/templates/**` and the extras under `.agents/docs/`
+(`BUILD.md`, a `README.md`, a reference document) exist in some projects and not
+in others. None is a `sync` source and none is in the manifest; they are the
+project's own, and a project that has none of them is not incomplete. The only
+file under `.agents/docs/` the harness touches is `docs-library.md`, above.
+
 The rebuilders are stdlib-only, take `--manifest` and `--out`, and write a page
 that could not be fetched into the mirror as a visible `FETCH FAILED` section
 rather than leaving it out: a short rebuild must not look complete. A host with
