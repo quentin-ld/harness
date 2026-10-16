@@ -914,6 +914,47 @@ class ReadmeCheckTest(unittest.TestCase):
             encoding="utf-8",
         )
 
+    def append(self, text: str) -> None:
+        readme = self.root / "README.md"
+        readme.write_text(
+            readme.read_text(encoding="utf-8") + text, encoding="utf-8"
+        )
+
+    def test_a_table_without_a_separator_row_is_a_finding(self) -> None:
+        # The alignment row is what turns the pipes into cells. Without it the
+        # reader gets the table as a paragraph.
+        self.append("\n| Command | What it does |\n| npm run zip | the archive |\n")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[ST5]", result.stderr)
+
+    def test_the_generated_development_table_is_not_a_finding(self) -> None:
+        # The synced skeleton carries a real table; `ST5` must not mistake it for
+        # a defect. This is the green case the check needs to leave alone.
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_features_bullet_without_a_bold_lead_in_is_a_finding(self) -> None:
+        self.append("\n## Features\n\n- Update Flow chains edits.\n")
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[PR2]", result.stderr)
+
+    def test_an_image_that_does_not_resolve_is_a_finding(self) -> None:
+        # A hero image and a badge are what this covers: a path that resolves to
+        # nothing is a broken icon where the project's icon was meant to be.
+        self.append('\n<img src="assets/img/icon-256x256.png" height="160" />\n')
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[LK1]", result.stderr)
+
+    def test_an_image_that_resolves_is_silent(self) -> None:
+        (self.root / "assets/img").mkdir(parents=True)
+        (self.root / "assets/img/icon-256x256.png").write_bytes(b"png")
+        self.append('\n<img src="assets/img/icon-256x256.png" height="160" />\n')
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_a_link_with_an_empty_target_is_a_finding(self) -> None:
         # A badge a reader can see and cannot follow: the defect that lived in
         # updatronix-pro's version badge until `[LK2]` was implemented.
@@ -958,6 +999,20 @@ class ReadmeCheckTest(unittest.TestCase):
         result = self.run_harness("readme", "check")
         self.assertEqual(result.returncode, 1)
         self.assertIn("[DR7]", result.stderr)
+
+    def test_a_readme_txt_without_a_stable_tag_is_a_finding(self) -> None:
+        # The comparison above only sees what the file declares. Six themes
+        # declared no tag at all, so it saw nothing; the tag is part of the
+        # header block WordPress.org parses, and absence is a finding.
+        (self.root / "readme.txt").write_text(
+            "=== Fixture ===\nRequires at least: 6.2\nTested up to: 7.1\n"
+            "Requires PHP: 8.1\n",
+            encoding="utf-8",
+        )
+        result = self.run_harness("readme", "check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("[DR7]", result.stderr)
+        self.assertIn("no 'Stable tag'", result.stderr)
 
     def test_a_missing_region_is_reported(self) -> None:
         (self.root / "README.md").write_text(

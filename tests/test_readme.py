@@ -58,12 +58,13 @@ class Fixture(unittest.TestCase):
     def project(self) -> Project:
         return Project.load(self.dir)
 
-    def document(self, rows: str = ROWS, badges: str = "") -> str:
+    def document(self, rows: str = ROWS, badges: str = "", extra: str = "") -> str:
         start, end = R.region_markers("compat")
         return (
             f"# Fixture\n\n{badges}\n\n"
             f"## Compatibility\n\n{start}\n{rows}\n{end}\n\n"
             "## Installation\n\n1. Install it.\n"
+            f"{extra}"
         )
 
     def write_readme(self, text: str) -> None:
@@ -194,14 +195,142 @@ class ReadmeTxtTest(Fixture):
         self.write_readme_txt(READMES_TXT.replace("Requires PHP: 8.1", "Requires PHP: 7.4"))
         self.assertIn("DR8", self.checks())
 
-    def test_a_missing_stable_tag_is_not_a_finding(self) -> None:
-        # Six themes carry no `Stable tag`; DR7 needs an announcement to
-        # compare, and an absent one is a gap the structure check owns.
+    def test_a_missing_stable_tag_is_a_finding(self) -> None:
+        # `readme.txt` is the file WordPress.org parses, and the tag is part of
+        # its header block. Six themes carried none, and the comparison could
+        # not say so, because an absent announcement was skipped.
         self.write_readme(self.document())
         self.write_readme_txt(
             "\n".join(
                 line for line in READMES_TXT.splitlines()
                 if not line.startswith("Stable tag")
+            )
+        )
+        self.assertIn("DR7", self.checks())
+        self.assertIn("no 'Stable tag'", self.messages())
+
+
+class TableTest(Fixture):
+    """`[ST5]` — every table has a header row and a separator row.
+
+    Without the alignment row GitHub renders the pipes as a paragraph, so the
+    table a writer meant is the text a reader gets.
+    """
+
+    def test_a_table_with_a_separator_row_is_silent(self) -> None:
+        self.write_readme(self.document(extra="\n| a | b |\n|---|---|\n| 1 | 2 |\n"))
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+    def test_a_table_without_a_separator_row_is_a_finding(self) -> None:
+        self.write_readme(self.document(extra="\n| a | b |\n| 1 | 2 |\n"))
+        self.assertIn("ST5", self.checks())
+
+    def test_a_lone_table_row_is_a_finding(self) -> None:
+        self.write_readme(self.document(extra="\n| a | b |\n"))
+        self.assertIn("ST5", self.checks())
+
+    def test_a_pipe_inside_a_fence_is_not_a_table(self) -> None:
+        # The generated Development block carries bash fences, and a line in one
+        # of them is not markdown however it starts.
+        self.write_readme(self.document(extra="\n```\n| not | a table |\n```\n"))
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+    def test_the_separator_row_may_carry_an_alignment(self) -> None:
+        self.write_readme(
+            self.document(extra="\n| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n")
+        )
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+
+class ImageTest(Fixture):
+    """`[LK1]` — every relative image path resolves inside the project.
+
+    An image the reader cannot load is worse than no image: a broken icon and
+    the alt text stand where the project's icon was meant to be.
+    """
+
+    def resolving_image(self, extra: str) -> None:
+        (self.dir / "assets").mkdir(exist_ok=True)
+        (self.dir / "assets" / "icon-256x256.png").write_bytes(b"png")
+        self.write_readme(self.document(extra=extra))
+
+    def test_a_markdown_image_that_resolves_is_silent(self) -> None:
+        self.resolving_image("\n![icon](assets/icon-256x256.png)\n")
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+    def test_an_html_image_that_resolves_is_silent(self) -> None:
+        # `updatronix` centers its banner with `<img>`, so the check has to read
+        # that spelling as well as the markdown one.
+        self.resolving_image('\n<img src="assets/icon-256x256.png" alt="icon" />\n')
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+    def test_a_markdown_image_that_does_not_resolve_is_a_finding(self) -> None:
+        self.resolving_image("\n![icon](assets/missing.png)\n")
+        self.assertIn("LK1", self.checks())
+        self.assertIn("assets/missing.png", self.messages())
+
+    def test_an_html_image_that_does_not_resolve_is_a_finding(self) -> None:
+        self.resolving_image('\n<img src="assets/gone.png" height="160" />\n')
+        self.assertIn("LK1", self.checks())
+
+    def test_an_image_at_a_url_is_not_checked(self) -> None:
+        # A shields.io badge is an image with an absolute target: the network's
+        # problem, and verification here is local.
+        self.write_readme(
+            self.document(badges="[![x](https://img.shields.io/badge/version-1.2.0-a)]"
+                                 "(https://example.test/)")
+        )
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+
+class BoldLeadInTest(Fixture):
+    """`[PR2]` — a features or docs bullet opens with a bold lead-in.
+
+    The one prose rule that is a gate, because it is structural: a bullet that
+    does not open with `**` is detectable without judging the sentence.
+    """
+
+    def test_a_features_bullet_with_a_bold_lead_in_is_silent(self) -> None:
+        self.write_readme(
+            self.document(extra="\n## Features\n\n- **Update Flow.** Chains edits.\n")
+        )
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+    def test_a_features_bullet_without_one_is_a_finding(self) -> None:
+        self.write_readme(
+            self.document(extra="\n## Features\n\n- Update Flow chains edits.\n")
+        )
+        self.assertIn("PR2", self.checks())
+
+    def test_the_synonym_heading_is_the_same_block(self) -> None:
+        self.write_readme(
+            self.document(extra="\n## What it does\n\n- no lead-in here\n")
+        )
+        self.assertIn("PR2", self.checks())
+
+    def test_a_docs_block_bullet_is_checked(self) -> None:
+        self.write_readme(
+            self.document(extra="\n## Documentation\n\n- see the handbook\n")
+        )
+        self.assertIn("PR2", self.checks())
+
+    def test_a_subheading_does_not_close_the_block(self) -> None:
+        # `updatronix-pro` lists its roadmap bullets under a `###` inside
+        # Features; the block ends at the next H1 or H2, not at any heading.
+        self.write_readme(
+            self.document(
+                extra="\n## Features\n\n### Roadmap\n\n- **One.** Done.\n"
+                      "\n- no lead-in\n"
+            )
+        )
+        self.assertIn("PR2", self.checks())
+
+    def test_a_bullet_outside_those_blocks_is_not_checked(self) -> None:
+        # `updatronix`'s table of contents is a bullet list of links. It is not a
+        # features or docs block, and a link has no lead-in to be bold.
+        self.write_readme(
+            self.document(
+                extra="\n## Table of Contents\n\n- [Features](#features)\n"
             )
         )
         self.assertEqual(readme_mod.check_project(self.project()), [])

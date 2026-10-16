@@ -20,8 +20,15 @@ every project before the work is finished is a gate people route around (ADR
 0021). `--gate` turns a finding into a failure.
 
 The check ids are the contract's (`docs/README-CONTRACT.md` section 12), which
-marks each clause `enforced` or `specified`. Enforced here: `ST3`, `DR1`–`DR8`,
-`LK2`. The rest are named in §12 with what blocks each one.
+marks each clause `enforced` or `specified`. Enforced here: `ST3`, `ST5`,
+`DR1`–`DR8`, `LK1`, `LK2`, `PR2`. The rest are named in §12 with what blocks
+each one.
+
+The structure, link and prose clauses are the same kind of question as the
+drift ones — a fact about the file, read with no judgement — so they live here
+rather than in a second pass: a table with no separator row, an image path that
+resolves to nothing, and a bullet that does not open with a bold lead-in are
+each a finding a reader would call a defect.
 """
 
 from __future__ import annotations
@@ -62,6 +69,32 @@ _TXT_PHP = re.compile(r"^Requires PHP:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECAS
 # the reader can see and cannot follow, which is how one project's version badge
 # pointed at nothing for its whole life.
 _EMPTY_LINK = re.compile(r"\]\(\s*\)")
+
+# A GitHub table is a run of lines that start with a pipe, and the second line
+# of the run is the separator row. A run of one line, or a second line that is
+# not a separator, is a table the reader sees as text: the alignment row is what
+# turns the pipes into cells (`[ST5]`).
+_TABLE_ROW = re.compile(r"^\s*\|")
+_TABLE_SEPARATOR = re.compile(r"^\s*\|[\s:|-]*\|?\s*$")
+# A fenced code block: its lines are not markdown, however they start.
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+# The two anchors `[PR2]` reads: a features bullet and a documentation bullet.
+# The headings are the contract's synonym set (§4), because a project may spell
+# the block `## What it does` and still mean Features.
+_PR_HEADINGS = ("## Features", "## What it does",
+                "## Documentation", "## Docs", "## Documentation index")
+
+# A bullet, with the text that follows the marker.
+_BULLET = re.compile(r"^\s*[-*+] +(\S.*)$")
+
+# An image the reader is asked to load, in the two spellings a README uses:
+# markdown, and the `<img src=…>` HTML that centres a banner.
+_MARKDOWN_IMAGE = re.compile(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)")
+_HTML_IMAGE = re.compile(r"<img\b[^>]*?\bsrc\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+# A target that is not a path inside the project: a scheme (`https:`), a
+# protocol-relative or root-absolute URL, or a bare fragment.
+_ABSOLUTE = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|//|/|#)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -104,6 +137,115 @@ def _compare(
             f"{where} announces {what} {announced!r}; the header declares {header!r}",
         )
     ]
+
+
+def _line_of(text: str, index: int) -> int:
+    """The 1-based line an offset falls on, so a finding can be opened."""
+    return text.count("\n", 0, index) + 1
+
+
+def _table_findings(text: str) -> list[Finding]:
+    """`[ST5]` — every table has a header row and a separator row.
+
+    A run of lines that start with a pipe is one table, and the second line of
+    that run has to be the alignment row. Without it GitHub renders the pipes as
+    a paragraph, so the table a writer meant is the text a reader gets. Lines
+    inside a fenced code block are not tables however they start.
+    """
+    findings: list[Finding] = []
+    lines = text.splitlines()
+    index = 0
+    fenced = False
+    while index < len(lines):
+        line = lines[index]
+        if _FENCE.match(line):
+            fenced = not fenced
+            index += 1
+            continue
+        if fenced or not _TABLE_ROW.match(line):
+            index += 1
+            continue
+        start = index
+        while index < len(lines) and _TABLE_ROW.match(lines[index]):
+            index += 1
+        rows = lines[start:index]
+        if len(rows) < 2:
+            findings.append(
+                Finding("ST5", f"{README_NAME}:{start + 1} is a table row with no "
+                                "header and separator row above it")
+            )
+        elif not (
+            _TABLE_SEPARATOR.match(rows[1]) and "-" in rows[1]
+        ):
+            findings.append(
+                Finding("ST5", f"{README_NAME}:{start + 1} opens a table whose "
+                                "second row is not a separator row")
+            )
+    return findings
+
+
+def _image_findings(project: Project, text: str) -> list[Finding]:
+    """`[LK1]` — every relative image path resolves inside the project.
+
+    An image the reader cannot load is worse than no image: the alt text and a
+    broken icon stand where the project's icon was meant to be. Absolute URLs
+    are the network's problem and out of scope — verification here is local
+    (`DESIGN.md` §4) — so only a path that means "inside this project" is
+    resolved, against the project root the README lives in.
+    """
+    findings: list[Finding] = []
+    for match in list(_MARKDOWN_IMAGE.finditer(text)) + list(
+        _HTML_IMAGE.finditer(text)
+    ):
+        raw = match.group(1)
+        if _ABSOLUTE.match(raw):
+            continue
+        path = raw.split("#", 1)[0].split("?", 1)[0]
+        if not path or (project.root / path).exists():
+            continue
+        findings.append(
+            Finding(
+                "LK1",
+                f"{README_NAME}:{_line_of(text, match.start())} references "
+                f"{raw!r}, which is not in the project",
+            )
+        )
+    return findings
+
+
+def _prose_findings(text: str) -> list[Finding]:
+    """`[PR2]` — a features or docs bullet opens with a bold lead-in.
+
+    The one prose rule that is a gate (`docs/README-CONTRACT.md` §11), because
+    it is structural: a bullet that does not open with `**` is detectable
+    without judging the sentence. The block is found by its heading, from the
+    contract's synonym set, and ends at the next heading the same size or
+    larger — so a `###` inside the block does not close it.
+    """
+    findings: list[Finding] = []
+    inside = False
+    fenced = False
+    for number, line in enumerate(text.splitlines(), start=1):
+        if _FENCE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if re.match(r"^#{1,2} ", line):
+            inside = line.strip() in _PR_HEADINGS
+            continue
+        if not inside:
+            continue
+        match = _BULLET.match(line)
+        if match and not match.group(1).startswith("**"):
+            findings.append(
+                Finding(
+                    "PR2",
+                    f"{README_NAME}:{number} opens a features or docs bullet "
+                    f"without a bold lead-in: {line.strip()!r}",
+                )
+            )
+    return findings
 
 
 def check_project(project: Project) -> list[Finding]:
@@ -164,6 +306,11 @@ def check_project(project: Project) -> list[Finding]:
 
     findings += _readme_txt(project)
 
+    # Structure, links and prose: the file read back against its own rules.
+    findings += _table_findings(text)
+    findings += _image_findings(project, text)
+    findings += _prose_findings(text)
+
     # A link to nowhere. The badges are the population this was written for, and
     # `](` with nothing between is a defect wherever it appears.
     for match in _EMPTY_LINK.finditer(text):
@@ -176,13 +323,26 @@ def check_project(project: Project) -> list[Finding]:
 
 
 def _readme_txt(project: Project) -> list[Finding]:
-    """`readme.txt` against the same header. Absent is not a finding."""
+    """`readme.txt` against the same header.
+
+    Two clauses, and they differ in how they treat an absence. The comparison
+    (`DR8`, and `DR7` where the tag is present) skips a field the file does not
+    declare — a project that announces no WordPress floor has nothing to
+    disagree with. The stable tag is the exception: `readme.txt` is the file
+    WordPress.org parses and the tag is part of its header block, so a
+    `readme.txt` without one is a gap rather than a silence. Reporting only what
+    is present is what let the six themes' missing tag pass a check marked
+    enforced.
+    """
     path = project.root / README_TXT
     if not path.is_file():
         return []
 
     text = path.read_text(encoding="utf-8")
     findings: list[Finding] = []
+    if _announced(text, _TXT_STABLE) is None:
+        declared = f"; the header declares {project.version!r}" if project.version else ""
+        findings.append(Finding("DR7", f"{README_TXT} declares no 'Stable tag'{declared}"))
     findings += _compare(
         "DR7", "the stable tag", _announced(text, _TXT_STABLE),
         project.version, README_TXT,

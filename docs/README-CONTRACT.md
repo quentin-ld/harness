@@ -209,8 +209,8 @@ Where the hero image lives, resolved by `ADR`-worthy decision F4:
 - **themes** — `screenshot.png` at the theme root, the WordPress theme
   convention; the same file WordPress.org shows.
 
-`updatronix-pro` currently points at `assets/img/` and `updatronix` at
-`.wordpress-org/`; the contract settles it on `.wordpress-org/` for plugins.
+`updatronix-pro` kept its icon and banners in `assets/img/` until the contract
+settled them here; it and `updatronix` both point at `.wordpress-org/` now.
 `[LK1]` requires every relative image path to resolve inside the project.
 
 ---
@@ -324,20 +324,20 @@ than pretending.
 | `[ST2]` | hero parts present as the tier requires | structure | specified — the tier is a project fact that does not exist; §2 is prose and a check cannot read it |
 | `[ST3]` | required blocks present, present blocks in canonical order, headings matched against the synonym set | structure | enforced for the one part built: the `compat` region's presence |
 | `[ST4]` | each region present at most once | structure | specified — `render` already refuses a second region of a name, so a check would restate a sync-time error |
-| `[ST5]` | every table has a header and separator row | structure | specified |
+| `[ST5]` | every table has a header and separator row | structure | enforced |
 | `[DR1]` | compat WordPress-requires == header `Requires at least` | drift | enforced |
 | `[DR2]` | compat WordPress-tested == header `Tested up to` | drift | enforced |
 | `[DR3]` | compat PHP == header `Requires PHP` | drift | enforced |
 | `[DR4]` | compat version == header `Version` | drift | enforced |
 | `[DR5]` | version badges == header `Version` | drift | enforced |
 | `[DR6]` | requirement badges == the header | drift | enforced |
-| `[DR7]` | `readme.txt` `Stable tag` == header `Version` (where the file exists) | drift | enforced |
+| `[DR7]` | `readme.txt` declares a `Stable tag`, and it == header `Version` (where the file exists) | drift | enforced |
 | `[DR8]` | `readme.txt` requirements == the header | drift | enforced |
 | `[DR9]` | README install facts agree with `readme.txt` `== Installation ==` | drift | specified — comparing two prose lists is a judgement, and §11 keeps a judgement out of the gates |
-| `[LK1]` | every relative image path resolves | links | specified |
+| `[LK1]` | every relative image path resolves | links | enforced |
 | `[LK2]` | every link has a non-empty target | links | enforced |
 | `[LK3]` | docs-index and support links resolve | links | specified — "resolve" needs the network for an external URL, and verification here is local-only (`DESIGN.md` §4) |
-| `[PR2]` | features/docs bullets open with a bold lead-in | prose | specified |
+| `[PR2]` | features/docs bullets open with a bold lead-in | prose | enforced |
 
 **`[ST1]` is blocked on a decision, not on work.** `peashup-theme`'s H1 is
 `# Theme Development Workflow` — the title of the document it is — while the theme

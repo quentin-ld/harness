@@ -299,9 +299,18 @@ version it ships as — and compares them with what the README's `compat` region
 announces, with its shields.io badges, and with `readme.txt`. The region cannot
 drift, because it is generated; the badges and `readme.txt` are typed by a
 person, which is how a version badge came to sit at `1.1.5` while the plugin was
-`1.2.0`. **Absent is not a finding on either side**: a project that declares
-nothing has nothing to disagree with, and inventing a value for it is the defect
-rather than the repair.
+`1.2.0`. It reads the README's own shape as well: a table with no separator row
+(`ST5`), a relative image path that resolves to nothing (`LK1`), and a features
+or docs bullet that does not open with a bold lead-in (`PR2`).
+
+**Absent is not a finding, with one exception.** A project that declares nothing
+has nothing to disagree with, and inventing a value for it is the defect rather
+than the repair — so a header with no `Tested up to` raises nothing, and the
+`compat` region renders no line for a floor the header does not state. The
+exception is `readme.txt`'s `Stable tag` (`DR7`): that file is what WordPress.org
+parses and the tag is part of its header block, so a `readme.txt` without one is
+a gap rather than a silence, and the six themes that carried none are reported
+and now declare it.
 
 It sits in the runtime rather than only in the generator because a push is gated
 in the project, and no project may depend on this repository (§0). The
