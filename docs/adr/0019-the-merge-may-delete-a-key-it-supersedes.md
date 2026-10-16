@@ -47,7 +47,7 @@ exactly the named keys, reports what it deleted, and merges everything else.
 }
 ```
 
-The licence is narrow, and each limit is a rule rather than an intention:
+The license is narrow, and each limit is a rule rather than an intention:
 
 - **Named keys only.** One path, one name. No wildcard, no prefix match, no
   "delete the whole `scripts` object" — a pattern that removes by shape is how a
@@ -66,7 +66,7 @@ The licence is narrow, and each limit is a rule rather than an intention:
 project out of thirteen, and nothing reported the omission.
 
 **Rejected: a new ownership class.** The vocabulary is frozen at seven. This is a
-widened licence on `merge`, not a new behaviour on a file, and the file's other
+widened license on `merge`, not a new behavior on a file, and the file's other
 keys keep the guarantee they had.
 
 **Rejected: a second source for the same destination.** `DESIGN.md` section 2
@@ -76,8 +76,8 @@ source disagreeing about one file's ownership.
 
 ## Consequences
 
-- `harness/render.py` gains the removal handling and `json_contains` becomes
-  `merge_satisfied(document, patch, remove)`; `harness/sync.py`'s `_apply_merge`
+- `harness/render.py` gains the removal handling in `json_contains`, which now
+  reads the removal key as well as comparing; `harness/sync.py`'s `_apply_merge`
   pops the reserved key and applies the deletions before merging.
 - `sources/common/merge/package.scripts.plugin.json` and its theme twin carry the
   first removal lists, which is what retires `tdf-theme`'s dangling scripts and

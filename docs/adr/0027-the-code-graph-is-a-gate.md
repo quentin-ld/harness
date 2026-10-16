@@ -39,7 +39,7 @@ Three verbs, in the runtime, with three costs:
 |---|---|---|
 | `graft ensure` | builds **only if `graft/` is absent** | nothing measurable |
 | `graft check` | **refreshes, then verifies** | one stat pass, ~2 s in the largest project |
-| `graft build` | unchanged upstream behaviour | 2 s |
+| `graft build` | unchanged upstream behavior | 2 s |
 
 - `bin/harness setup` runs `build`. The first graph is a setup cost, paid once
   and visibly, rather than a second hidden inside the first answer that needed

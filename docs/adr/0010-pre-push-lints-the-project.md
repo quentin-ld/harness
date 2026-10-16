@@ -25,7 +25,7 @@ it is the whole point: `mutation` runs Infection with `--git-diff-lines
 --git-diff-base`, and `counterfactual` reads its targets from
 `git diff -U0` against the same base.
 
-A static analyser's finding is not local, and that is the reason. PHPStan
+A static analyzer's finding is not local, and that is the reason. PHPStan
 resolves types across the project: a run restricted to the changed files cannot
 see the class, the return type or the WordPress stub that gives a changed line
 its type, so it reports "cannot infer" for code that is fine, and it misses the
@@ -95,7 +95,7 @@ without the rest of the project, PHPStan reports types it cannot infer from what
 it was given, and a caller broken by a rename three files away passes the push.
 The revision would be cheaper to run and worse at the thing it exists for.
 
-**Keep the diff scope for PHPStan only.** PHPStan is the analyser whose findings
+**Keep the diff scope for PHPStan only.** PHPStan is the analyzer whose findings
 cross file boundaries the most; that is the half where diff scoping costs the
 most.
 

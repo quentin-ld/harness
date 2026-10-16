@@ -383,6 +383,10 @@ lookup, never by load: `harness docs find "<query>"` returns ranked excerpts wit
 line references", and `mirrors/` holds only a README that calls the interface
 "Planned".
 
+> **Closed since this control was written.** `harness docs find` was built:
+> `python3 -m harness docs find x` now returns ranked hits from `mirrors/`. The
+> paragraph below is how it stood then, and is left as the record.
+
 ```bash
 cd /home/quentin/_DDEV/_harness/harness
 python3 -m harness docs find x     # error: invalid choice: 'docs'

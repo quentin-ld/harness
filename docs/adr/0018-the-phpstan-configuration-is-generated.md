@@ -67,4 +67,4 @@ demonstrates.
   one generator source rather than thirteen project files.
 - `harness/project.py` gains the bootstrap fact; a project that adds
   `phpstan-bootstrap.php` later is not rewritten until the next sync, which is
-  the same behaviour every other `owned` file has.
+  the same behavior every other `owned` file has.

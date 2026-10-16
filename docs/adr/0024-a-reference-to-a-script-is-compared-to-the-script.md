@@ -66,7 +66,7 @@ line.
   suffix — which in this fleet is exactly the generated `bin/harness` and the
   `.githooks/*` hooks, the two files that tell a developer what to run.
 - **`.php` is not a surface.** `updatronix` mentions `npm run build` in a
-  translated admin string, and `.pot` carries the catalogue entry beside it: the
+  translated admin string, and `.pot` carries the catalog entry beside it: the
   command reaches a *user* there, not this project's instructions, and the
   finding would name two generated files for one string.
 - **Trees that cannot hold a project's own instruction are pruned while

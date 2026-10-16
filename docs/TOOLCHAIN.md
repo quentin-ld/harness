@@ -323,7 +323,7 @@ fourteen projects did while every gate was green.
 
 ---
 
-## 8. Front-end tooling: one tool per language
+## Front-end tooling: one tool per language
 
 `@wordpress/scripts` owns lint, format and build for every project, and the
 scripts that drive it are **generated** into `package.json` by the merge. A
@@ -374,7 +374,7 @@ Two `.distignore` rules, both learned by shipping a broken archive:
 
 - **No leading slash.** `dist-archive` compiles each line to
   `zip --exclude '*/<line>'`. `/build` becomes `*//build/*` and matches nothing;
-  three Infection artefacts shipped that way with the command reporting success.
+  three Infection artifacts shipped that way with the command reporting success.
 - **No bare `build`.** In a zip pattern `*` crosses `/`, so an unanchored
   `build` matches `assets/build/index.js` as readily as `build/infection.json`.
   Adding it to stop the reports shipping also stopped the compiled CSS and JS.

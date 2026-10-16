@@ -9,7 +9,7 @@ Relates to: DESIGN.md section 2; `docs/MANIFEST.md` section 2
 `block`, `merge`, `adopt`, `seed` — and gives `.distignore` as an example of
 `adopt`:
 
-| class | behaviour | example |
+| class | behavior | example |
 |---|---|---|
 | `adopt` | never written; only checked against a policy and reported as drift | `.config/phpstan.neon`, `.distignore` |
 

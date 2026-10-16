@@ -63,11 +63,11 @@ install asserting that WordPress behaves as WordPress does.
 **A plugin keeps the test layer. A theme does not carry one.**
 
 A plugin keeps, unchanged, WPCS + PHPStan (level 8 floor) + ESLint + Stylelint +
-the build, the twelve fleet skills, `bin/install-wp-tests.sh`, `infection.json5`,
+the build, the fleet skills, `bin/install-wp-tests.sh`, `infection.json5`,
 the integration suite, the E2E suite, the JS unit suite, and `mutation` +
 `counterfactual` in `pre-push`.
 
-A theme keeps the runtime, the three git hooks, the twelve skills, `AGENTS.md`,
+A theme keeps the runtime, the three git hooks, the fleet skills, `AGENTS.md`,
 `workflow.md`, `README.md`, the merges, `.distignore`, `.gitignore`,
 `.config/phpcs.xml`, `.config/phpcs-project.xml`, both `bin/check-*.php` scripts,
 the site control plane, and **every lint gate**. It loses:

@@ -71,7 +71,7 @@ which of two mechanisms had last run.
 
 **A project ships `vendor/` exactly when its `composer.json` requires a package
 that is not part of the platform.** `PROJECT_SHIPS_VENDOR`, derived at render time
-from the manifest, and four behaviours follow it:
+from the manifest, and four behaviors follow it:
 
 1. `_prune_before_packaging` moves `vendor` aside **only when the project does not
    ship it**.
@@ -116,7 +116,7 @@ development packages", and the alternatives were worse:
 same decision that produced the tree, so the two cannot disagree. The alternative
 — listing the packages in `require-dev` in the runtime and comparing archive paths
 — is a declaration and its use in two places, which section 5 of `docs/MANIFEST.md`
-is a catalogue of. Measured on the theme before the change: `"dev": true`, 127
+is a catalog of. Measured on the theme before the change: `"dev": true`, 127
 packages, 127 dev-package names.
 
 `vendor/bin/` is deliberately **not** asserted absent. A runtime dependency that
@@ -165,7 +165,7 @@ from before that, when `cmd_zip` named every archive after the checkout.
 
 Tests: `tests/test_project.py::ShipsVendorTest` (platform versus package, a
 malformed manifest, `require-dev`), `tests/test_runtime.py::PackagingTest`'s
-"a project that ships its vendor tree" group (the four behaviours, the restore
+"a project that ships its vendor tree" group (the four behaviors, the restore
 order, the `dev`-flag check, and that the leak message names
 `HARNESS_ZIP_KEEP`), and
 `tests/test_sync.py::LineAppendTest::test_the_template_no_longer_declares_vendor`.
