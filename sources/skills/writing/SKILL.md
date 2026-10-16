@@ -1,8 +1,8 @@
 ---
 name: writing
 description: >-
-  Write anything the fleet produces for a person to read — a README, a changelog,
-  a commit message, a docblock. Carries the WordPress Style Guide.
+  Write anything a person reads — a README, a changelog, a commit message, a
+  docblock. Carries the WordPress Style Guide.
 ---
 
 # Writing

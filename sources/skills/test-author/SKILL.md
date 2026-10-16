@@ -2,7 +2,7 @@
 name: test-author
 description: >-
   Write a test that can fail. Use when adding a test, creating a suite, raising
-  coverage, or claiming a behavior is covered.
+  coverage, or claiming behavior is covered.
 ---
 
 # Writing a test that can fail

@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: Route a request to the right project in this workspace, and onboard into it before editing. Use when the target, or the playbook, is not obvious.
+description: Route a request to the right project, and onboard before editing. Use when the target or the playbook is not obvious.
 ---
 
 # Working across the fleet

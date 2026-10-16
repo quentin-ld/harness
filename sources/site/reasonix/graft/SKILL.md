@@ -1,6 +1,6 @@
 ---
 name: graft
-description: Locate and understand code in any project of this fleet before grepping or reading files. Use for a where-is-X, how-does-Y or what-calls-Z task.
+description: Locate and understand code in any project of this fleet before reading files: where-is-X, how-does-Y or what-calls-Z.
 ---
 
 # graft across the fleet
