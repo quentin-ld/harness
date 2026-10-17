@@ -217,6 +217,24 @@ SOURCES: tuple[SourceFile, ...] = (
         region="compat",
         note="requirements/version facts from the header; prose stays hand-written",
     ),
+    # The licence and the WordPress.org readme are seeded once, then the
+    # project's. The licence text is GPLv2 and identical across the fleet; the
+    # readme's facts come from the header, so a new project starts aligned with
+    # the same contract the README carries.
+    SourceFile(
+        klass=SEED,
+        src="common/blocks/LICENSE.gpl2",
+        dest="LICENSE",
+        scope=_scopes(ALL),
+        note="GPLv2; seeded once, then the project's",
+    ),
+    SourceFile(
+        klass=SEED,
+        src="common/blocks/readme-txt.skeleton.txt",
+        dest="readme.txt",
+        scope=_scopes(ALL),
+        note="WordPress.org readme; seeded once, then the project's",
+    ),
     # --- package scripts: merged, never replaced ------------------------------
     #
     # One file per kind. The runtime makes a theme's test commands print a line

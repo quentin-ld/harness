@@ -153,6 +153,46 @@ class ShapeTest(ProjectFixture):
         )
 
 
+class PublicFactTest(ProjectFixture):
+    """`public` is declared, not inferred.
+
+    Three plugins carry `.wordpress-org/` assets and only two are public, so an
+    asset directory is not evidence. `.harness/public` is the same kind of
+    declaration as `.harness/shape` and `.harness/archive`.
+    """
+
+    def test_absent_means_private(self) -> None:
+        self.assertFalse(Project.load(self.make_plugin()).public)
+
+    def test_an_empty_file_means_public(self) -> None:
+        path = self.make_plugin()
+        (path / ".harness").mkdir()
+        (path / ".harness/public").write_text("", encoding="utf-8")
+        self.assertTrue(Project.load(path).public)
+
+    def test_false_means_private(self) -> None:
+        path = self.make_plugin()
+        (path / ".harness").mkdir()
+        (path / ".harness/public").write_text("false\n", encoding="utf-8")
+        self.assertFalse(Project.load(path).public)
+
+    def test_the_banner_prefers_the_wordpress_org_banner(self) -> None:
+        path = self.make_plugin()
+        (path / ".wordpress-org").mkdir()
+        (path / ".wordpress-org/banner-1544x500.png").write_bytes(b"png")
+        self.assertEqual(
+            Project.load(path).facts("0.0.0")["PROJECT_BANNER"],
+            ".wordpress-org/banner-1544x500.png",
+        )
+
+    def test_a_public_plugin_gets_the_downloads_badge(self) -> None:
+        path = self.make_plugin()
+        (path / ".harness").mkdir()
+        (path / ".harness/public").write_text("1\n", encoding="utf-8")
+        badge = Project.load(path).facts("0.0.0")["PROJECT_DOWNLOADS_BADGE"]
+        self.assertIn("wordpress/plugin/dt/updatronix", badge)
+
+
 class CompatFactsTest(ProjectFixture):
     """The facts the README's compatibility region renders.
 

@@ -292,16 +292,31 @@ lint, and its `pre-release` is the full lint, i18n and packaging. A theme still
 receives all three hooks; each branches on `PROJECT_KIND`, rendered into it,
 rather than asking the runtime.
 
-**The README is gated too, and the gate lives in the runtime** (ADR 0033).
-`bin/harness readme check` reads four facts back from the project header — the
-WordPress floor, the version it was tested against, the PHP floor, and the
+**The README is gated too, and the gate lives in the runtime** (ADR 0033, ADR
+0034). `bin/harness readme check` reads four facts back from the project header —
+the WordPress floor, the version it was tested against, the PHP floor, and the
 version it ships as — and compares them with what the README's `compat` region
 announces, with its shields.io badges, and with `readme.txt`. The region cannot
 drift, because it is generated; the badges and `readme.txt` are typed by a
 person, which is how a version badge came to sit at `1.1.5` while the plugin was
-`1.2.0`. It reads the README's own shape as well: a table with no separator row
-(`ST5`), a relative image path that resolves to nothing (`LK1`), and a features
-or docs bullet that does not open with a bold lead-in (`PR2`).
+`1.2.0`. It reads the README's own shape as well: the H1 is the first non-blank
+line (`ST1`), a banner precedes a contiguous badge row (`ST2`), the minimum
+badges are present (`ST6`), `readme.txt` exists (`ST7`), the licence is GPLv2 in
+the file, the header and the package metadata (`LIC1`), a table has a separator
+row (`ST5`), a relative image path resolves (`LK1`), and a features or docs
+bullet opens with a bold lead-in (`PR2`).
+
+**A public plugin carries two more badges.** `updatronix` and `zenpress` are
+distributed through WordPress.org; `updatronix-pro` and
+`peashup-ai-product-manager` are not. The fact is declared in `.harness/public`
+rather than inferred from `.wordpress-org/`, because three plugins carry that
+directory. The public row adds the tested version and the live downloads count.
+
+**The skeleton and the seeds are the same contract.** `README.skeleton.md`
+starts with the H1, the banner and the badge row; `LICENSE.gpl2` and
+`readme-txt.skeleton.txt` are seeded once. Editing the skeleton does not touch
+the twelve existing READMEs — a `seed` is written once, then the project's — so
+the fleet was normalised in its own commits.
 
 **Absent is not a finding, with one exception.** A project that declares nothing
 has nothing to disagree with, and inventing a value for it is the defect rather

@@ -42,6 +42,7 @@ Stable tag: 1.2.0
 Requires at least: 6.2
 Tested up to: 7.1
 Requires PHP: 8.1
+License: GPLv2 or later
 """
 
 
@@ -54,15 +55,39 @@ class Fixture(unittest.TestCase):
         self.dir = self.root / "wp-content/plugins/fixture"
         self.dir.mkdir(parents=True)
         (self.dir / "fixture.php").write_text(PLUGIN, encoding="utf-8")
+        (self.dir / "LICENSE").write_text(
+            "GNU GENERAL PUBLIC LICENSE\nVersion 2, June 1991\n", encoding="utf-8"
+        )
+        (self.dir / "banner.png").write_bytes(b"png")
+        (self.dir / "readme.txt").write_text(READMES_TXT, encoding="utf-8")
 
     def project(self) -> Project:
         return Project.load(self.dir)
 
+    def badge(self, slug: str, value: str) -> str:
+        return (
+            f"[![x](https://img.shields.io/badge/{slug}-{value}-21759b)]"
+            "(https://example.test/)"
+        )
+
     def document(self, rows: str = ROWS, badges: str = "", extra: str = "") -> str:
         start, end = R.region_markers("compat")
+        row = [
+            self.badge("WordPress%20requires", "6.2%2B"),
+            self.badge("PHP", "8.1%2B"),
+            self.badge("version", "1.2.0"),
+            self.badge("license", "GPL--2.0--or--later"),
+        ]
+        if badges:
+            for slug in ("WordPress%20requires", "PHP", "version", "license"):
+                if f"badge/{slug}-" in badges:
+                    row = [item for item in row if f"badge/{slug}-" not in item]
+            row.append(badges)
         return (
-            f"# Fixture\n\n{badges}\n\n"
-            f"## Compatibility\n\n{start}\n{rows}\n{end}\n\n"
+            f"# Fixture\n\n"
+            '<img src="banner.png" alt="Fixture banner" width="100%" />\n\n'
+            + "\n".join(row)
+            + f"\n\n## Compatibility\n\n{start}\n{rows}\n{end}\n\n"
             "## Installation\n\n1. Install it.\n"
             f"{extra}"
         )
@@ -91,16 +116,19 @@ class AlignedReadmeTest(Fixture):
     def test_a_project_with_no_readme_is_reported(self) -> None:
         self.assertEqual(self.checks(), ["ST3"])
 
-    def test_an_absent_readme_txt_is_not_a_finding(self) -> None:
-        # Two projects in the fleet have none; that is a decision, not drift.
+    def test_an_absent_readme_txt_is_a_finding(self) -> None:
+        # Every rollout project ships a WordPress.org readme, including the
+        # private themes. The check used to skip an absent file.
         self.write_readme(self.document())
-        self.assertEqual(readme_mod.check_project(self.project()), [])
+        (self.dir / "readme.txt").unlink()
+        self.assertEqual(self.checks(), ["ST7"])
+        self.assertIn("readme.txt is missing", self.messages())
 
 
 class CompatRegionTest(Fixture):
     def test_a_missing_region_is_reported_but_is_not_drift(self) -> None:
         self.write_readme("# Fixture\n\n## Installation\n\n1. Install it.\n")
-        self.assertEqual(self.checks(), ["ST3"])
+        self.assertIn("ST3", self.checks())
         self.assertIn("no 'compat' region", self.messages())
 
     def test_a_region_that_names_the_wrong_wordpress_floor(self) -> None:
@@ -181,7 +209,8 @@ class BadgeTest(Fixture):
             + self.badge("version", "0.9.0")
             + "\n\n## Installation\n\n1. Install it.\n"
         )
-        self.assertEqual(sorted(self.checks()), ["DR5", "ST3"])
+        self.assertIn("DR5", self.checks())
+        self.assertIn("ST3", self.checks())
 
 
 class ReadmeTxtTest(Fixture):
@@ -208,6 +237,95 @@ class ReadmeTxtTest(Fixture):
         )
         self.assertIn("DR7", self.checks())
         self.assertIn("no 'Stable tag'", self.messages())
+
+
+class OpeningTest(Fixture):
+    """`[ST1]` and `[ST2]` — title, then banner, then badges."""
+
+    BANNER = '<img src="banner.png" alt="Fixture banner" width="100%" />'
+
+    def test_a_readme_that_does_not_start_with_an_h1_is_a_finding(self) -> None:
+        self.write_readme("Fixture\n\n" + self.document())
+        self.assertIn("ST1", self.checks())
+
+    def test_a_missing_banner_is_a_finding(self) -> None:
+        self.write_readme(self.document().replace(self.BANNER + "\n\n", ""))
+        self.assertIn("ST2", self.checks())
+
+    def test_a_badge_row_before_the_banner_is_a_finding(self) -> None:
+        text = self.document().replace(self.BANNER + "\n\n", "")
+        text = text.replace(
+            "\n\n## Compatibility", f"\n\n{self.BANNER}\n\n## Compatibility", 1
+        )
+        self.write_readme(text)
+        self.assertIn("ST2", self.checks())
+
+    def test_prose_between_the_banner_and_badges_is_a_finding(self) -> None:
+        text = self.document().replace(
+            self.BANNER + "\n\n", self.BANNER + "\n\nSome prose.\n\n", 1
+        )
+        self.write_readme(text)
+        self.assertIn("ST2", self.checks())
+
+
+class BadgeMinimumTest(Fixture):
+    """`[ST6]` — the minimum row, plus the public-plugin extras."""
+
+    def test_a_missing_license_badge_is_a_finding(self) -> None:
+        self.write_readme(
+            self.document().replace(
+                self.badge("license", "GPL--2.0--or--later"), ""
+            )
+        )
+        self.assertIn("ST6", self.checks())
+        self.assertIn("license", self.messages())
+
+    def test_a_public_plugin_needs_the_tested_and_downloads_badges(self) -> None:
+        self.write_readme(self.document())
+        (self.dir / ".harness").mkdir()
+        (self.dir / ".harness/public").write_text("1\n", encoding="utf-8")
+        self.assertIn("ST6", self.checks())
+        self.assertIn("WordPress tested", self.messages())
+        self.assertIn("WordPress downloads", self.messages())
+
+    def test_a_public_plugin_with_both_is_silent(self) -> None:
+        downloads = (
+            "[![d](https://img.shields.io/wordpress/plugin/dt/fixture)]"
+            "(https://wordpress.org/plugins/fixture/)"
+        )
+        self.write_readme(
+            self.document(badges=self.badge("WordPress%20tested", "7.1")
+                          + "\n" + downloads)
+        )
+        (self.dir / ".harness").mkdir()
+        (self.dir / ".harness/public").write_text("1\n", encoding="utf-8")
+        self.assertEqual(readme_mod.check_project(self.project()), [])
+
+
+class LicenseTest(Fixture):
+    """`[LIC1]` — GPLv2 in the file, the header and the package metadata."""
+
+    def test_a_missing_license_file_is_a_finding(self) -> None:
+        self.write_readme(self.document())
+        (self.dir / "LICENSE").unlink()
+        self.assertIn("LIC1", self.checks())
+        self.assertIn("LICENSE is missing", self.messages())
+
+    def test_a_gplv3_file_beside_a_gplv2_header_is_a_finding(self) -> None:
+        self.write_readme(self.document())
+        (self.dir / "LICENSE").write_text(
+            "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n", encoding="utf-8"
+        )
+        self.assertIn("LIC1", self.checks())
+        self.assertIn("version 2", self.messages())
+
+    def test_a_gplv3_header_is_a_finding(self) -> None:
+        self.write_readme(self.document())
+        (self.dir / "fixture.php").write_text(
+            PLUGIN.replace("GPL-2.0-or-later", "GPL-3.0-or-later"), encoding="utf-8"
+        )
+        self.assertIn("LIC1", self.checks())
+        self.assertIn("not GPLv2", self.messages())
 
 
 class TableTest(Fixture):

@@ -1,14 +1,16 @@
-<!--
-    Generated once, because a project without a README has no onboarding at
-    all. Replace every sentence below with the real thing. The harness only
-    ever rewrites the sections between its markers; everything else in this
-    file is yours and will not be touched.
--->
-
 # {{PROJECT_NAME}}
 
-One paragraph on what this is and who it is for. Say what problem it solves
-before saying how — the reader decides in the first two lines.
+<img src="{{PROJECT_BANNER}}" alt="{{PROJECT_NAME}} banner" width="100%" />
+
+{{PROJECT_TESTED_BADGE}}[![WordPress requires](https://img.shields.io/badge/WordPress%20requires-{{PROJECT_WP_MIN}}%2B-21759b)]({{PROJECT_BADGE_URL}})
+[![PHP](https://img.shields.io/badge/PHP-{{PROJECT_PHP_MIN}}%2B-8892BF)](https://www.php.net/)
+[![Version](https://img.shields.io/badge/version-{{PROJECT_VERSION}}-2E77BC)]({{PROJECT_BADGE_URL}})
+[![License](https://img.shields.io/badge/license-GPL--2.0--or--later-brightgreen)](https://www.gnu.org/licenses/gpl-2.0.html){{PROJECT_DOWNLOADS_BADGE}}
+
+**One sentence on what this is and who it is for.**
+
+Say what problem it solves before saying how — the reader decides in the first
+two lines.
 
 ## Compatibility
 

@@ -33,6 +33,7 @@ each a finding a reader would call a defect.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,12 +59,15 @@ _BADGE_WP_REQUIRES = re.compile(r"badge/WordPress%20requires-([0-9][0-9.]*)")
 _BADGE_WP_TESTED = re.compile(r"badge/WordPress%20tested-([0-9][0-9.]*)")
 _BADGE_PHP = re.compile(r"badge/PHP-([0-9][0-9.]*)")
 _BADGE_VERSION = re.compile(r"badge/version-([^-)\s]+)")
+_BADGE_LICENSE = re.compile(r"badge/license-([^)\s]+)")
+_BADGE_DOWNLOADS = re.compile(r"img\.shields\.io/wordpress/plugin/dt/")
 
 # The WordPress.org headers, one per line.
 _TXT_STABLE = re.compile(r"^Stable tag:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _TXT_REQUIRES = re.compile(r"^Requires at least:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _TXT_TESTED = re.compile(r"^Tested up to:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _TXT_PHP = re.compile(r"^Requires PHP:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_TXT_LICENSE = re.compile(r"^License:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 
 # A link with no target: `](` closed with nothing between. It renders as a link
 # the reader can see and cannot follow, which is how one project's version badge
@@ -248,6 +252,156 @@ def _prose_findings(text: str) -> list[Finding]:
     return findings
 
 
+def _is_gpl2(value: str) -> bool:
+    """Whether a licence declaration means GPL version 2 (or later)."""
+    low = value.lower()
+    if "gpl" not in low and "general public license" not in low:
+        return False
+    if re.search(r"(?:gpl[- ]?v?3|version\s*3|v3\b)", low):
+        return False
+    return bool(re.search(r"(?:gpl[- ]?v?2|version\s*2|v2\b|gpl-2)", low))
+
+
+def _opening_findings(text: str) -> list[Finding]:
+    """`[ST1]` and `[ST2]` — title, then banner, then the badge row.
+
+    The README's first non-blank line is the project's H1. The first image is
+    the banner, and the first shields.io line is the badge row; the row has to
+    follow the banner directly, because a reader who scrolls past prose to find
+    it is looking at a product page that starts in the middle.
+    """
+    findings: list[Finding] = []
+    lines = text.splitlines()
+    first = next(
+        ((number, line) for number, line in enumerate(lines, start=1) if line.strip()),
+        None,
+    )
+    if first is None or not re.match(r"^#\s+\S", first[1]):
+        findings.append(
+            Finding(
+                "ST1",
+                "README.md does not start with an H1 title"
+                + (f" (first non-blank line {first[0]} is {first[1].strip()!r})" if first else ""),
+            )
+        )
+
+    image_line = None
+    badge_line = None
+    for number, line in enumerate(lines, start=1):
+        is_badge = "img.shields.io" in line
+        if badge_line is None and is_badge:
+            badge_line = number
+        if image_line is None and not is_badge and (
+            _MARKDOWN_IMAGE.search(line) or _HTML_IMAGE.search(line)
+        ):
+            image_line = number
+
+    if image_line is None:
+        findings.append(Finding("ST2", "README.md has no banner image"))
+        return findings
+    if badge_line is None:
+        findings.append(Finding("ST2", "README.md has no badge row after its banner"))
+        return findings
+    if image_line > badge_line:
+        findings.append(
+            Finding("ST2", "README.md puts the badge row before its banner")
+        )
+        return findings
+
+    between = lines[image_line:badge_line - 1]
+    if any(
+        line.strip() and not line.strip().startswith("<!--")
+        for line in between
+    ):
+        findings.append(
+            Finding(
+                "ST2",
+                f"README.md:{image_line} banner is not followed directly by the badge row",
+            )
+        )
+    return findings
+
+
+def _badge_findings(project: Project, text: str) -> list[Finding]:
+    """`[ST6]` — the minimum badge row, and the public-plugin extras.
+
+    Every project states the WordPress floor, the PHP floor, the shipped
+    version and the licence. A plugin distributed through WordPress.org adds
+    the tested version and the live downloads count. The row is hand-written
+    (the contract keeps the licence badge out of the generated region), so the
+    check reads it back rather than trusting it.
+    """
+    required: list[tuple[str, re.Pattern[str]]] = [
+        ("WordPress requires", _BADGE_WP_REQUIRES),
+        ("PHP", _BADGE_PHP),
+        ("version", _BADGE_VERSION),
+        ("license", _BADGE_LICENSE),
+    ]
+    if project.public:
+        required += [
+            ("WordPress tested", _BADGE_WP_TESTED),
+            ("WordPress downloads", _BADGE_DOWNLOADS),
+        ]
+    return [
+        Finding("ST6", f"README.md has no {name} badge")
+        for name, pattern in required
+        if pattern.search(text) is None
+    ]
+
+
+def _license_findings(project: Project) -> list[Finding]:
+    """`[LIC1]` — GPLv2, in the file, the header and the package metadata."""
+    findings: list[Finding] = []
+    license_path = project.root / "LICENSE"
+    if not license_path.is_file():
+        findings.append(Finding("LIC1", "LICENSE is missing"))
+    else:
+        text = license_path.read_text(encoding="utf-8", errors="replace")
+        if not (
+            "GNU GENERAL PUBLIC LICENSE" in text.upper()
+            and re.search(r"Version\s+2\b", text, re.IGNORECASE)
+        ):
+            findings.append(
+                Finding("LIC1", "LICENSE does not carry the GNU GPL version 2 text")
+            )
+
+    if not project.license:
+        findings.append(Finding("LIC1", "the plugin/theme header declares no License"))
+    elif not _is_gpl2(project.license):
+        findings.append(
+            Finding(
+                "LIC1",
+                f"the header declares {project.license!r}, which is not GPLv2",
+            )
+        )
+
+    declared = _announced(
+        (project.root / README_TXT).read_text(encoding="utf-8", errors="replace")
+        if (project.root / README_TXT).is_file()
+        else "",
+        _TXT_LICENSE,
+    )
+    if declared is not None and not _is_gpl2(declared):
+        findings.append(
+            Finding("LIC1", f"{README_TXT} declares {declared!r}, which is not GPLv2")
+        )
+
+    for name in ("composer.json", "package.json"):
+        path = project.root / name
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        value = data.get("license") if isinstance(data, dict) else None
+        if isinstance(value, str) and value and not _is_gpl2(value):
+            findings.append(
+                Finding("LIC1", f"{name} declares {value!r}, which is not GPLv2")
+            )
+    return findings
+
+
 def check_project(project: Project) -> list[Finding]:
     """Every finding for one project. ``[]`` when it announces nothing wrong."""
     readme = project.root / README_NAME
@@ -306,6 +460,12 @@ def check_project(project: Project) -> list[Finding]:
 
     findings += _readme_txt(project)
 
+    # The opening shape and the licence: title, banner, badges; GPLv2 in the
+    # file, the header and the package metadata.
+    findings += _opening_findings(text)
+    findings += _badge_findings(project, text)
+    findings += _license_findings(project)
+
     # Structure, links and prose: the file read back against its own rules.
     findings += _table_findings(text)
     findings += _image_findings(project, text)
@@ -336,7 +496,7 @@ def _readme_txt(project: Project) -> list[Finding]:
     """
     path = project.root / README_TXT
     if not path.is_file():
-        return []
+        return [Finding("ST7", f"{README_TXT} is missing")]
 
     text = path.read_text(encoding="utf-8")
     findings: list[Finding] = []

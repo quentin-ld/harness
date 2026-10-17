@@ -159,6 +159,13 @@ class Project:
     # harness already owns and never ships.
     archive_name: str = ""
 
+    # Whether the project is distributed through WordPress.org. The header's
+    # `Plugin URI` is not a reliable signal: three plugins carry `.wordpress-org`
+    # assets, while only two are public. The declaration lives in
+    # `.harness/public`, the same way `.harness/archive` and `.harness/shape`
+    # carry facts only the project knows. Absent means private.
+    public: bool = False
+
     # One entry per `wp-scripts build` invocation. A tuple of a NamedTuple
     # rather than a dict so the dataclass stays hashable and comparable, which
     # the sync layer relies on.
@@ -243,6 +250,7 @@ class Project:
             source_dirs=detect_source_dirs(root),
             ships_vendor=_composer_ships_vendor(root),
             archive_name=detect_archive_name(root),
+            public=detect_public(root),
             phpunit_dir=detect_phpunit_dir(root),
             shape=detect_shape(root, kind),
             asset_dirs=detect_asset_dirs(root),
@@ -315,6 +323,28 @@ class Project:
             # to the slug, which is the project directory's own name, which is
             # what `wp dist-archive` would have used on its own.
             "PROJECT_ARCHIVE_NAME": self.archive_name or self.slug,
+            # A public plugin gets the WordPress.org badges. The fact is
+            # declared, not inferred: `.wordpress-org/` exists in three plugins
+            # and only two are public, so an asset directory is not evidence.
+            "PROJECT_PUBLIC": "1" if self.public else "0",
+            # The hero's banner, the link its badges point at, and the optional
+            # badges a public plugin carries. A template cannot branch, so the
+            # two conditional rows render as "" when they do not apply.
+            "PROJECT_BANNER": _banner_path(self),
+            "PROJECT_BADGE_URL": self.remote or "#",
+            "PROJECT_TESTED_BADGE": _tested_badge(self),
+            "PROJECT_DOWNLOADS_BADGE": _downloads_badge(self),
+            "PROJECT_TESTED_LINE": (
+                f"Tested up to: {self.wp_tested}\n" if self.wp_tested else ""
+            ),
+            # WordPress spells the licence `GPLv2 or later` in `readme.txt` and
+            # `GPL-2.0-or-later` in package metadata; the seed template needs
+            # the first spelling.
+            "PROJECT_LICENSE_WP": (
+                "GPLv2 or later"
+                if "gpl" in (self.license or "").lower()
+                else (self.license or "GPLv2 or later")
+            ),
             # Front-end tooling. These exist so the lint, style, format and
             # build scripts can be generated into `package.json` instead of
             # hand-written per project: a hand-written one is free to point at a
@@ -990,6 +1020,88 @@ def detect_archive_name(root: Path) -> str:
     if not declared or declared in {".", ".."} or "/" in declared or "\\" in declared:
         return ""
     return declared
+
+
+def detect_public(root: Path) -> bool:
+    """Whether the project is distributed through WordPress.org.
+
+    Declared in `.harness/public` for the same reason `.harness/archive` is:
+    the fleet has three plugins with `.wordpress-org/` assets and only two are
+    public, so no file signature distinguishes them. An empty file means "yes";
+    `0`, `false`, `no` and `off` mean "no"; an absent file means private.
+    """
+    marker = root / ".harness/public"
+    if not marker.is_file():
+        return False
+    try:
+        declared = marker.read_text(encoding="utf-8").strip().lower()
+    except OSError:
+        return False
+    if not declared:
+        return True
+    return declared not in {"0", "false", "no", "off"}
+
+
+# The banner order is the contract's asset rule: the WordPress.org banner when
+# the plugin has one, the theme screenshot otherwise. The extra candidates are
+# for a project that supplies a hand-made banner before it has a WP.org asset.
+BANNER_CANDIDATES = (
+    ".wordpress-org/banner-1544x500.png",
+    ".wordpress-org/banner.svg",
+    "assets/banner.svg",
+    "assets/banner.png",
+    ".wordpress-org/icon-256x256.png",
+    "screenshot.png",
+)
+
+
+def _banner_path(project: Project) -> str:
+    """The first banner the project carries, or the conventional fallback."""
+    for candidate in BANNER_CANDIDATES:
+        if (project.root / candidate).is_file():
+            return candidate
+    return (
+        ".wordpress-org/banner-1544x500.png"
+        if project.kind == "plugin"
+        else "screenshot.png"
+    )
+
+
+def _badge(alt: str, url: str, target: str) -> str:
+    return f"[![{alt}]({url})]({target})"
+
+
+def _tested_badge(project: Project) -> str:
+    """The WordPress-tested badge, plus the newline that keeps the row tight.
+
+    Empty when the header declares no `Tested up to`: a badge with no value is
+    worse than no badge, and the contract forbids inventing one.
+    """
+    if not project.wp_tested:
+        return ""
+    return (
+        _badge(
+            "WordPress tested",
+            f"https://img.shields.io/badge/WordPress%20tested-{project.wp_tested}-21759b",
+            project.remote or "#",
+        )
+        + "\n"
+    )
+
+
+def _downloads_badge(project: Project) -> str:
+    """The WordPress.org downloads badge for a public plugin, or nothing."""
+    if not project.public:
+        return ""
+    slug = project.slug
+    return (
+        "\n"
+        + _badge(
+            "WordPress downloads",
+            f"https://img.shields.io/wordpress/plugin/dt/{slug}",
+            f"https://wordpress.org/plugins/{slug}/",
+        )
+    )
 
 
 def _composer_json(root: Path) -> dict:

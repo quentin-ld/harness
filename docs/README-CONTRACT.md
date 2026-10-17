@@ -100,19 +100,23 @@ cannot place, which is a finding rather than a pass.
 ### 1 · Title `[ST1]`
 
 One `# ` line, the first non-blank line of the file. The project's display name,
-optionally with a short tagline after an em dash. Not the directory slug.
+optionally with a short tagline after an em dash. Not the directory slug and not
+the title of a document inside it — `peashup-theme`'s `# Theme Development
+Workflow` was the one case, and the owner resolved it in favour of `# Peashup`.
 
 ### 2 · Hero `[ST2]`
 
-In order, and all three parts required on the full tier:
+In order, and all three parts required on both tiers:
 
-1. an image — the project icon, referenced by a relative path that resolves
-   (see §6 on where the asset lives);
-2. the badge row (§7);
+1. a banner image, referenced by a relative path that resolves (see §6 on where
+   the asset lives);
+2. the badge row (§7), directly after the banner, with no prose in between;
 3. a bold one-line promise — a single line wrapped in `**`, one sentence.
 
-The reduced tier requires part 3 only; parts 1 and 2 are optional, because ten
-projects have no icon and a missing asset must not be invented.
+The reduced tier used to allow a text-only hero because ten projects had no
+icon. That was an assumption about assets, not a tier rule: every theme carries
+`screenshot.png`, and every plugin but one carries a WordPress.org banner. A
+text-only hero is now a finding rather than a permitted shape.
 
 The hero must not carry a second paragraph. Context belongs to block 4.
 
@@ -222,16 +226,22 @@ a generated region) but every value it asserts is **checked against the header**
 
 | badge | value source | required |
 |---|---|---|
-| WordPress tested | header `Tested up to` | full, where a hero exists |
-| WordPress requires | header `Requires at least` | full, where a hero exists |
-| PHP | header `Requires PHP` | full, where a hero exists |
-| version | header `Version` | full, where a hero exists |
-| licence | `LICENSE` / the header `License:` | full |
-| downloads | WordPress.org, plugin only | optional |
+| WordPress requires | header `Requires at least` | every project |
+| PHP | header `Requires PHP` | every project |
+| version | header `Version` | every project |
+| licence | `LICENSE` / the header `License:` | every project |
+| WordPress tested | header `Tested up to` | public plugins |
+| downloads | WordPress.org, live plugin count | public plugins |
+
+A **public plugin** is one distributed through WordPress.org. The fact is
+declared in `.harness/public`, not inferred: three plugins carry
+`.wordpress-org/` assets and only `updatronix` and `zenpress` are public. The
+downloads badge is the one live value in the row, so the local check asserts its
+presence and its endpoint, never its number.
 
 Every link in the document must have a target. `[]()` is a link the reader can
 see and cannot follow, and one project's version badge carried it until `[LK2]`
-was implemented. `[LK2]` `[DR5]` `[DR6]`
+was implemented. `[LK2]` `[DR5]` `[DR6]` `[ST6]`
 
 That a badge points at the project's **own** page — the plugin page or the
 repository, either one — is **(judgement)**: no local check can tell the project's
@@ -320,11 +330,13 @@ than pretending.
 
 | id | asserts | scope | status |
 |---|---|---|---|
-| `[ST1]` | exactly one H1, first non-blank line | structure | specified — blocked on a decision, see below |
-| `[ST2]` | hero parts present as the tier requires | structure | specified — the tier is a project fact that does not exist; §2 is prose and a check cannot read it |
+| `[ST1]` | exactly one H1, first non-blank line | structure | enforced |
+| `[ST2]` | title, then a resolving banner, then the badge row, then the promise | structure | enforced |
 | `[ST3]` | required blocks present, present blocks in canonical order, headings matched against the synonym set | structure | enforced for the one part built: the `compat` region's presence |
 | `[ST4]` | each region present at most once | structure | specified — `render` already refuses a second region of a name, so a check would restate a sync-time error |
 | `[ST5]` | every table has a header and separator row | structure | enforced |
+| `[ST6]` | the minimum badge row, plus tested and downloads for a public plugin | structure | enforced |
+| `[ST7]` | `readme.txt` exists | structure | enforced |
 | `[DR1]` | compat WordPress-requires == header `Requires at least` | drift | enforced |
 | `[DR2]` | compat WordPress-tested == header `Tested up to` | drift | enforced |
 | `[DR3]` | compat PHP == header `Requires PHP` | drift | enforced |
@@ -337,13 +349,18 @@ than pretending.
 | `[LK1]` | every relative image path resolves | links | enforced |
 | `[LK2]` | every link has a non-empty target | links | enforced |
 | `[LK3]` | docs-index and support links resolve | links | specified — "resolve" needs the network for an external URL, and verification here is local-only (`DESIGN.md` §4) |
+| `[LIC1]` | `LICENSE`, the header and the package metadata all say GPLv2 | licence | enforced |
 | `[PR2]` | features/docs bullets open with a bold lead-in | prose | enforced |
 
-**`[ST1]` is blocked on a decision, not on work.** `peashup-theme`'s H1 is
-`# Theme Development Workflow` — the title of the document it is — while the theme
-is named `Peashup`. Whether that README is a product page or a workflow document
-is the owner's call, and a check that gated it would be making that call by
-default. It stays `specified` until the call is made.
+**`[ST1]` is no longer blocked.** `peashup-theme`'s H1 was `# Theme Development
+Workflow` while the theme is named `Peashup`. The owner resolved that in this
+round: the title is the project's name, and the workflow document keeps its
+heading below the hero. The check is enforced in both implementations.
+
+**`[ST2]` and `[ST6]` replace the tier-dependent hero rule.** The tier remains a
+useful distinction for the marketing blocks, but it no longer decides whether a
+banner or a badge row exists. Every project carries both; a public plugin carries
+two more badges. The public fact is declared in `.harness/public` (ADR 0034).
 
 ---
 
