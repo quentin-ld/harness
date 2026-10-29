@@ -18,6 +18,7 @@ from harness.render import BLOCK_END, BLOCK_START
 from harness.sources import audit_skills, for_project, SEED, skill_mirrors
 from harness.sync import (
     CREATED,
+    ERROR,
     _dump_manifest,
     _write,
     MANIFEST_REL,
@@ -196,6 +197,34 @@ class FirstSyncTest(SyncFixture):
         self.assertNotIn("2026", manifest)
 
 
+class PackageMergeTest(SyncFixture):
+    """The merge class owns declared keys, never the whole file.
+
+    `package.json` is where the fleet carries decisions the templates must not
+    undo: a project-only script beside the harness's own, and nested objects
+    such as `dependencies` that no template names. The deep merge is the guard
+    — it recurses, so those keys survive — and this is its regression test.
+    """
+
+    def test_undeclared_keys_survive_a_full_sync(self) -> None:
+        package = self.project_root / "package.json"
+        data = json.loads(package.read_text(encoding="utf-8"))
+        data["scripts"]["lint:tokens"] = "node tools/lint-tokens.js"
+        data["scripts"]["deploy"] = "bash tools/deploy.sh"
+        data["dependencies"] = {"@wordpress/element": "^8.5.0"}
+        package.write_text(json.dumps(data, indent="\t") + "\n", encoding="utf-8")
+
+        sync_project(self.project)
+
+        merged = json.loads(package.read_text(encoding="utf-8"))
+        self.assertEqual(merged["scripts"]["lint:tokens"], "node tools/lint-tokens.js")
+        self.assertEqual(merged["scripts"]["deploy"], "bash tools/deploy.sh")
+        self.assertEqual(merged["dependencies"], {"@wordpress/element": "^8.5.0"})
+        # The harness's own declared keys landed beside the project's.
+        self.assertEqual(merged["scripts"]["test:js"], "bash bin/harness test:js")
+        self.assertIn("@nanonets/graft", merged["devDependencies"])
+
+
 class IdempotenceTest(SyncFixture):
     def test_second_sync_changes_nothing(self) -> None:
         sync_project(self.project)
@@ -341,6 +370,114 @@ class NonDestructionTest(SyncFixture):
             json.loads(composer.read_text("utf-8"))["scripts"]["team:custom"],
             "echo mine",
         )
+
+
+class ScopedSyncTest(SyncFixture):
+    """A scoped sync may write only the destinations it names.
+
+    This is the guard the fleet rollout relies on: a template change to the
+    runtime and the pre-push hook is rolled out with
+    `only=("bin/harness", ".githooks/pre-push")`, and every project-owned file
+    — the `package.json` merge keys, the seeded `.config/phpcs-project.xml`,
+    code, tests and readmes — must come out byte-identical. Testing the filter
+    here rather than trusting the call site is the point: `only=` is safe only
+    while something proves it filters.
+    """
+
+    SELECTED = ("bin/harness", ".githooks/pre-push")
+
+    def snapshot(self) -> dict[str, bytes]:
+        return {
+            path.relative_to(self.project_root).as_posix(): path.read_bytes()
+            for path in self.project_root.rglob("*")
+            if path.is_file()
+        }
+
+    def test_a_scoped_sync_touches_only_the_named_destinations(self) -> None:
+        sync_project(self.project)
+
+        # Project-owned content, made deliberately different from the
+        # templates so any write would be visible.
+        package = self.project_root / "package.json"
+        data = json.loads(package.read_text(encoding="utf-8"))
+        data["scripts"]["lint:tokens"] = "node tools/lint-tokens.js"
+        data["scripts"]["test:all"] = "npm run lint:tokens && npm run test:js"
+        data["dependencies"] = {"@wordpress/element": "^8.5.0"}
+        package.write_text(json.dumps(data, indent="\t") + "\n", encoding="utf-8")
+
+        project_owned = {
+            ".config/phpcs-project.xml": '<ruleset name="project"/>\n',
+            "updatronix.php": "<?php\n// project code\n",
+            "tests/test-updatronix.php": "<?php\n// project test\n",
+            "README.md": "# Updatronix\n\nProject prose.\n",
+            "readme.txt": "=== Updatronix ===\n",
+        }
+        for relative, text in project_owned.items():
+            path = self.project_root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+        # Drift exactly the two files the source change regenerates.
+        for relative in self.SELECTED:
+            (self.project_root / relative).write_text("stale\n", encoding="utf-8")
+
+        before = self.snapshot()
+        result = sync_project(self.project, only=list(self.SELECTED))
+        after = self.snapshot()
+
+        changed = {name for name in before if before[name] != after.get(name)}
+        self.assertLessEqual(changed, {*self.SELECTED, str(MANIFEST_REL)})
+        self.assertTrue(set(self.SELECTED) <= changed, changed)
+        self.assertEqual({action.dest for action in result.changed}, set(self.SELECTED))
+
+        # The two selected files were regenerated from the current templates.
+        self.assertIn(
+            'PROJECT_SLUG="updatronix"',
+            (self.project_root / "bin/harness").read_text(encoding="utf-8"),
+        )
+        self.assertIn(
+            '"$ROOT/bin/harness" lint:changed',
+            (self.project_root / ".githooks/pre-push").read_text(encoding="utf-8"),
+        )
+
+        # Everything the owner listed as project-owned is byte-identical.
+        merged = json.loads(package.read_text(encoding="utf-8"))
+        self.assertEqual(merged["scripts"]["lint:tokens"], "node tools/lint-tokens.js")
+        self.assertEqual(
+            merged["scripts"]["test:all"], "npm run lint:tokens && npm run test:js"
+        )
+        self.assertEqual(merged["dependencies"], {"@wordpress/element": "^8.5.0"})
+        for relative, text in project_owned.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    (self.project_root / relative).read_text(encoding="utf-8"), text
+                )
+
+        # A filtered run must not prune the manifest: the sources it did not
+        # look at are still there, and this is the entry a prune would eat.
+        manifest_before = json.loads(before[str(MANIFEST_REL)])
+        manifest_after = json.loads(after[str(MANIFEST_REL)])
+        self.assertEqual(
+            set(manifest_before["files"]), set(manifest_after["files"])
+        )
+        self.assertIn("package.json", manifest_after["files"])
+        self.assertIn("AGENTS.md", manifest_after["files"])
+
+    def test_a_destination_no_source_declares_fails_before_writing(self) -> None:
+        # A typo in a rollout must not read as success, and must not leave the
+        # destinations that *did* match half-written.
+        result = sync_project(
+            self.project, only=["bin/harness", ".githooks/pre-pushh"]
+        )
+
+        self.assertFalse(result.ok)
+        self.assertEqual(
+            [(action.dest, action.status) for action in result.problems],
+            [(".githooks/pre-pushh", ERROR)],
+        )
+        self.assertEqual(result.changed, [])
+        self.assertFalse((self.project_root / "bin/harness").exists())
+        self.assertFalse((self.project_root / MANIFEST_REL).exists())
 
 
 class SafetyTest(SyncFixture):

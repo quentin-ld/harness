@@ -200,6 +200,23 @@ def sync_root(
 
     selected = set(only) if only else None
 
+    if selected is not None:
+        # A scoped run is how a rollout names the files it may touch. A name
+        # no source declares is a typo, and a typo that writes nothing must
+        # not read as a successful rollout: fail closed before touching a
+        # file, so a bad `--only` cannot leave half the fleet regenerated.
+        declared = {source.dest for source in sources}
+        unknown = sorted(selected - declared)
+        if unknown:
+            return SyncResult(
+                root=root,
+                label=label,
+                actions=[
+                    Action(dest, "only", ERROR, "no source declares this destination")
+                    for dest in unknown
+                ],
+            )
+
     for source in sources:
         if selected is not None and source.dest not in selected:
             continue
