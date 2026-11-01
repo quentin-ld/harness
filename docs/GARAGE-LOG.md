@@ -64,3 +64,24 @@ says why — a missing proof is a finding, not a formatting choice.
   the doctor lists as replicas
 - **Rollback:** `git revert 66cf382` in updatronix and `git revert 4e561fe` in
   updatronix-pro; `major/wpds` is the untouched base
+
+### Fleet sync — 2026-11-01
+
+- **Scope:** the 12 explicit slugs, in two `sync --prune --project` passes: the
+  DDEV-only runtime and the mirror retirement, then the `docs/user/` seed,
+  `bin/harness docs check` and the `user-docs` skill.
+- **Branches:** `main` for the ten plugins and themes; `major/wpds` for
+  updatronix and updatronix-pro. Their `chore/harness-cleanup` branches were
+  fast-forwarded into `major/wpds`, and the checkouts now sit there (tips
+  `d4888d9` and `e055311` at the time of the sync).
+- **Proofs:** `sync --check` in sync for the 12 and the site; `doctor` without
+  an unmanaged generated file; updatronix 346/1583, Pro 488/1812, zenpress
+  10/185, peashup-ai 300/2146; the eight themes lint green.
+- **Not passed:** the nine non-pilot projects are synced, not garaged; their
+  `AGENTS.md` prose is still the older one.
+- **Integration:** peashup-ai (3/41) and peashup-theme (3/9) were rebased onto
+  `origin/main`. peashup-ai's two harness-only drifts (`bin/harness`,
+  `package.json`) were resynced and committed as `65ff214`; peashup-theme was
+  already in sync after its rebase.
+- **Replicas:** the site copies of updatronix and updatronix-pro are behind
+  their declared checkouts; they are read-only replicas and are not pushed.
