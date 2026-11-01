@@ -56,8 +56,7 @@ is fixed.
 **The generator is answerable for one copy of a repository and observes the
 rest.** `~/_DDEV/_harness/wp-content/{plugins,themes}/<dir>` is the checkout it
 writes. Every other checkout of the same repository on this machine — the
-`~/_DDEV/<site>` installs, and the `~/Local Sites` era — is a **replica**: read,
-reported, never written. A replica is not a defect. It is a site the project
+`~/_DDEV/<site>` installs — is a **replica**: read, reported, never written. A replica is not a defect. It is a site the project
 ships to, or a copy from an earlier stage of the rollout, or one this generator
 has never been told about, and what is not allowed is leaving that unsaid: every
 `replicated` line `doctor` prints names the project's rollout stage, or says the
@@ -96,8 +95,7 @@ fleet.
    └── wp-content/plugins|themes/   twelve project repositories
        ├── bin/harness              generated runtime, bash, no deps
        ├── .harness/manifest.json   what the generator owns + content hashes
-       ├── .agents/                 canonical skills, templates, docs
-       ├── .reasonix/skills/        generated from .agents/skills
+       ├── .agents/                 canonical skills, docs, notes, tasks
        ├── .githooks/               generated, wired through core.hooksPath
        └── .config/                 tooling configuration
 ```
@@ -111,7 +109,7 @@ Two runtimes, deliberately different:
 | | language | who runs it | why |
 |---|---|---|---|
 | `harness` (this repo) | Python 3.11+, stdlib only | the owner | file generation, drift detection, skill I/O, registry, the documentation lookup |
-| `bin/harness` (in projects) | bash | any developer | must work with zero installs, in DDEV or LocalWP or the host |
+| `bin/harness` (in projects) | bash | any developer | must work with zero installs, in DDEV or on the host |
 
 Python is used where the artifact is *management*; bash where the artifact must
 *run anywhere*. A project never needs Python.
@@ -135,7 +133,7 @@ managed file is assigned exactly one class, of **seven** (ADR 0001, ADR 0013):
 | `merge` | a declared set of keys is merged into a structured file, and a declared list of keys is deleted; everything else is untouched | `composer.json` `scripts`, `package.json` `scripts` and `devDependencies` |
 | `lines` | **appends** what is missing; never removes, never reorders | `.distignore`, `.gitignore` |
 | `seed` | written **once** if absent, then the project's; never rewritten, never drift | `.config/phpcs-project.xml`, `.config/phpstan-project.neon`, `README.md` |
-| `mirror` | generated from another file **in the same project** | `.agents/skills/**` → `.reasonix/skills/**` |
+| `mirror` | generated from another file **in the same project** | — (no subject today; ADR 0036) |
 | `adopt` | never written; only checked against a policy and reported as drift | — |
 
 **`lines`, not `adopt`, is the class of an exclusion list** (ADR 0013). A line
@@ -153,6 +151,12 @@ project is how the three plugins came to be on level 6 and the four themes on
 level 5 with nothing comparing them. The class stays in the vocabulary because
 deleting a word from a frozen vocabulary to make a table add up is the worse
 trade.
+
+**`mirror` has no subject today either** (ADR 0036). It was the
+`.agents/skills/**` → `.reasonix/skills/**` re-render, written because Reasonix
+was believed to read skills only from the workspace root. The binary's discovery
+table lists `<repo>/.agents/skills` among its project roots, so the second copy
+was removed; the class stays in the vocabulary for the same reason `adopt` does.
 
 **A `merge` may delete a key it supersedes** (ADR 0019). Adding keys alone was
 not enough: a script the harness replaced survived every sync, so `tdf-theme`
@@ -193,30 +197,22 @@ by hand, from `docs/README-CONTRACT.md`.
 
 ---
 
-## 3. Backend resolution (DDEV first, LocalWP fallback)
+## 3. Backend resolution (DDEV first, host fallback)
 
-**The runtime resolves it, for all three levels, with no per-project helper**
-(ADR 0003, ADR 0014):
+**The runtime resolves it, for both levels, with no per-project helper**
+(ADR 0003, ADR 0014, ADR 0037):
 
 ```
-1. .ddev/config.yaml present AND ddev responds   -> ddev exec  (preferred)
-2. ~/.config/Local/ssh-entry/*.sh matches this root -> Local shell environment
-3. otherwise                                     -> host shell
+1. .ddev/config.yaml present AND ddev responds -> ddev exec  (preferred)
+2. otherwise                                   -> host shell
 ```
 
-- DDEV is the target platform. LocalWP is a **compatibility floor**, not a second
-  implementation: there is no project-side implementation left to fork, because
-  the hand-written `.config/local-wp-cli.sh` every project used to carry is gone
-  (ADR 0014).
-- LocalWP is understood in exactly one place, `_find_local_shell`: it reads the
-  shell entry Local writes under `~/.config/Local/ssh-entry/` and matches the
-  `cd` line it contains against the WordPress root. `LOCAL_SITE_SHELL` overrides.
-  The runtime may not parse `sites.json`, because it may not use an interpreter
-  beyond bash.
-- The chosen script is **read** and its `cd` target compared; it is sourced for
-  its exports and nothing else.
+- DDEV is the target platform. The host is a **last resort**, not a second
+  implementation: it answers when DDEV is not running or the project has no
+  `.ddev/`, and a command that needs PHP or Node fails there with the tool
+  named. LocalWP was removed as a backend (ADR 0037).
 - `php`, `composer`, `node`, `npm`, `wp` all resolve through the backend. The
-  host is never used implicitly.
+  host is never used implicitly when a project backend exists.
 - **graft resolves through the backend too** (ADR 0026). It used to be the one
   exemption — an nvm-installed Node binary under
   `~/.nvm/versions/node/*/bin/graft`, run on the host against a checkout the
@@ -834,9 +830,10 @@ i18n commands and the packaging all apply unchanged.
 ## 7. Skill pipeline
 
 The owner's skills are canonical in `.agents/skills/<name>/SKILL.md`, written in
-an agent-agnostic frontmatter. `harness sync` generates
-`.reasonix/skills/<name>/SKILL.md` from them. One text, several targets. The
-mirror is a re-render, not a copy: the frontmatter is what Reasonix reads.
+an agent-agnostic frontmatter. That is the only copy a project carries:
+Reasonix lists `<repo>/.agents/skills` among its project discovery roots
+(ADR 0036), so the mirror that used to sit at `.reasonix/skills/<name>/SKILL.md`
+was removed.
 
 **Fleet skills are authored once here and identical in every project** (ADR 0005).
 They live in `sources/skills/` and are synced like any other source; a skill that
@@ -847,10 +844,7 @@ Documentation Style Guide is 417 KB of rules, and a skill that names a standard
 and carries none of it is the variance bug the `documentation` skill itself
 describes — four skills name the guide today and not one rule is reachable from a
 project. So `sources/skills/<name>/references/**/*.md` is declared like the rest
-of the skill: class `owned`, written to `.agents/skills/<name>/references/`, and
-mirrored to `.reasonix/skills/<name>/references/` because the canonical copy is
-invisible to Reasonix. The mirror of a reference is a **copy**, not a re-render:
-there is no frontmatter, which is the only thing `_apply_mirror` validates. A
+of the skill: class `owned`, written to `.agents/skills/<name>/references/`. A
 reference is reached from the skill body's pointer and never inlined, which is
 where the guide's 100k tokens would otherwise land on every turn.
 
@@ -997,7 +991,7 @@ lost: the first `harness sync` with no arguments touched all thirteen projects.
 | stage | scope |
 |---|---|
 | 1 | this repo: generator, runtime, tests, own harness |
-| 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, port off LocalWP) |
+| 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, retire LocalWP) |
 | 3 | `zenpress` |
 | 4 | `holdmywp-theme`, `peashup-theme`, `basecoat`, `basecoat-gp` — the pilot, one per shape |
 | 5 | the remaining four themes and `peashup-ai-product-manager`, then `peashup-maintenance-mode` when it exists |

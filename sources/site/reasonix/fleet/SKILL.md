@@ -38,9 +38,8 @@ project already decided against.
 1. **Read `<project>/AGENTS.md`.** It carries the project facts (slug, storage,
    REST namespace, PHP floor), its workflow, its model tiers and its hard
    rules. It is the contract.
-2. **Run `<project>/bin/harness doctor`.** It reports the backend (DDEV,
-   LocalWP or host), which tools exist, and whether the harness files have
-   drifted.
+2. **Run `<project>/bin/harness doctor`.** It reports the backend (DDEV or
+   host), which tools exist, and whether the harness files have drifted.
 3. **Query the code graph before reading files.**
    `<project>/bin/harness graft ask "<question>" --source`. The result inlines
    the crux of each hit at `file:line`. Reading whole files to rebuild
@@ -77,8 +76,8 @@ bin/harness verify        # the pre-push gate
 bin/harness pot && bin/harness zip
 ```
 
-The runner resolves DDEV, then LocalWP, then the host for you. Calling `php` or
-`npm` directly fails on this machine in a way that reads like a broken project.
+The runner resolves DDEV, then the host, for you. Calling `php` or `npm`
+directly fails on this machine in a way that reads like a broken project.
 
 ## 4 · Changes that span projects
 

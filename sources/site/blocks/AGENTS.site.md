@@ -62,7 +62,8 @@ script looking for a gate.
    `reviewer`, `security`, `release`, `resume`).
 
 The `/fleet` skill carries the routing rules; `/harness` covers changing the
-harness itself.
+harness itself; `/garage` is one project's visit to the harness — diagnose,
+upgrade, prove, log (`harness/docs/GARAGE.md`).
 
 ## Two rules that are not negotiable
 

@@ -52,7 +52,7 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Twenty-seven sources, plus every skill under `sources/skills/` (sixteen today). The
+Thirty sources, plus every skill under `sources/skills/` (seventeen today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
 
@@ -101,7 +101,7 @@ no test stage. Its `bin/harness test`, `integration`, `coverage`, `mutation`,
 `counterfactual`, `test:js` and `e2e` each print one sentence and exit 0 — the
 runtime says so in one place, `_require_test_layer`.
 
-Everything else is identical: the runtime, the three hooks, the sixteen skills,
+Everything else is identical: the runtime, the three hooks, the seventeen skills,
 `AGENTS.md`, `workflow.md`, `README.md`, the merges, `.distignore`, `.gitignore`,
 both `.config/phpcs*` files, **both `.config/phpstan*` files**, both
 `bin/check-*.php` scripts, the site control plane and every lint gate.

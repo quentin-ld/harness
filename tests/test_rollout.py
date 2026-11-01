@@ -165,7 +165,9 @@ class ReplicaStandingTest(unittest.TestCase):
                 with self.subTest(slug=slug):
                     self.assertIn(
                         f"stage {stage} of the rollout",
-                        replica_standing(slug, rollout.stage_of(slug)),
+                        replica_standing(
+                            slug, rollout.stage_of(slug), f"/checkouts/{slug}"
+                        ),
                     )
 
     def test_a_repository_the_rollout_does_not_list_is_said_to_be_outside_it(self) -> None:
@@ -178,7 +180,9 @@ class ReplicaStandingTest(unittest.TestCase):
                 self.assertIsNone(rollout.stage_of(slug))
                 self.assertIn(
                     "is not in the rollout",
-                    replica_standing(slug, rollout.stage_of(slug)),
+                    replica_standing(
+                        slug, rollout.stage_of(slug), f"/checkouts/{slug}"
+                    ),
                 )
 
     def test_the_report_never_claims_the_generator_owns_a_replica(self) -> None:
@@ -188,7 +192,8 @@ class ReplicaStandingTest(unittest.TestCase):
         for stage in (2, None):
             with self.subTest(stage=stage):
                 self.assertIn(
-                    "owns no copy here", replica_standing("updatronix", stage)
+                    "owns no copy here",
+                    replica_standing("updatronix", stage, "/checkouts/updatronix"),
                 )
 
 

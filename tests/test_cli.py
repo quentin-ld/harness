@@ -214,6 +214,20 @@ class NamedCheckoutTest(CliFixture):
         self.assertIn("declared checkout", err)
         self.assertIn("chosen", err)
 
+    def test_doctor_names_the_declared_checkout_and_the_site_copy(self) -> None:
+        # The report used to inspect the site-root copy for a project developed
+        # elsewhere, so its findings belonged to a checkout nobody was editing.
+        copy = self.add_project("chosen")
+        checkout = self.add_checkout("chosen")
+        with mock.patch(
+            "harness.cli.load_rollout", return_value=self.rollout("chosen", checkout)
+        ):
+            code, out, _ = self.run_cli("doctor", "--project", "chosen")
+        self.assertEqual(code, 0)
+        self.assertIn(f"chosen authoritative: {checkout}", out)
+        self.assertIn(f"chosen: replicated at {copy}", out)
+        self.assertIn(f"authoritative checkout is `{checkout}`", out)
+
 
 class SiteControlPlaneTest(CliFixture):
     def render(self, relative: str) -> str:

@@ -14,8 +14,18 @@ python3 tools/run-tests.py || status=1
 
 # Generated output must match its sources — projects and the site control
 # plane alike. A stale file is a harness bug someone else's session inherits.
-if ! ./bin/harness sync --check; then
-	printf 'pre-commit: generated output is stale — run `./bin/harness sync`.\n' >&2
+#
+# The projects are named, never `--all`: `--all` resolves the site-root copies
+# of updatronix and updatronix-pro, which are replicas, while the authoritative
+# checkouts are declared in `rollout.toml` (ADR 0035). These are the same twelve
+# slugs `docs/GARAGE.md` gives the garage.
+FLEET="peashup-ai-product-manager updatronix updatronix-pro zenpress atelierdudome-theme basecoat basecoat-gp holdmywp-theme holidayinarles-theme le-bal-des-temps-daeli-theme peashup-theme trolinenn-theme"
+if ! ./bin/harness sync --check --site-only; then
+	printf 'pre-commit: the site control plane is stale — run `./bin/harness sync --site-only`.\n' >&2
+	status=1
+fi
+if ! ./bin/harness sync --check --project $FLEET; then
+	printf 'pre-commit: generated output is stale — run `./bin/harness sync --prune --project <the twelve slugs>`.\n' >&2
 	status=1
 fi
 

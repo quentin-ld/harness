@@ -20,6 +20,12 @@ from harness.project import Project, ProjectError
 DEFAULT_SITE = Path.home() / "_DDEV" / "_harness"
 CONTENT_SUBDIRS = ("wp-content/plugins", "wp-content/themes")
 
+# Directories that hold generated or dependency trees, never a checkout anyone
+# maintains. The WordPress test stack clones into `.cache/wp-tests/tmp`, and a
+# `vendor/` or `node_modules/` can carry a nested `.git`; reporting those as
+# replicas is noise, not a second copy of a project.
+REPLICA_SKIP_DIRS = frozenset({".cache", "node_modules", "vendor"})
+
 # Third-party code that happens to live in the tree. Never synced.
 IGNORED_DIRS = frozenset(
     {
@@ -205,6 +211,9 @@ def find_replicas(projects: list[Project], search_roots: list[Path]) -> dict[Pat
         if not search_root.is_dir():
             continue
         for git_dir in search_root.glob("**/.git"):
+            relative = git_dir.relative_to(search_root)
+            if any(part in REPLICA_SKIP_DIRS for part in relative.parts):
+                continue
             worktree = git_dir.parent
             candidates.append(worktree)
             heads[str(worktree)] = _git(worktree, "rev-parse", "--short", "HEAD") or ""
@@ -231,15 +240,37 @@ def find_replicas(projects: list[Project], search_roots: list[Path]) -> dict[Pat
     return dict(replicas)
 
 
+def site_copy(project: Project, site: Path) -> Replica | None:
+    """The project's checkout under the site root, when it is not authoritative.
+
+    ``find_replicas`` never scans the site root: ``default_search_roots``
+    excludes it because the generator lives there. When ``rollout.toml``
+    declares a checkout elsewhere (ADR 0035), the site-root copy is still a
+    second checkout of the same repository, and the report has to name it.
+
+    The path is derived from the project's kind and slug rather than from
+    ``rel_web_root``: a declared checkout is outside the site, so that property
+    has no web root to be relative to.
+    """
+    subdir = "plugins" if project.kind == "plugin" else "themes"
+    copy = site / "wp-content" / subdir / project.slug
+    if copy.resolve() == project.root.resolve():
+        return None
+    if not (copy / ".git").is_dir():
+        return None
+    return Replica(
+        path=copy,
+        remote=_git(copy, "remote", "get-url", "origin") or "",
+        commit=_git(copy, "rev-parse", "--short", "HEAD") or "",
+    )
+
+
 def default_search_roots() -> list[Path]:
-    """Where replicas are looked for: the DDEV fleet and the LocalWP era."""
+    """Where replicas are looked for: the DDEV sites beside this one."""
     roots: list[Path] = []
     ddev = Path.home() / "_DDEV"
     if ddev.is_dir():
         roots.extend(sorted(p for p in ddev.iterdir() if p.is_dir() and p.name != "_harness"))
-    local_sites = Path.home() / "Local Sites"
-    if local_sites.is_dir():
-        roots.append(local_sites)
     return roots
 
 
@@ -254,16 +285,27 @@ def default_search_roots() -> list[Path]:
 # stages are written down -- so this is stated here, in the one place both the
 # report and its test read, and it takes the stage rather than loading the
 # rollout so that "not in the rollout" is a value it can be handed.
-def replica_standing(slug: str, stage: int | None) -> str:
-    """Whether the generator owns a copy of `slug`'s repository at a replica."""
+def replica_standing(
+    slug: str, stage: int | None, authoritative: Path | str
+) -> str:
+    """Whether the generator owns a copy of `slug`'s repository at a replica.
+
+    ``authoritative`` is the checkout this run actually inspects: the site-root
+    copy for a project the generator writes there, or the checkout
+    ``rollout.toml`` declares when one is named (ADR 0035). The sentence names
+    it, because a reader comparing two checkouts cannot otherwise tell which one
+    the report is about.
+    """
     if stage is None:
         return (
             f"the generator owns no copy here: `{slug}` is not in the rollout, so "
-            "this repository has never been declared part of the fleet and the "
-            "copy is only observed"
+            "this repository has never been declared part of the fleet. The "
+            f"authoritative checkout is `{authoritative}`; this copy is only "
+            "observed"
         )
     return (
-        "the generator owns no copy here: it writes the checkout under the site "
-        f"root, and `{slug}` is stage {stage} of the rollout, so this is a second "
-        "checkout of a project it does own"
+        "the generator owns no copy here: "
+        f"`{slug}` is stage {stage} of the rollout, and the authoritative "
+        f"checkout is `{authoritative}`; this is a second checkout of a project "
+        "it does own"
     )

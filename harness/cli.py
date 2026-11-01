@@ -20,6 +20,7 @@ from harness.registry import (
     load_projects,
     replica_standing,
     resolve_checkouts,
+    site_copy,
 )
 from harness.render import RenderError
 from harness.rollout import RolloutError, load as load_rollout
@@ -28,7 +29,13 @@ from harness.inspect import (
     inspect as inspect_project,
 )
 from harness.sources import audit_skills
-from harness.sync import UNCHANGED, SyncError, check_drift, sync_project
+from harness.sync import (
+    UNCHANGED,
+    SyncError,
+    check_drift,
+    sync_project,
+    unmanaged_files,
+)
 from harness import skills as skills_pkg
 from harness.site import Discovery, sync_site
 from harness.skills import SkillError
@@ -205,9 +212,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
         # deferred everything, which is a normal state and not an error.
         for project in projects:
             results.append(
-                check_drift(project)
+                check_drift(project, prune=args.prune)
                 if args.check
-                else sync_project(project, apply=True, only=only)
+                else sync_project(project, apply=True, only=only, prune=args.prune)
             )
         if args.include_site or not args.project:
             if args.check:
@@ -357,10 +364,23 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     rollout = load_rollout()
     projects, skipped = load_projects(site)
     projects = _select(projects, args.project)
+    if args.project:
+        # Naming a project is the deliberate act, and it must reach the checkout
+        # the owner develops, exactly as `sync --project` does (ADR 0035). The
+        # report used to describe the site-root copy for a project developed
+        # elsewhere, so its findings belonged to a checkout nobody was editing.
+        projects = resolve_checkouts(projects, rollout.checkouts)
 
     replicas = (
         find_replicas(projects, default_search_roots()) if not args.no_replicas else {}
     )
+    for project in projects:
+        copy = site_copy(project, site)
+        if copy is None:
+            continue
+        known = {replica.path.resolve() for replica in replicas.get(project.root, [])}
+        if copy.path.resolve() not in known:
+            replicas.setdefault(project.root, []).append(copy)
 
     findings: list[str] = []
 
@@ -400,6 +420,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             findings.append(f"{project.slug}: no .agents/ — skills absent")
         elif project.kind == "plugin" and not project.has_phpcs:
             findings.append(f"{project.slug}: WPCS not wired (no phpcs.xml)")
+        stale = unmanaged_files(project)
+        if stale:
+            findings.append(
+                f"{project.slug}: {len(stale)} generated file(s) no longer managed "
+                f"— run `sync --prune --project {project.slug}`"
+            )
         if project.uses_php_cs_fixer:
             findings.append(
                 f"{project.slug}: uses php-cs-fixer — target is WPCS (DESIGN 6)"
@@ -427,7 +453,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             # What the copy *is*, not only that it exists: the stage comes from
             # the rollout, and `replica_standing` is the one place the sentence
             # is written (harness/registry.py, DESIGN.md section 0).
-            standing = replica_standing(project.slug, rollout.stage_of(project.slug))
+            standing = replica_standing(
+                project.slug, rollout.stage_of(project.slug), project.root
+            )
             findings.append(
                 f"{project.slug}: replicated at {replica.path} ({same}, "
                 f"{replica.commit}) — {standing}"
@@ -437,6 +465,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         f"wp-harness doctor — {len(adopted)} adopted, {len(deferred)} deferred "
         f"· rollout stage {rollout.current}"
     )
+    for project in projects:
+        print(f"  {project.slug} authoritative: {project.root}")
     if not findings:
         print("  no findings.")
     for finding in findings:
@@ -507,6 +537,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="sync only the site control plane",
     )
     p_sync.add_argument("--check", action="store_true", help="report drift, write nothing")
+    p_sync.add_argument(
+        "--prune",
+        action="store_true",
+        help="delete generated files no source declares any more (owned/mirror only)",
+    )
     p_sync.add_argument(
         "--all",
         action="store_true",

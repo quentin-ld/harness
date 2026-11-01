@@ -25,7 +25,9 @@ import unittest
 from pathlib import Path
 
 from harness import inspect
-from harness.registry import DEFAULT_SITE, load_projects
+from harness.project import ProjectError
+from harness.registry import DEFAULT_SITE, load_projects, resolve_checkouts, site_copy
+from harness.rollout import load as load_rollout
 
 
 class FleetGateTest(unittest.TestCase):
@@ -82,6 +84,34 @@ class FleetGateTest(unittest.TestCase):
         for project in self.projects:
             with self.subTest(project=project.slug):
                 self.assertTrue((project.root / ".harness/manifest.json").is_file(), project.slug)
+
+    def test_a_declared_checkout_still_names_its_site_copy(self) -> None:
+        # `doctor --project` reads the checkout the owner develops (ADR 0035).
+        # The site-root copy is still a second checkout of the same repository,
+        # and a report that stops naming it hides the copy that goes stale.
+        self.require_a_fleet()
+        rollout = load_rollout()
+        try:
+            declared = resolve_checkouts(self.projects, rollout.checkouts)
+        except ProjectError as exc:
+            self.skipTest(f"declared checkout unavailable: {exc}")
+        checked = 0
+        for project in declared:
+            if project.slug not in rollout.checkouts:
+                continue
+            with self.subTest(project=project.slug):
+                copy = site_copy(project, DEFAULT_SITE)
+                self.assertIsNotNone(copy, project.slug)
+                self.assertEqual(
+                    copy.path,
+                    DEFAULT_SITE
+                    / "wp-content"
+                    / ("plugins" if project.kind == "plugin" else "themes")
+                    / project.slug,
+                )
+                checked += 1
+        if not checked:
+            self.skipTest("no declared checkout on this machine")
 
 
 if __name__ == "__main__":

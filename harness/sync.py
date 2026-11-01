@@ -39,6 +39,10 @@ UPDATED = "updated"
 UNCHANGED = "unchanged"
 DRIFT = "drift"
 ERROR = "error"
+# A stale generated file the prune path removed (or would remove, in --check).
+# It counts as a change, not as a problem: `--check --prune` is drift, and the
+# CLI's exit 3 is the signal that something is out of date.
+PRUNED = "pruned"
 
 
 class SyncError(Exception):
@@ -59,6 +63,7 @@ class Action:
             UNCHANGED: "=",
             DRIFT: "!",
             ERROR: "x",
+            PRUNED: "-",
         }.get(self.status, "?")
         text = f"  {marker} {self.dest} [{self.klass}] {self.status}"
         return f"{text}  ({self.detail})" if self.detail else text
@@ -73,7 +78,7 @@ class SyncResult:
 
     @property
     def changed(self) -> list[Action]:
-        return [a for a in self.actions if a.status in (CREATED, UPDATED)]
+        return [a for a in self.actions if a.status in (CREATED, UPDATED, PRUNED)]
 
     @property
     def problems(self) -> list[Action]:
@@ -149,11 +154,63 @@ def _dump_manifest(root: Path, manifest: dict[str, Any]) -> Path:
     return path
 
 
+# The classes a prune may delete from. `owned` and `mirror` are the two whose
+# whole file belongs to the harness; `block`, `merge`, `lines` and `seed`
+# contain or are the project's work, and deleting one is how a prune destroys
+# somebody's file.
+PRUNABLE_CLASSES = (OWNED, MIRROR)
+
+
+def prune_decision(root: Path, dest: str, entry: dict[str, Any]) -> tuple[bool, str]:
+    """Whether a stale manifest entry may be deleted, and why when it may not.
+
+    The licence to delete is the entry itself: the harness wrote the file, the
+    class says the whole file is its own, and the recorded hash says nobody has
+    edited it since. Every other case is a refusal with a sentence a reader can
+    act on, because a prune that guesses is a prune that loses work.
+    """
+    klass = entry.get("class")
+    if klass not in PRUNABLE_CLASSES:
+        return False, f"class {klass!r} is not owned by the harness"
+    recorded = entry.get("sha256")
+    if not isinstance(recorded, str) or not recorded:
+        return False, "the manifest records no hash"
+    try:
+        path = _resolve_within(root, dest)
+    except SyncError as exc:
+        return False, str(exc)
+    if not path.is_file():
+        # The mirror was removed by hand, or by an earlier prune that could not
+        # finish. There is nothing left to delete, and the entry is the only
+        # thing keeping the record alive, so it may go.
+        return True, "the file is already absent"
+    if sha256(path.read_bytes()) != recorded:
+        return False, "the file was edited after the manifest was written"
+    return True, "unchanged since the manifest"
+
+
+def _prune_empty_dirs(path: Path, root: Path) -> None:
+    """Remove the empty directories a pruned file leaves, never the first one.
+
+    ``.reasonix/skills/<name>/SKILL.md`` leaves two directories once the mirror
+    is gone. The first segment (``.reasonix/``) survives: it is a top-level
+    directory the project may use for something else, and a prune that walks up
+    into it would eventually remove a directory it never created.
+    """
+    parts = path.relative_to(root).parts
+    for depth in range(len(parts) - 1, 1, -1):
+        try:
+            root.joinpath(*parts[:depth]).rmdir()
+        except OSError:
+            break
+
+
 def sync_project(
     project: Project,
     *,
     apply: bool = True,
     only: Iterable[str] | None = None,
+    prune: bool = False,
 ) -> SyncResult:
     """Render every applicable source into ``project``.
 
@@ -174,6 +231,7 @@ def sync_project(
         },
         apply=apply,
         only=only,
+        prune=prune,
     )
 
 
@@ -186,6 +244,7 @@ def sync_root(
     meta: dict[str, Any],
     apply: bool = True,
     only: Iterable[str] | None = None,
+    prune: bool = False,
 ) -> SyncResult:
     """Render a set of sources into a root.
 
@@ -238,11 +297,46 @@ def sync_root(
     # mistaken for the whole set. Conditions are ignored on purpose: a source
     # that is skipped today because the project lacks its precondition is still
     # a source, and its entry has to survive until the precondition is met.
+    stale: dict[str, dict[str, Any]] = {}
+    pruned: set[str] = set()
     if selected is None:
         live = {source.dest for source in sources}
-        for dest in sorted(set(files) - live):
+        # Captured with their class and hash before the loop drops them: the
+        # prune path decides from exactly those two fields, and once the entry
+        # is gone nothing on disk says the file was ever generated.
+        stale = {dest: files[dest] for dest in files if dest not in live}
+        if prune:
+            for dest, entry in sorted(stale.items()):
+                klass = str(entry.get("class") or MERGE)
+                allowed, reason = prune_decision(root, dest, entry)
+                if not allowed:
+                    # Keep the entry: the file is still there, and the record is
+                    # the only thing left that says the harness wrote it.
+                    actions.append(Action(dest, klass, ERROR, f"not pruned: {reason}"))
+                    continue
+                if apply:
+                    path = _resolve_within(root, dest)
+                    if path.exists() or path.is_symlink():
+                        try:
+                            path.unlink()
+                        except OSError as exc:
+                            actions.append(
+                                Action(dest, klass, ERROR, f"not pruned: {exc}")
+                            )
+                            continue
+                        _prune_empty_dirs(path, root)
+                    actions.append(Action(dest, klass, PRUNED, reason))
+                else:
+                    actions.append(
+                        Action(dest, klass, PRUNED, f"would be pruned — {reason}")
+                    )
+                pruned.add(dest)
+        for dest in sorted(stale):
+            if prune and dest not in pruned:
+                continue
             del files[dest]
-            actions.append(Action(dest, MERGE, UPDATED, "manifest entry pruned"))
+            if not prune:
+                actions.append(Action(dest, MERGE, UPDATED, "manifest entry pruned"))
 
     if apply:
         manifest.update(
@@ -620,7 +714,19 @@ def _apply_lines(
     return Action(source.dest, LINES, CREATED if created else UPDATED, detail)
 
 
-def check_drift(project: Project) -> SyncResult:
+def check_drift(project: Project, *, prune: bool = False) -> SyncResult:
     """Re-render without writing and compare against what is on disk."""
-    result = sync_project(project, apply=False)
+    result = sync_project(project, apply=False, prune=prune)
     return mark_drift(result, _load_manifest(project.root).get("files") or {})
+
+
+def unmanaged_files(project: Project) -> list[str]:
+    """Destinations the manifest records that no source declares any more.
+
+    Read-only, and the counterpart of `prune_decision`: this is what `doctor`
+    reports, so a file the harness stopped generating is visible without a
+    destructive run.
+    """
+    files = _load_manifest(project.root).get("files") or {}
+    live = {source.dest for source in for_project(project)}
+    return sorted(dest for dest in files if dest not in live)

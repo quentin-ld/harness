@@ -38,6 +38,7 @@ SITE_AGENTS_BLOCK = "site/blocks/AGENTS.site.md"
 FLEET_SKILL = "site/reasonix/fleet/SKILL.md"
 GRAFT_SKILL = "site/reasonix/graft/SKILL.md"
 HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
+GARAGE_SKILL = "site/reasonix/garage/SKILL.md"
 DDEV_DOCKERFILE = "site/ddev/web-build/Dockerfile"
 
 # What `registry.load_projects` returns: the projects it understood, and the
@@ -78,6 +79,13 @@ def site_sources() -> list[SourceFile]:
             dest=".reasonix/skills/graft/SKILL.md",
             scope=scope,
             note="the code graph: which project's, how to invoke it, when",
+        ),
+        SourceFile(
+            klass=OWNED,
+            src=GARAGE_SKILL,
+            dest=".reasonix/skills/garage/SKILL.md",
+            scope=scope,
+            note="one project's visit to the harness: diagnose, upgrade, prove, log",
         ),
         # The container, not a project. graft has to answer where the projects
         # are read, and the site root is the only place the fleet shares an

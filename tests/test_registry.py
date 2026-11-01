@@ -92,6 +92,13 @@ class ReplicaScanTest(unittest.TestCase):
         self.assertEqual([replica.path for replica in found[self.project]], [fresh])
         self.assertEqual(found[self.project][0].commit, self.git(fresh, "rev-parse", "--short", "HEAD"))
 
+    def test_a_checkout_under_a_cache_directory_is_not_a_replica(self) -> None:
+        # `.cache/wp-tests/tmp` holds the WordPress test stack's own clones; they
+        # share the remote URL and are not checkouts anyone maintains.
+        self.repo(self.search / ".cache/wp-tests/tmp/fleet", remote=REMOTE)
+        found = self.scan()
+        self.assertNotIn(self.project, found)
+
     def test_a_replica_that_moves_reports_its_new_commit(self) -> None:
         # The stale-commit defect: the path and the set membership are unchanged,
         # so only a key holding the HEAD can notice.
@@ -126,6 +133,22 @@ class ReplicaScanTest(unittest.TestCase):
         self.scan()
         again = json.loads(self.cache.read_text(encoding="utf-8"))
         self.assertEqual(sorted(again["origins"]), [str(replica)])
+
+    def test_site_copy_names_the_site_root_when_the_root_is_elsewhere(self) -> None:
+        checkout = self.repo(
+            self.root / "checkouts/fleet", remote=REMOTE, with_main=True
+        )
+        project = Project.load(checkout)
+        copy = registry.site_copy(project, self.site)
+        self.assertIsNotNone(copy)
+        self.assertEqual(copy.path, self.project)
+        self.assertEqual(
+            copy.commit, self.git(self.project, "rev-parse", "--short", "HEAD")
+        )
+
+    def test_site_copy_is_none_when_the_site_root_is_authoritative(self) -> None:
+        project = Project.load(self.project)
+        self.assertIsNone(registry.site_copy(project, self.site))
 
 
 if __name__ == "__main__":

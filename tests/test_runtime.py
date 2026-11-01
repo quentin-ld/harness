@@ -57,7 +57,7 @@ class RuntimeTemplateTest(unittest.TestCase):
         """Command names from the case block in ``main()`` only.
 
         The file contains two other case blocks — the backend dispatch in
-        ``run`` and ``run_sh`` — whose labels are `ddev`, `local` and `host`.
+        ``run`` and ``run_sh`` — whose labels are `ddev` and `host`.
         Scanning the whole file picks those up and reports them as commands
         that lack documentation, which is a test bug, not a runtime bug.
         """
@@ -192,13 +192,14 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the inside-the-container check must come before the ddev probe",
         )
 
-    def test_local_backend_is_discovered_not_assumed(self) -> None:
-        # The fallback used to depend on LOCAL_SITE_SHELL being exported by
-        # something. Nothing exported it, so the LocalWP path never activated
-        # and every project silently fell through to the host.
-        self.assertIn("_find_local_shell", self.text)
-        self.assertIn("ssh-entry", self.text)
-        self.assertIn('LOCAL_SITE_SHELL="$(_find_local_shell || true)"', self.text)
+    def test_the_localwp_backend_is_gone(self) -> None:
+        # ADR 0037: DDEV is the only development backend. A surviving
+        # `LOCAL_SITE_SHELL` or a `local` dispatch arm would be the old floor
+        # returning without a test that notices.
+        self.assertNotIn("LOCAL_SITE_SHELL", self.text)
+        self.assertNotIn("_find_local_shell", self.text)
+        self.assertNotIn("_local_exec", self.text)
+        self.assertNotIn("local) _local_exec", self.text)
 
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
@@ -757,17 +758,9 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn('"${config_dir}/${dir}"', self.text)
         self.assertNotIn("-not -path './vendor/*'", self.text)
 
-    def test_local_shell_is_filtered_not_sourced_raw(self) -> None:
-        # The Site Shell file ends with `exec $SHELL`. Sourcing it raw replaced
-        # the process with an interactive shell, so the LocalWP backend printed
-        # its banner and then ran nothing at all.
-        self.assertIn("_source_local_shell", self.text)
-        self.assertIn("exec $SHELL", self.text)  # named in the comment explaining why
-        self.assertNotIn('source "$LOCAL_SITE_SHELL"', self.text)
-
-    def test_local_discovery_needs_no_interpreter_beyond_bash(self) -> None:
-        # The hand-written `.config/local-wp-cli.sh` parsed sites.json with an
-        # embedded Python helper. This runtime has to run with nothing installed.
+    def test_the_runtime_needs_no_interpreter_beyond_bash(self) -> None:
+        # The runtime has to run with nothing installed; the LocalWP discovery
+        # that once parsed sites.json with Python is gone (ADR 0037).
         self.assertNotIn("python3", self.text)
         self.assertNotIn("json.load", self.text)
 
@@ -1257,13 +1250,11 @@ class ReEntryInvocationTest(unittest.TestCase):
         self.assertIn("IS_DDEV_PROJECT=1", argv)
 
     def test_a_non_container_backend_never_re_enters(self) -> None:
-        for backend in ("host", "local"):
-            with self.subTest(backend=backend):
-                (self.root / "ddev.argv").unlink(missing_ok=True)
-                result = self.reenter("doctor", backend=backend)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("did not re-enter", result.stdout)
-                self.assertEqual(self.recorded("ddev.argv"), [])
+        (self.root / "ddev.argv").unlink(missing_ok=True)
+        result = self.reenter("doctor", backend="host")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("did not re-enter", result.stdout)
+        self.assertEqual(self.recorded("ddev.argv"), [])
 
 
 PHPUNIT_STUB = """#!/usr/bin/env bash

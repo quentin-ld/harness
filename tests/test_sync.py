@@ -15,13 +15,14 @@ from unittest import mock
 
 from harness.project import Project
 from harness.render import BLOCK_END, BLOCK_START
-from harness.sources import audit_skills, for_project, SEED, skill_mirrors
+from harness.sources import audit_skills, for_project, SEED
 from harness.sync import (
     CREATED,
     ERROR,
     _dump_manifest,
     _write,
     MANIFEST_REL,
+    PRUNED,
     UNCHANGED,
     UPDATED,
     SyncError,
@@ -463,6 +464,28 @@ class ScopedSyncTest(SyncFixture):
         self.assertIn("package.json", manifest_after["files"])
         self.assertIn("AGENTS.md", manifest_after["files"])
 
+    def test_a_scoped_run_never_prunes_even_when_asked(self) -> None:
+        # `--only` is how a hook syncs one destination; a partial view of the
+        # sources must not be read as "everything else is stale". The same rule
+        # already protected the manifest, and it has to protect the files too.
+        sync_project(self.project)
+        stale = self.project_root / "stale.md"
+        stale.write_text("stale\n", encoding="utf-8")
+        manifest_path = self.project_root / MANIFEST_REL
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"]["stale.md"] = {
+            "class": "owned",
+            "sha256": sha256("stale\n"),
+        }
+        _dump_manifest(self.project_root, manifest)
+
+        result = sync_project(self.project, only=["bin/harness"], prune=True)
+
+        self.assertTrue(stale.is_file(), "a filtered run must not delete")
+        kept = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertIn("stale.md", kept["files"])
+        self.assertNotIn(PRUNED, {action.status for action in result.actions})
+
     def test_a_destination_no_source_declares_fails_before_writing(self) -> None:
         # A typo in a rollout must not read as success, and must not leave the
         # destinations that *did* match half-written.
@@ -478,6 +501,103 @@ class ScopedSyncTest(SyncFixture):
         self.assertEqual(result.changed, [])
         self.assertFalse((self.project_root / "bin/harness").exists())
         self.assertFalse((self.project_root / MANIFEST_REL).exists())
+
+
+class PruneTest(SyncFixture):
+    """`sync --prune` deletes only what the manifest proves the harness wrote."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        sync_project(self.project)
+
+    def add_stale(
+        self,
+        relative: str,
+        klass: str = "owned",
+        text: str = "stale\n",
+        digest: str | None = None,
+    ) -> Path:
+        path = self.project_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        manifest_path = self.project_root / MANIFEST_REL
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"][relative] = {
+            "class": klass,
+            "sha256": digest if digest is not None else sha256(text),
+        }
+        _dump_manifest(self.project_root, manifest)
+        return path
+
+    def manifest_files(self) -> dict:
+        text = (self.project_root / MANIFEST_REL).read_text(encoding="utf-8")
+        return json.loads(text)["files"]
+
+    def test_an_unchanged_owned_file_is_deleted(self) -> None:
+        path = self.add_stale("stale-owned.md")
+        result = sync_project(self.project, prune=True)
+        self.assertFalse(path.exists())
+        self.assertNotIn("stale-owned.md", self.manifest_files())
+        self.assertIn(PRUNED, {action.status for action in result.actions})
+
+    def test_an_edited_file_is_refused_and_kept(self) -> None:
+        path = self.add_stale(
+            "edited.md", text="edited\n", digest=sha256("original\n")
+        )
+        result = sync_project(self.project, prune=True)
+        self.assertTrue(path.exists())
+        self.assertIn("edited.md", self.manifest_files())
+        errors = [
+            action
+            for action in result.actions
+            if action.dest == "edited.md" and action.status == ERROR
+        ]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("edited after the manifest", errors[0].detail)
+
+    def test_an_entry_whose_file_is_already_gone_is_dropped(self) -> None:
+        self.add_stale("gone.md")
+        (self.project_root / "gone.md").unlink()
+        result = sync_project(self.project, prune=True)
+        self.assertNotIn("gone.md", self.manifest_files())
+        self.assertIn(
+            PRUNED, {a.status for a in result.actions if a.dest == "gone.md"}
+        )
+
+    def test_a_file_the_manifest_never_recorded_is_ignored(self) -> None:
+        path = self.project_root / "unknown.md"
+        path.write_text("unknown\n", encoding="utf-8")
+        sync_project(self.project, prune=True)
+        self.assertTrue(path.exists())
+
+    def test_block_and_seed_entries_are_never_deleted(self) -> None:
+        for klass in ("block", "seed"):
+            with self.subTest(klass=klass):
+                relative = f"{klass}.md"
+                path = self.add_stale(relative, klass=klass)
+                result = sync_project(self.project, prune=True)
+                self.assertTrue(path.exists())
+                self.assertIn(relative, self.manifest_files())
+                errors = [
+                    action
+                    for action in result.actions
+                    if action.dest == relative and action.status == ERROR
+                ]
+                self.assertEqual(len(errors), 1)
+                self.assertIn("not owned by the harness", errors[0].detail)
+
+    def test_check_reports_without_deleting(self) -> None:
+        path = self.add_stale("check-only.md")
+        before = (self.project_root / MANIFEST_REL).read_text(encoding="utf-8")
+        result = sync_project(self.project, apply=False, prune=True)
+        self.assertTrue(path.exists())
+        self.assertEqual(
+            (self.project_root / MANIFEST_REL).read_text(encoding="utf-8"), before
+        )
+        actions = [a for a in result.actions if a.dest == "check-only.md"]
+        self.assertEqual(len(actions), 1)
+        self.assertEqual(actions[0].status, PRUNED)
+        self.assertIn("would be pruned", actions[0].detail)
 
 
 class SafetyTest(SyncFixture):
@@ -728,196 +848,6 @@ class LineAppendTest(SyncFixture):
         # template does not reinstate the line as an obvious omission.
         self.assertIn("_ARCHIVE_NEVER_AT_ROOT", template)
         self.assertIn("_verify_shipped_vendor", template)
-
-
-class SkillMirrorTest(SyncFixture):
-    """The `.agents/skills` -> `.reasonix/skills` transform.
-
-    Reasonix resolves a skill by its folder and reads its frontmatter, so a
-    wrong generated file means the agent loads a playbook under the wrong name
-    or does not load it at all.
-    """
-
-    CANONICAL = (
-        "---\n"
-        "name: project-skill\n"
-        "description: >-\n"
-        "  Full dev cycle. Planning tier for clarify and plan; worker tier after\n"
-        "  approval. Start every change here.\n"
-        "---\n"
-        "# Architect\n"
-        "\n"
-        "Body text that must survive verbatim.\n"
-    )
-
-    def add_skill(self, folder: str, text: str) -> Path:
-        directory = self.project_root / ".agents/skills" / folder
-        directory.mkdir(parents=True, exist_ok=True)
-        path = directory / "SKILL.md"
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def mirrored(self, folder: str) -> str:
-        return (
-            self.project_root / ".reasonix/skills" / folder / "SKILL.md"
-        ).read_text(encoding="utf-8")
-
-    def test_writes_the_mirror(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        self.assertTrue(
-            (self.project_root / ".reasonix/skills/project-skill/SKILL.md").is_file()
-        )
-
-    def test_folds_the_description_onto_one_line(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        text = self.mirrored("project-skill")
-        self.assertIn(
-            "description: Full dev cycle. Planning tier for clarify and plan; "
-            "worker tier after approval. Start every change here.\n",
-            text,
-        )
-        self.assertNotIn(">-", text)
-
-    def test_preserves_the_body_verbatim(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        self.assertIn("Body text that must survive verbatim.", self.mirrored("project-skill"))
-
-    def test_result_starts_like_a_real_skill(self) -> None:
-        # Shape check against the working skills in the owner's other project:
-        # ---, name, description, ---, blank, then the body.
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        lines = self.mirrored("project-skill").splitlines()
-        self.assertEqual(lines[0], "---")
-        self.assertEqual(lines[1], "name: project-skill")
-        self.assertTrue(lines[2].startswith("description: "))
-        self.assertEqual(lines[3], "---")
-        self.assertEqual(lines[4], "")
-        self.assertEqual(lines[5], "# Architect")
-
-    def test_folder_name_wins_over_a_disagreeing_frontmatter(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL.replace("name: project-skill", "name: not-the-folder"))
-        result = sync_project(self.project)
-        self.assertFalse(
-            (self.project_root / ".reasonix/skills/project-skill/SKILL.md").is_file()
-        )
-        # By destination, not by "the first mirror action". Fleet skills are
-        # mirrored into the same project now, so the first one is `architect`
-        # and the assertion would be about a file this test never wrote.
-        action = next(
-            a
-            for a in result.actions
-            if a.dest.endswith("project-skill/SKILL.md")
-        )
-        self.assertEqual(action.status, "error")
-        self.assertIn("does not match folder", action.detail)
-
-    def test_a_document_without_frontmatter_is_an_error(self) -> None:
-        self.add_skill("broken", "# No frontmatter\n\ntext\n")
-        result = sync_project(self.project)
-        action = next(a for a in result.actions if a.dest.endswith("broken/SKILL.md"))
-        self.assertEqual(action.status, "error")
-
-    def test_manifest_records_the_canonical_source(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        manifest = json.loads((self.project_root / MANIFEST_REL).read_text("utf-8"))
-        entry = manifest["files"][".reasonix/skills/project-skill/SKILL.md"]
-        self.assertEqual(entry["class"], "mirror")
-        self.assertEqual(entry["from"], ".agents/skills/project-skill/SKILL.md")
-
-    def test_is_idempotent(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        first = self.mirrored("project-skill")
-        result = sync_project(self.project)
-        self.assertEqual(self.mirrored("project-skill"), first)
-        self.assertEqual(result.changed, [])
-
-    def test_a_hand_edited_mirror_is_regenerated(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        target = self.project_root / ".reasonix/skills/project-skill/SKILL.md"
-        target.write_text("sabotage\n", encoding="utf-8")
-        sync_project(self.project)
-        self.assertIn("Body text that must survive verbatim.", self.mirrored("project-skill"))
-
-    def test_a_mirror_destination_is_not_synced_twice(self) -> None:
-        # A fleet skill's references used to be listed twice — once from the
-        # declarations and once from the scan of the disk, which holds the copies
-        # sync wrote from them. A doubled action is not just a doubled line in
-        # the report: the second pass read the digest the first pass had just
-        # recorded and compared it with the file it had not written yet, so every
-        # reference came back "hand-edited copy replaced" with nothing touched.
-        #
-        # Scoped to the mirrors, because one destination being claimed twice is
-        # not wrong in itself: `README.md` is seeded when a project has none and
-        # has its marked block replaced on every sync, two different jobs on one
-        # file. No file should be *mirrored* twice.
-        #
-        # Twice, because the first sync is what puts the references on disk for
-        # the scan to find: the bug is invisible on a project's first sync.
-        sync_project(self.project)
-        result = sync_project(self.project)
-        dests = [a.dest for a in result.actions if a.dest.startswith(".reasonix/")]
-        self.assertEqual(len(dests), len(set(dests)))
-
-    def test_a_fleet_skill_reference_is_mirrored_once(self) -> None:
-        sync_project(self.project)
-        dests = [source.dest for source in skill_mirrors(self.project)]
-        self.assertEqual(len(dests), len(set(dests)))
-        # The mirror set is exactly what the skill declares, in the same shape:
-        # a reference that is mirrored but not declared, or the other way round,
-        # is a file one half of the fleet can open and the other cannot.
-        references = SOURCES_DIR / "skills" / "writing" / "references"
-        declared = sorted(
-            path.relative_to(references).as_posix() for path in references.rglob("*.md")
-        )
-        mirrored = sorted(
-            dest.split("/writing/references/", 1)[1]
-            for dest in dests
-            if "/writing/references/" in dest
-        )
-        self.assertEqual(mirrored, declared)
-
-    def test_editing_the_canonical_file_propagates(self) -> None:
-        self.add_skill("project-skill", self.CANONICAL)
-        sync_project(self.project)
-        self.add_skill("project-skill", self.CANONICAL + "\nAppended line.\n")
-        sync_project(self.project)
-        self.assertIn("Appended line.", self.mirrored("project-skill"))
-
-    def test_a_skill_referencing_a_project_fact_gets_it_rendered(self) -> None:
-        self.add_skill(
-            "project-skill",
-            "---\nname: project-skill\ndescription: Text domain is {{PROJECT_TEXT_DOMAIN}}.\n"
-            "---\n\nBody.\n",
-        )
-        sync_project(self.project)
-        self.assertIn("description: Text domain is updatronix.", self.mirrored("project-skill"))
-
-    def test_a_project_with_nothing_still_gets_the_fleet_skills(self) -> None:
-        # The old behaviour was "no .agents/skills on disk, no .reasonix/".
-        # Fleet skills changed that on purpose: they are authored in the
-        # generator and must reach an empty project in a single sync.
-        sync_project(self.project)
-        self.assertTrue(
-            (self.project_root / ".reasonix/skills/mutation-testing/SKILL.md").is_file()
-        )
-        self.assertTrue(
-            (self.project_root / ".agents/skills/mutation-testing/SKILL.md").is_file()
-        )
-
-    def test_a_fleet_skill_is_identical_to_its_source(self) -> None:
-        sync_project(self.project)
-        generated = (
-            self.project_root / ".reasonix/skills/mutation-testing/SKILL.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("name: mutation-testing", generated)
-        self.assertNotIn("{{", generated)
 
 
 class AuditSkillsTest(SyncFixture):

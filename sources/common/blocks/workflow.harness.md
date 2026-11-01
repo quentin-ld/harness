@@ -1,7 +1,7 @@
 ## Harness commands ({{HARNESS_VERSION}})
 
-The canonical entry point is `bin/harness`. It resolves DDEV, then LocalWP,
-then the host, so the same command works in every environment:
+The canonical entry point is `bin/harness`. It resolves DDEV, then the host,
+so the same command works in every environment:
 
 ```bash
 bin/harness doctor     # backend, tools, graft, manifest

@@ -17,7 +17,7 @@ generates, and nothing outside that directory is needed to work on the fleet.
 
 ## Onboarding a project
 
-`docs/MANIFEST.md` is the contract: the five project shapes, the twenty-seven
+`docs/MANIFEST.md` is the contract: the five project shapes, the thirty
 sources `sync` writes and what each ownership class means, the migration in
 order, what the migration removes, and — the part worth reading twice — the
 defects the migrations so far surfaced in projects whose gates were all
@@ -49,15 +49,16 @@ works until the next sync, then silently reverts. The manifest at
 | `owned` | the whole file is generated | `sources/**` |
 | `block` | one marked region inside a hand-written file | `sources/**/blocks/**` |
 | `merge` | declared keys inside a structured file | `sources/**/merge/**` |
-| `mirror` | generated from another file in the same project | that file |
+| `mirror` | generated from another file in the same project | — (no subject today; ADR 0036) |
 | `lines` | append what is missing to a line list; never remove, never reorder | `sources/**/lines/**` |
 | `seed` | written once, then the project's; never rewritten | `sources/**/seed/**` |
 | `adopt` | never written, only checked | the project itself |
 
-`mirror` is the one class whose source is not in this repository:
-`.reasonix/skills/<name>/SKILL.md` is generated from
-`<project>/.agents/skills/<name>/SKILL.md`. Edit the canonical copy in the
-project, then sync.
+`mirror` has no subject today. It used to generate
+`.reasonix/skills/<name>/SKILL.md` from
+`<project>/.agents/skills/<name>/SKILL.md`; ADR 0036 removed it because Reasonix
+reads `.agents/skills` natively. Edit the canonical copy in the project, then
+sync.
 
 ## Workflow
 

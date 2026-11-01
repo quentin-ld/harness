@@ -24,7 +24,6 @@ from harness.sources import (
     CLASSES,
     LINES,
     MERGE,
-    MIRROR,
     OWNED,
     SEED,
     SKILL_FILENAME,
@@ -34,7 +33,6 @@ from harness.sources import (
     by_class,
     fleet_skills,
     for_project,
-    skill_mirrors,
     skill_of,
 )
 
@@ -519,44 +517,18 @@ class FleetSkillTest(FixtureMixin):
         names = {skill_of(source.dest) for source in fleet_skills()}
         self.assertIn("mutation-testing", names)
 
-    def test_a_fleet_skill_comes_before_its_mirror(self) -> None:
-        destinations = [source.dest for source in for_project(self.make_project("plugin"))]
-        for source in fleet_skills():
-            mirror = (
-                f".reasonix/skills/{Path(source.dest).relative_to('.agents/skills')}"
-            )
-            with self.subTest(source=source.dest):
-                self.assertIn(source.dest, destinations)
-                self.assertIn(mirror, destinations)
-                self.assertLess(
-                    destinations.index(source.dest),
-                    destinations.index(mirror),
-                    "the mirror reads the canonical file from disk",
+    def test_for_project_declares_no_reasonix_destination(self) -> None:
+        # ADR 0036: the project's `.agents/skills` is the only copy. A
+        # `.reasonix/` destination here would be the mirror coming back.
+        for kind in ("plugin", "theme"):
+            with self.subTest(kind=kind):
+                destinations = [
+                    source.dest for source in for_project(self.make_project(kind))
+                ]
+                self.assertFalse(
+                    [d for d in destinations if d.startswith(".reasonix/")],
+                    "a project source declares a .reasonix destination",
                 )
-
-    def test_a_mirror_is_declared_before_the_project_has_the_file(self) -> None:
-        # Fresh project, no .agents/skills/ on disk at all.
-        project = self.make_project("plugin")
-        self.assertFalse((project.root / ".agents/skills").exists())
-        mirrors = {
-            skill_of(source.dest)
-            for source in for_project(project)
-            if source.dest.startswith(".reasonix/skills/")
-        }
-        self.assertIn("mutation-testing", mirrors)
-
-    def test_the_mirror_reads_the_canonical_path(self) -> None:
-        # Compared past the skills root, not by parent directory: a reference's
-        # parent directory is `references/`, which is not the skill (ADR 0030).
-        for source in skill_mirrors(self.make_project("plugin")):
-            self.assertTrue(source.from_project)
-            self.assertEqual(source.klass, MIRROR)
-            self.assertTrue(source.src.startswith(".agents/skills/"))
-            self.assertEqual(
-                Path(source.src).relative_to(".agents/skills"),
-                Path(source.dest).relative_to(".reasonix/skills"),
-            )
-            self.assertEqual(skill_of(source.src), skill_of(source.dest))
 
     def test_every_fleet_skill_is_a_valid_document(self) -> None:
         # A fleet skill ships to every project: a broken frontmatter here is
@@ -570,8 +542,8 @@ class FleetSkillTest(FixtureMixin):
         #
         # The documents only. A reference beside a skill has no frontmatter on
         # purpose — Reasonix does not load it as a skill, the skill's body opens
-        # it on demand, and `_apply_mirror` copies it instead of parsing it — so
-        # including one here would fail every fleet skill in the suite.
+        # it on demand — so including one here would fail every fleet skill in
+        # the suite.
         facts = self.make_project("plugin").facts("0.0.0")
         documents = [
             source
@@ -588,7 +560,7 @@ class FleetSkillTest(FixtureMixin):
             with self.subTest(skill=folder):
                 self.assertEqual(document.errors(folder=folder), [])
 
-    def test_a_fleet_skill_reference_is_owned_and_mirrored(self) -> None:
+    def test_a_fleet_skill_reference_is_owned(self) -> None:
         references = [
             source
             for source in fleet_skills()
@@ -602,11 +574,6 @@ class FleetSkillTest(FixtureMixin):
                 self.assertTrue(source.dest.startswith(".agents/skills/"))
                 self.assertIn("/references/", source.dest)
                 self.assertTrue((SOURCES_DIR / source.src).is_file(), source.src)
-
-        mirrored = {source.src for source in skill_mirrors(self.make_project("plugin"))}
-        for source in references:
-            with self.subTest(reference=source.dest):
-                self.assertIn(source.dest, mirrored)
 
     def test_the_writing_skill_carries_six_categories_and_the_dictionary(self) -> None:
         root = ".agents/skills/writing/references"

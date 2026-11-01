@@ -37,8 +37,6 @@ ALL = "all"
 
 # Canonical skills live here, agent-agnostic and hand-written.
 AGENTS_SKILLS_DIR = ".agents/skills"
-# Reasonix loads from here, and the file is generated from the canonical copy.
-REASONIX_SKILLS_DIR = ".reasonix/skills"
 SKILL_FILENAME = "SKILL.md"
 # A skill may carry `references/**/*.md` beside its document. They are opened on
 # demand by the body's pointer rather than inlined into the description, which is
@@ -120,6 +118,13 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         mode=0o644,
         note="tokenizer scan for assertions that cannot fail",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/bin__check-user-docs.php",
+        dest="bin/check-user-docs.php",
+        scope=_scopes(ALL),
+        note="the user guide's links, image alt text and heading hierarchy",
     ),
     # `.config/zip.js` stood here: a hand-written packager that existed only
     # because `wp dist-archive` was believed uninstallable. It was not — v3
@@ -234,6 +239,22 @@ SOURCES: tuple[SourceFile, ...] = (
         dest="readme.txt",
         scope=_scopes(ALL),
         note="WordPress.org readme; seeded once, then the project's",
+    ),
+    # The user guide starts as a title and a TODO. Seeded once, so a project
+    # that already wrote its guide is never touched.
+    SourceFile(
+        klass=SEED,
+        src="common/seed/docs-user/index.md",
+        dest="docs/user/index.md",
+        scope=_scopes(ALL),
+        note="the user guide starts here; seeded once, then the project's",
+    ),
+    SourceFile(
+        klass=SEED,
+        src="common/seed/docs-user/images.gitkeep",
+        dest="docs/user/images/.gitkeep",
+        scope=_scopes(ALL),
+        note="keeps the screenshots directory",
     ),
     # --- package scripts: merged, never replaced ------------------------------
     #
@@ -441,93 +462,13 @@ def fleet_skills() -> list[SourceFile]:
     return declared
 
 
-def skill_mirrors(project: Project) -> list[SourceFile]:
-    """One mirror per skill file the project will have, declared or written.
-
-    Reasonix resolves a skill by its folder name and reads its frontmatter, so
-    the generated copy is what the agent actually sees. Keeping the canonical
-    text in ``.agents/`` means the same skill still works for an agent that
-    reads that directory, and means the text is written once.
-
-    A reference beside a skill document is mirrored too, or the pointer in the
-    body names a file only an agent that reads `.agents/` can open. Its name
-    comes from the declaration (``skill_of``) rather than from its parent
-    directory, because a reference's parent directory is `references/`.
-
-    Declared fleet skills are included even though their files do not exist yet:
-    ``for_project`` orders them first, so they are written before the mirrors
-    read them. Reading the disk alone would delay every fleet skill by one full
-    sync.
-    """
-    skills_dir = project.root / AGENTS_SKILLS_DIR
-    fleet = fleet_skills()
-    declared = {skill_of(source.dest) for source in fleet}
-
-    # Skill name -> its project-relative files. A project skill's own references
-    # are mirrored for the same reason a fleet skill's are.
-    wanted: dict[str, list[str]] = {}
-    for source in fleet:
-        wanted.setdefault(skill_of(source.dest), []).append(source.dest)
-
-    if skills_dir.is_dir():
-        for folder in sorted(skills_dir.iterdir()):
-            if not (folder / SKILL_FILENAME).is_file():
-                continue
-            wanted.setdefault(
-                folder.name, [f"{AGENTS_SKILLS_DIR}/{folder.name}/{SKILL_FILENAME}"]
-            )
-            references = folder / SKILL_REFERENCES_DIR
-            if references.is_dir():
-                # A fleet skill's references are declared above, and the disk
-                # holds the copies `sync` wrote from them: appending them a
-                # second time mirrored every reference twice. That was not
-                # cosmetic. The drift report printed each one two times, and
-                # the second pass read the digest the first pass had just
-                # recorded and compared it with the file it had not written
-                # yet, so every reference came back "hand-edited copy
-                # replaced" when nothing had been touched — a false accusation
-                # on the one signal in that report worth asking about.
-                known = set(wanted[folder.name])
-                for path in sorted(references.rglob("*.md")):
-                    declared_path = (
-                        f"{AGENTS_SKILLS_DIR}/{folder.name}/"
-                        f"{path.relative_to(folder).as_posix()}"
-                    )
-                    if declared_path not in known:
-                        wanted[folder.name].append(declared_path)
-
-    return [
-        SourceFile(
-            klass=MIRROR,
-            src=source_path,
-            dest=(
-                f"{REASONIX_SKILLS_DIR}/{name}/"
-                f"{Path(source_path).relative_to(f'{AGENTS_SKILLS_DIR}/{name}').as_posix()}"
-            ),
-            scope=frozenset({ALL}),
-            from_project=True,
-            note=(
-                f"fleet skill from {FLEET_SKILLS_DIR}/{name}"
-                if name in declared
-                else f"generated from {AGENTS_SKILLS_DIR}/{name}"
-            ),
-        )
-        for name in sorted(wanted)
-        for source_path in wanted[name]
-    ]
-
-
 def for_project(project: Project) -> list[SourceFile]:
     """Everything to write, in the order it must be written.
 
-    Fleet skills come first because the mirrors read them from disk. Order is
-    load-bearing here, which is why this is a list and not a set.
+    Fleet skills come first so two syncs of the same input produce the same
+    order, which is part of what makes the output byte-identical.
     """
-    return (
-        fleet_skills()
-        + [s for s in SOURCES if s.applies_to(project)]
-        + skill_mirrors(project)
-    )
+    return fleet_skills() + [s for s in SOURCES if s.applies_to(project)]
 
 
 def prepare_skill(raw: str, facts: dict[str, str], folder: str) -> SkillDoc:
