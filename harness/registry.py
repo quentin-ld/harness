@@ -90,6 +90,46 @@ def load_projects(site: Path = DEFAULT_SITE) -> tuple[list[Project], list[str]]:
     return projects, skipped
 
 
+def resolve_checkouts(
+    projects: list[Project], checkouts: dict[str, Path]
+) -> list[Project]:
+    """Replace the site-root copy of a named project with its real checkout.
+
+    `checkouts` is the explicit table from ``rollout.toml``, and it is applied
+    only to a run that names its projects: a bare `sync` still writes the
+    site-root copy the generator is answerable for. Naming a project is the
+    deliberate act, and it must name the repository the owner pushes -- the
+    first scoped sync on this machine reported on the site-root fixture while
+    the hook that mattered was copied by hand into another checkout.
+
+    A declared path that is missing, is not a project, or is a different slug
+    is an error. Falling back to the site-root copy would make the wrong
+    checkout look like the right one, which is the defect this closes.
+    """
+    if not checkouts:
+        return list(projects)
+
+    resolved: list[Project] = []
+    for project in projects:
+        target = checkouts.get(project.slug)
+        if target is None:
+            resolved.append(project)
+            continue
+        try:
+            checkout = Project.load(target)
+        except ProjectError as exc:
+            raise ProjectError(
+                f"{project.slug}: declared checkout {target} cannot be read: {exc}"
+            ) from exc
+        if checkout.slug != project.slug:
+            raise ProjectError(
+                f"{project.slug}: declared checkout {target} is `{checkout.slug}`, "
+                f"not `{project.slug}`"
+            )
+        resolved.append(checkout)
+    return resolved
+
+
 # The replica scan's `path -> origin` map, kept between runs.
 #
 # `doctor` walks every site under `~/_DDEV` for `.git` directories and asks each

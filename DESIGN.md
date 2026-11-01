@@ -65,6 +65,15 @@ repository is not in the rollout at all (`harness/registry.py`,
 `replica_standing`). Measured 2026-09-27: nine replicas, all nine of a project
 the rollout knew, which is the case the sentence has to get right first.
 
+**A named project may name its checkout.** The rule above is what a bare `sync`
+obeys. Naming a project with `--project` is a deliberate act — the same act that
+overrides the rollout order (ADR 0002) — and it must reach the repository the
+owner actually pushes: `rollout.toml`'s `[checkouts]` maps a slug to that
+checkout, and only an explicit `--project` reads it (ADR 0035). A bare run keeps
+writing the site root, `doctor` keeps reporting the other checkout as a replica,
+and a declared path that is missing or names a different slug is an error rather
+than a silent fallback.
+
 The repository obeys the constraint on itself too. It lives **inside** the site
 it generates (ADR 0007) so that one workspace holds the generator, the site and
 every project, and nothing outside `~/_DDEV/_harness` is needed to work on the

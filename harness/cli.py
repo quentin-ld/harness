@@ -19,6 +19,7 @@ from harness.registry import (
     find_replicas,
     load_projects,
     replica_standing,
+    resolve_checkouts,
 )
 from harness.render import RenderError
 from harness.rollout import RolloutError, load as load_rollout
@@ -174,6 +175,10 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     if args.project:
         projects = _select(all_projects, args.project)
+        # A named run is the deliberate act: it must reach the checkout the
+        # owner pushes, not the site-root copy. A bare run keeps writing the
+        # site root (see rollout.toml's [checkouts]).
+        projects = resolve_checkouts(projects, rollout.checkouts)
     elif not args.all:
         # The rollout order is enforced, not documented. Syncing ahead of it is
         # how the fleet ends up with a fifth maturity tier.

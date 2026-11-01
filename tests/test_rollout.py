@@ -46,6 +46,41 @@ class LoadTest(unittest.TestCase):
         with self.assertRaises(RolloutError):
             load(self.write("current = = 2\n"))
 
+    def test_reads_a_checkout_table(self) -> None:
+        rollout = load(
+            self.write(
+                'current = 2\n[stages]\n2 = ["a"]\n[checkouts]\na = "/tmp/a"\n'
+            )
+        )
+        self.assertEqual(rollout.checkouts, {"a": Path("/tmp/a")})
+
+    def test_checkouts_expand_home(self) -> None:
+        rollout = load(
+            self.write(
+                'current = 2\n[stages]\n2 = ["a"]\n'
+                '[checkouts]\na = "~/site/a"\n'
+            )
+        )
+        self.assertEqual(rollout.checkouts["a"], Path.home() / "site/a")
+
+    def test_a_relative_checkout_raises(self) -> None:
+        with self.assertRaises(RolloutError):
+            load(
+                self.write(
+                    'current = 2\n[stages]\n2 = ["a"]\n'
+                    '[checkouts]\na = "relative/a"\n'
+                )
+            )
+
+    def test_a_checkout_for_an_unknown_slug_raises(self) -> None:
+        with self.assertRaises(RolloutError):
+            load(
+                self.write(
+                    'current = 2\n[stages]\n2 = ["a"]\n'
+                    '[checkouts]\nb = "/tmp/b"\n'
+                )
+            )
+
     def test_the_real_file_parses(self) -> None:
         rollout = load()
         self.assertGreaterEqual(rollout.current, 1)

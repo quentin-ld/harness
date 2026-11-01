@@ -63,3 +63,19 @@ current = 5
     "peashup-maintenance-mode",
     "peashup-ai-product-manager",
 ]
+
+# Where a project's repository is actually developed, when that is not the
+# checkout under the site root.
+#
+# A bare `sync` keeps writing the site root, because that is the copy the
+# generator is answerable for. Naming a project explicitly is a deliberate act,
+# and it must name the repository the owner actually pushes: `sync --project
+# updatronix --check` reads the table below rather than the site-root copy, so
+# a scoped run can no longer report on a checkout nobody is developing.
+#
+# Paths are absolute (a leading `~` is expanded); a declared path that is not a
+# git repository, or whose directory name is not the slug, is an error rather
+# than a silent fallback.
+[checkouts]
+updatronix = "~/_DDEV/updatronix/wp-content/plugins/updatronix"
+updatronix-pro = "~/_DDEV/updatronix/wp-content/plugins/updatronix-pro"

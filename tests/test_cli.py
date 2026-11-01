@@ -157,6 +157,64 @@ class SyncCommandTest(CliFixture):
         self.assertFalse((root / "AGENTS.md").exists())
 
 
+class NamedCheckoutTest(CliFixture):
+    """`--project` reaches the declared checkout, not the site-root copy.
+
+    The defect this closes was a scoped sync that reported on the site-root
+    fixture while the hook that mattered was copied by hand into the checkout
+    the owner actually pushes.
+    """
+
+    def add_checkout(self, slug: str) -> Path:
+        checkout = self.site / "elsewhere" / slug
+        checkout.mkdir(parents=True)
+        (checkout / ".git").mkdir()
+        (checkout / f"{slug}.php").write_text(PLUGIN_MAIN, encoding="utf-8")
+        return checkout
+
+    def rollout(self, slug: str, checkout: Path) -> Rollout:
+        return Rollout(
+            current=9,
+            stages={2: (slug,)},
+            checkouts={slug: checkout},
+        )
+
+    def test_named_project_writes_to_the_declared_checkout(self) -> None:
+        fixture = self.add_project("chosen")
+        checkout = self.add_checkout("chosen")
+        with mock.patch(
+            "harness.cli.load_rollout", return_value=self.rollout("chosen", checkout)
+        ):
+            code, _, _ = self.run_cli(
+                "sync", "--project", "chosen", "--only", "bin/harness"
+            )
+        self.assertEqual(code, 0)
+        self.assertTrue((checkout / "bin/harness").is_file())
+        self.assertFalse((fixture / "bin/harness").exists())
+
+    def test_a_bare_sync_keeps_the_site_root_checkout(self) -> None:
+        fixture = self.add_project("chosen")
+        checkout = self.add_checkout("chosen")
+        with mock.patch(
+            "harness.cli.load_rollout", return_value=self.rollout("chosen", checkout)
+        ):
+            code, _, _ = self.run_cli("sync", "--only", "bin/harness")
+        self.assertEqual(code, 0)
+        self.assertTrue((fixture / "bin/harness").is_file())
+        self.assertFalse((checkout / "bin/harness").exists())
+
+    def test_a_missing_declared_checkout_fails_loudly(self) -> None:
+        self.add_project("chosen")
+        missing = self.site / "elsewhere" / "chosen"
+        with mock.patch(
+            "harness.cli.load_rollout", return_value=self.rollout("chosen", missing)
+        ):
+            code, _, err = self.run_cli("sync", "--project", "chosen", "--check")
+        self.assertEqual(code, 2)
+        self.assertIn("declared checkout", err)
+        self.assertIn("chosen", err)
+
+
 class SiteControlPlaneTest(CliFixture):
     def render(self, relative: str) -> str:
         return (self.site / relative).read_text(encoding="utf-8")

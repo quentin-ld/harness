@@ -14,7 +14,7 @@ explicit ``--all``.
 from __future__ import annotations
 
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROLLOUT_FILE = Path(__file__).resolve().parent.parent / "rollout.toml"
@@ -28,6 +28,10 @@ class RolloutError(Exception):
 class Rollout:
     current: int
     stages: dict[int, tuple[str, ...]]
+    # Slug -> the checkout a *named* run must use. A bare `sync` still writes
+    # the site root; this table only redirects an explicit `--project`, which
+    # is the deliberate act that names the repository the owner pushes.
+    checkouts: dict[str, Path] = field(default_factory=dict)
 
     @property
     def adopted(self) -> tuple[str, ...]:
@@ -83,4 +87,21 @@ def load(path: Path = ROLLOUT_FILE) -> Rollout:
     if stages and current not in stages and any(s < current for s in stages):
         raise RolloutError(f"{path}: 'current' = {current} names no stage")
 
-    return Rollout(current=current, stages=stages)
+    known = {slug for slugs in stages.values() for slug in slugs}
+    checkouts: dict[str, Path] = {}
+    raw_checkouts = data.get("checkouts") or {}
+    if not isinstance(raw_checkouts, dict):
+        raise RolloutError(f"{path}: 'checkouts' must be a table of slug = path")
+    for slug, value in raw_checkouts.items():
+        if not isinstance(value, str) or not value.strip():
+            raise RolloutError(f"{path}: checkout for `{slug}` must be a non-empty path")
+        target = Path(value).expanduser()
+        if not target.is_absolute():
+            raise RolloutError(f"{path}: checkout for `{slug}` must be absolute")
+        if slug not in known:
+            raise RolloutError(
+                f"{path}: checkout for `{slug}`, which no stage names"
+            )
+        checkouts[slug] = target
+
+    return Rollout(current=current, stages=stages, checkouts=checkouts)
