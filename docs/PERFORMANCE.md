@@ -897,7 +897,7 @@ strace -c -f -o /tmp/s.txt ddev exec -q --raw -- true && head -12 /tmp/s.txt
 
 # the single-crossing path (already implemented, never called)
 cd wp-content/plugins/<slug>
-docker exec -e IS_DDEV_PROJECT=1 -w $PWD ddev-harness-web bash bin/harness doctor
+docker exec -e IS_DDEV_PROJECT=true -w $PWD ddev-harness-web bash bin/harness doctor
 
 # the generator's walk
 PYTHONPATH=. python3 -c "import cProfile,pstats,io,sys; ..."   # see Finding 3

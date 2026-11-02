@@ -31,7 +31,7 @@ covers it. What was never done is making the **outer** entry point use it.
 the outside, the runtime re-invokes itself inside the container, once, with the
 argument vector unchanged, and replaces the process.**
 
-- The re-entry is `IS_DDEV_PROJECT=1` plus the `HARNESS_*` knobs the runtime
+- The re-entry is `IS_DDEV_PROJECT=true` plus the `HARNESS_*` knobs the runtime
   reads, forwarded explicitly: `ddev exec` does not carry arbitrary host
   variables into the container, which is the same reason `WP_MULTISITE` is
   forwarded where it is read.

@@ -1221,7 +1221,7 @@ class ReEntryInvocationTest(unittest.TestCase):
                 self.CONTAINER_DIR,
                 "--",
                 "env",
-                "IS_DDEV_PROJECT=1",
+                "IS_DDEV_PROJECT=true",
                 "HARNESS_ZIP_KEEP=1",
                 "bash",
                 f"{self.CONTAINER_DIR}/bin/harness",
@@ -1247,7 +1247,7 @@ class ReEntryInvocationTest(unittest.TestCase):
         for name, value in knobs.items():
             with self.subTest(knob=name):
                 self.assertIn(f"{name}={value}", argv)
-        self.assertIn("IS_DDEV_PROJECT=1", argv)
+        self.assertIn("IS_DDEV_PROJECT=true", argv)
 
     def test_a_non_container_backend_never_re_enters(self) -> None:
         (self.root / "ddev.argv").unlink(missing_ok=True)
