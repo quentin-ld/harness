@@ -139,6 +139,23 @@ def search(query: str, limit: int = 8) -> list[SearchHit]:
     return hits
 
 
+_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def _checked_segment(value: str, package: str) -> str:
+    """One path segment of a package name, validated.
+
+    The segments land in a filesystem path under the quarantine
+    (``cache_dir/owner/repo/skill/SKILL.md``) and in a fetch URL, so a segment
+    that is ``..`` escapes both. Quarantine containment is the point of the
+    cache, so an escaping segment is a parse error, not a directory that
+    happens to exist.
+    """
+    if value in {"", ".", ".."} or not _SEGMENT.match(value):
+        raise SkillError(f"invalid segment {value!r} in {package!r}")
+    return value
+
+
 def parse_package(package: str) -> tuple[str, str, str]:
     """Accept ``owner/repo/skill``, ``owner/repo@skill`` or a skills.sh URL."""
     text = package.strip().rstrip("/")
@@ -148,10 +165,18 @@ def parse_package(package: str) -> tuple[str, str, str]:
         head, skill = text.rsplit("@", 1)
         parts = head.split("/")
         if len(parts) == 2:
-            return parts[0], parts[1], skill
+            return (
+                _checked_segment(parts[0], package),
+                _checked_segment(parts[1], package),
+                _checked_segment(skill, package),
+            )
     parts = text.split("/")
     if len(parts) == 3:
-        return parts[0], parts[1], parts[2]
+        return (
+            _checked_segment(parts[0], package),
+            _checked_segment(parts[1], package),
+            _checked_segment(parts[2], package),
+        )
     raise SkillError(
         f"cannot parse {package!r}: expected owner/repo/skill or owner/repo@skill"
     )

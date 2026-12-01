@@ -11,10 +11,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from harness import skills
 from harness.skills import (
     SkillError,
     choose_skill_path,
     distil,
+    fetch,
     parse_package,
     promote,
     scan_text,
@@ -48,6 +50,53 @@ class ParsePackageTest(unittest.TestCase):
     def test_rejects_garbage(self) -> None:
         with self.assertRaises(SkillError):
             parse_package("just-a-name")
+
+    def test_rejects_dotdot_segments(self) -> None:
+        # The segments land in a path under the quarantine and in a fetch URL;
+        # ".." escapes both, so it is a parse error, not a directory that exists.
+        for bad in ("../../poc", "owner/../skill", "../repo/skill", "owner/repo/.."):
+            with self.assertRaises(SkillError, msg=bad):
+                parse_package(bad)
+
+    def test_rejects_dotdot_in_at_form_and_url(self) -> None:
+        with self.assertRaises(SkillError):
+            parse_package("owner/..@skill")
+        with self.assertRaises(SkillError):
+            parse_package("https://skills.sh/../../poc")
+
+    def test_rejects_empty_and_dot_segments(self) -> None:
+        for bad in ("./repo/skill", "owner//skill"):
+            with self.assertRaises(SkillError, msg=bad):
+                parse_package(bad)
+
+
+class FetchQuarantineTest(unittest.TestCase):
+    """`fetch` must never write outside the quarantine, whatever it is handed."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.cache = Path(self._tmp.name) / "quarantine"
+        self.cache.mkdir()
+        self._get = skills._get
+        self._resolve = skills.resolve_skill_path
+        skills._get = lambda url, accept="application/json": b"# skill\n"
+        skills.resolve_skill_path = lambda owner, repo, skill: ("main", "x/SKILL.md")
+
+    def tearDown(self) -> None:
+        skills._get = self._get
+        skills.resolve_skill_path = self._resolve
+        self._tmp.cleanup()
+
+    def test_dotdot_package_is_refused_before_any_write(self) -> None:
+        with self.assertRaises(SkillError):
+            fetch("../../poc", cache_dir=self.cache, force=True)
+        self.assertEqual(list(self.cache.rglob("*")), [])
+        self.assertFalse((Path(self._tmp.name) / "poc").exists())
+
+    def test_valid_package_writes_inside_the_quarantine(self) -> None:
+        out = fetch("owner/repo/skill", cache_dir=self.cache, force=True)
+        self.assertTrue(out.is_file())
+        self.assertIn(self.cache.resolve(), out.resolve().parents)
 
 
 class ChooseSkillPathTest(unittest.TestCase):
