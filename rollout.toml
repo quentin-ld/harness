@@ -79,3 +79,12 @@ current = 5
 [checkouts]
 updatronix = "~/_DDEV/updatronix/wp-content/plugins/updatronix"
 updatronix-pro = "~/_DDEV/updatronix/wp-content/plugins/updatronix-pro"
+zenpress = "~/_DDEV/zenpress/wp-content/plugins/zenpress"
+peashup-ai-product-manager = "~/_DDEV/peashup.com/wp-content/plugins/peashup-ai-product-manager"
+peashup-theme = "~/_DDEV/peashup.com/wp-content/themes/peashup-theme"
+
+# holdmywp-theme is deliberately not declared: its live checkout is
+# holdmywp.com/wp-content/themes/holdmywp, and resolve_checkouts refuses a
+# declared path whose directory name is not the slug (the theme is deployed
+# under the name `holdmywp`, so renaming the checkout would break the site).
+# Until that changes, a named run for holdmywp-theme reads the site-root copy.
