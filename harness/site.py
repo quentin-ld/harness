@@ -40,6 +40,7 @@ GRAFT_SKILL = "site/reasonix/graft/SKILL.md"
 HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
 GARAGE_SKILL = "site/reasonix/garage/SKILL.md"
 DDEV_DOCKERFILE = "site/ddev/web-build/Dockerfile"
+DDEV_NGINX_HARNESS_CONF = "site/ddev/nginx/harness.conf"
 
 # What `registry.load_projects` returns: the projects it understood, and the
 # directories it skipped. Carried together because the fleet table reports both.
@@ -97,6 +98,17 @@ def site_sources() -> list[SourceFile]:
             dest=".ddev/web-build/Dockerfile",
             scope=scope,
             note="graft in the DDEV web image, so no command leaves the container",
+        ),
+        # The generator repository sits in this web root, so nginx would serve
+        # it. This file 404s /harness/ — and it is generated because the site
+        # root is rebuilt by `sync --site-only`: a hand-written conf there
+        # would be the one security file a rebuild silently dropped.
+        SourceFile(
+            klass=OWNED,
+            src=DDEV_NGINX_HARNESS_CONF,
+            dest=".ddev/nginx/harness.conf",
+            scope=scope,
+            note="404 the generator checkout; rebuilt with the rest of the site",
         ),
     ]
 
