@@ -159,6 +159,13 @@ class Project:
     # harness already owns and never ships.
     archive_name: str = ""
 
+    # Extra directories `wp plugin check` must not scan, declared in
+    # `.harness/pcp-exclude` the same way `.harness/archive` carries a fact
+    # only the project knows. Rendered into the runtime's
+    # `--exclude-directories` list, so a hand edit of the generated
+    # `bin/harness` is never needed to keep Plugin Check off a directory.
+    pcp_exclude_dirs: tuple[str, ...] = ()
+
     # Whether the project is distributed through WordPress.org. The header's
     # `Plugin URI` is not a reliable signal: three plugins carry `.wordpress-org`
     # assets, while only two are public. The declaration lives in
@@ -250,6 +257,7 @@ class Project:
             source_dirs=detect_source_dirs(root),
             ships_vendor=_composer_ships_vendor(root),
             archive_name=detect_archive_name(root),
+            pcp_exclude_dirs=detect_pcp_exclude_dirs(root),
             public=detect_public(root),
             phpunit_dir=detect_phpunit_dir(root),
             shape=detect_shape(root, kind),
@@ -323,6 +331,11 @@ class Project:
             # to the slug, which is the project directory's own name, which is
             # what `wp dist-archive` would have used on its own.
             "PROJECT_ARCHIVE_NAME": self.archive_name or self.slug,
+            # Pre-computed with its leading comma, so a project that declares
+            # nothing renders byte-identical to the template's old fixed list.
+            "PROJECT_PCP_EXCLUDE_DIRS": (
+                "," + ",".join(self.pcp_exclude_dirs) if self.pcp_exclude_dirs else ""
+            ),
             # A public plugin gets the WordPress.org badges. The fact is
             # declared, not inferred: `.wordpress-org/` exists in three plugins
             # and only two are public, so an asset directory is not evidence.
@@ -1020,6 +1033,30 @@ def detect_archive_name(root: Path) -> str:
     if not declared or declared in {".", ".."} or "/" in declared or "\\" in declared:
         return ""
     return declared
+
+
+def detect_pcp_exclude_dirs(root: Path) -> tuple[str, ...]:
+    """`.harness/pcp-exclude`: extra dirs `wp plugin check` must not scan.
+
+    Comma- or newline-separated directory names, read the way
+    `.harness/archive` is: a fact only the project knows. Each entry must be
+    a plain name — the value lands in a comma-separated shell list — so an
+    entry with a separator, or `.`/`..`, is dropped rather than honoured.
+    """
+    override = root / ".harness/pcp-exclude"
+    if not override.is_file():
+        return ()
+    try:
+        declared = override.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    dirs = []
+    for item in declared.replace("\n", ",").split(","):
+        item = item.strip()
+        if not item or item in {".", ".."} or "/" in item or "\\" in item:
+            continue
+        dirs.append(item)
+    return tuple(dirs)
 
 
 def detect_public(root: Path) -> bool:

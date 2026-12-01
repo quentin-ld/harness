@@ -646,6 +646,40 @@ class ArchiveNameTest(ProjectFixture):
         self.assertEqual("", Project.load(path).archive_name)
 
 
+class PcpExcludeDirsTest(ProjectFixture):
+    """`.harness/pcp-exclude` declares extra dirs `wp plugin check` must not scan.
+
+    The value renders into the runtime's `--exclude-directories` comma list,
+    so it has to be plain directory names — a hand edit of the generated
+    `bin/harness` was how updatronix first got `docs` excluded, and an `owned`
+    file is overwritten by the next sync.
+    """
+
+    def with_declaration(self, declared: str) -> Path:
+        path = self.make_plugin()
+        (path / ".harness").mkdir(parents=True, exist_ok=True)
+        (path / ".harness/pcp-exclude").write_text(declared, encoding="utf-8")
+        return path
+
+    def test_absent_declaration_renders_an_empty_suffix(self) -> None:
+        project = Project.load(self.make_plugin())
+        self.assertEqual((), project.pcp_exclude_dirs)
+        self.assertEqual("", project.facts("0.1.0")["PROJECT_PCP_EXCLUDE_DIRS"])
+
+    def test_declared_dirs_render_with_their_leading_comma(self) -> None:
+        project = Project.load(self.with_declaration("docs\n"))
+        self.assertEqual(("docs",), project.pcp_exclude_dirs)
+        self.assertEqual(",docs", project.facts("0.1.0")["PROJECT_PCP_EXCLUDE_DIRS"])
+
+    def test_comma_and_newline_separated(self) -> None:
+        project = Project.load(self.with_declaration("docs, screenshots\nassets\n"))
+        self.assertEqual(("docs", "screenshots", "assets"), project.pcp_exclude_dirs)
+
+    def test_entries_with_separators_are_dropped(self) -> None:
+        project = Project.load(self.with_declaration("../evil\na/b\n..\ndocs\n"))
+        self.assertEqual(("docs",), project.pcp_exclude_dirs)
+
+
 class GitMemoisationTest(unittest.TestCase):
     """`_git` spawns once per `(root, args)`, not once per caller.
 
