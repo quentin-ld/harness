@@ -212,7 +212,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         # deferred everything, which is a normal state and not an error.
         for project in projects:
             results.append(
-                check_drift(project, prune=args.prune)
+                check_drift(project, prune=args.prune, only=only)
                 if args.check
                 else sync_project(project, apply=True, only=only, prune=args.prune)
             )

@@ -18,6 +18,7 @@ from harness.render import BLOCK_END, BLOCK_START
 from harness.sources import audit_skills, for_project, SEED
 from harness.sync import (
     CREATED,
+    DRIFT,
     ERROR,
     _dump_manifest,
     _write,
@@ -28,6 +29,7 @@ from harness.sync import (
     SyncError,
     _resolve_within,
     _template_text,
+    check_drift,
     sha256,
     sync_project,
 )
@@ -501,6 +503,28 @@ class ScopedSyncTest(SyncFixture):
         self.assertEqual(result.changed, [])
         self.assertFalse((self.project_root / "bin/harness").exists())
         self.assertFalse((self.project_root / MANIFEST_REL).exists())
+
+    def test_check_drift_honors_only(self) -> None:
+        # `--check --only X` must preview exactly X. Before `only` was threaded
+        # through `check_drift`, the check path ignored it and a typo'd
+        # destination reported the whole project "in sync" with exit 0.
+        sync_project(self.project)
+        (self.project_root / "bin/harness").write_text("stale\n", encoding="utf-8")
+        (self.project_root / ".githooks/pre-push").write_text(
+            "stale\n", encoding="utf-8"
+        )
+
+        scoped = check_drift(self.project, only=["bin/harness"])
+        self.assertTrue({a.dest for a in scoped.actions} <= {"bin/harness"})
+        # check mode reports drift, not an update: mark_drift renames it.
+        self.assertTrue(any(a.status == DRIFT for a in scoped.actions))
+
+        typo = check_drift(self.project, only=["bin/harness", ".githooks/pre-pushh"])
+        self.assertFalse(typo.ok)
+        self.assertEqual(
+            [(a.dest, a.status) for a in typo.problems],
+            [(".githooks/pre-pushh", ERROR)],
+        )
 
 
 class PruneTest(SyncFixture):

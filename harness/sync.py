@@ -714,9 +714,20 @@ def _apply_lines(
     return Action(source.dest, LINES, CREATED if created else UPDATED, detail)
 
 
-def check_drift(project: Project, *, prune: bool = False) -> SyncResult:
-    """Re-render without writing and compare against what is on disk."""
-    result = sync_project(project, apply=False, prune=prune)
+def check_drift(
+    project: Project,
+    *,
+    prune: bool = False,
+    only: Iterable[str] | None = None,
+) -> SyncResult:
+    """Re-render without writing and compare against what is on disk.
+
+    `only` is threaded through exactly as the write path does, so a scoped
+    `--check` previews the same destinations a scoped `sync` would write —
+    and fails closed on a name no source declares, instead of silently
+    checking the whole project and reporting "in sync".
+    """
+    result = sync_project(project, apply=False, prune=prune, only=only)
     return mark_drift(result, _load_manifest(project.root).get("files") or {})
 
 
