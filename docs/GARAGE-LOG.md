@@ -105,3 +105,65 @@ says why — a missing proof is a finding, not a formatting choice.
 - **Left:** `peashup-maintenance-mode` is not managed and still carries a
   `.reasonix` line in its `.gitignore` beside uncommitted work; it is the
   owner's to clean.
+
+### Toolchain floor and reconcile — 2026-12-10
+
+- **Scope:** the twelve explicit slugs: the PHPStan family lock repair, the
+  findings the repaired analyser surfaced, and the reconcile of every copy to
+  pushed `main`.
+- **Root cause:** the locks carried phpstan 2.2.16 with
+  phpstan-deprecation-rules 2.0.5, whose `rules.neon` references
+  `PHPStan\Rules\Deprecations\DeprecatedScopeHelper` — absent from 2.2.16 — so
+  every cold PHPStan run failed at container compile; the green gates before
+  this were passing on warm October containers only. The locks move to the
+  family's published maximum — phpstan 2.4.0, deprecation-rules 2.0.7,
+  strict-rules 2.1.3, phpstan-wordpress 2.0.5 — with the `composer.json` pins
+  unchanged (`^2.1`/`^2.0`), lock-only.
+- **Findings surfaced and settled:** updatronix: one `cast.useless` on
+  `DateTimeImmutable::getTimestamp()` — the cast is dropped (`fb44043`).
+  holdmywp-theme: 29 in the 2.6.x pattern library, all behaviour-neutral —
+  11 `echo (int) hmwp_translated_id()` casts (useless to strict-rules, but
+  also the WPCS-sanctioned output escaping) became
+  `echo absint( hmwp_translated_id() )`, the one idiom both tools accept;
+  18 `esc_url( get_permalink() )` calls, where `get_permalink()` is
+  `string|false` and PHP already coerces `false` to the empty string inside
+  `esc_url()`, got an explicit `(string)` cast stating what the runtime does
+  (`21a29d1`). The `#SOLIW_functions#` ignore stays: the push gate analyses
+  the WooCommerce templates that call the licence plugin, so the pattern is
+  exercised on every gate run — an ad-hoc run over the narrower neon
+  `paths:` reports it unmatched because that run never reaches the templates,
+  which is the run being narrower, not the entry being dead.
+- **Pushes:** the twelve, each through its pre-push gate — updatronix
+  `fb44043`, updatronix-pro `74731ef`, zenpress `f634684`,
+  peashup-ai-product-manager `e883c4f`, peashup-theme `b2924ad`,
+  atelierdudome-theme `513fa28`, basecoat `47d6e10`, basecoat-gp `7f07307`,
+  holidayinarles-theme `6d344ee`, le-bal-des-temps-daeli-theme `eda557e`,
+  trolinenn-theme `fb88371`, holdmywp-theme `21a29d1`.
+- **Reconcile:** the five declared projects' site-root copies were reset to
+  `origin/main` — their sync surfaces were content-equal, so the local sync
+  commits were redundant. holdmywp-theme's site-root copy turned out to be a
+  stale replica, not an authoritative line: its origin had moved 56 commits
+  ahead (Releases 2.6.0–2.6.3) while the copy's tracking ref was stale, and a
+  push was rejected `fetch first` rather than overwriting the owner's line.
+  It was reset to `origin/main`, resynced (two files), the toolchain re-applied
+  on the real base, and pushed. The "theme copies are authoritative" doctrine
+  no longer holds for holdmywp-theme; its site-root copy is a replica like the
+  declared five, and any future stale-`origin/main` reading must `git fetch`
+  before trusting `behind 0`. The `holdmywp.com` live checkout ff-pulled to
+  `21a29d1`; its two 755→644 mode-only changes under `tools/` were restored.
+- **Proofs:** `sync --check` `in sync.` bare and for the twelve; `doctor`
+  exit 0, no DIVERGED — only `replicated at` lines, all same-commit.
+- **Untracked:** the release line had committed two `.agents/notes/` files
+  against the repository's own `.gitignore` (`2026-11-13-pods-migration.md`,
+  `2026-11-17-en-maintenance-refurbishment.md`); the factory's fleet-state
+  gate rejects a tracked-but-ignored mirror, so they left version control in
+  `4ae3e5e`. The content stays on disk everywhere it matters: ignored on the
+  site-root copy, and restored from history as ignored copies on the live
+  checkout after its pull deleted its tracked ones.
+- **Left:** `peashup-maintenance-mode` remains unmanaged with its `.reasonix` line and
+  uncommitted work. `peashup-ai`'s `composer audit` reports one high advisory
+  on `symfony/filesystem` (CVE-2026-135803); the owner takes advisories via
+  Dependabot. An untracked `.agents/scripts/` sits in the live checkout.
+- **Rollback:** revert the toolchain commit in each repo (for holdmywp-theme,
+  `git revert 21a29d1`); the replicas undo with
+  `git reset --hard <old-tip>`.
