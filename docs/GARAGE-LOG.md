@@ -85,3 +85,23 @@ says why — a missing proof is a finding, not a formatting choice.
   already in sync after its rebase.
 - **Replicas:** the site copies of updatronix and updatronix-pro are behind
   their declared checkouts; they are read-only replicas and are not pushed.
+
+### Fleet sync — 2026-12-10
+
+- **Scope:** the twelve explicit slugs in one `sync --prune --project` pass plus
+  the bare site pass, rolling out ADR 0038: the control plane at
+  `<site>/.agents/skills/`, the runtime PCP exclude list without `.reasonix`,
+  and the `humaniseur-fr` wording. The dead `.reasonix/`, `.reasonix` and
+  `reasonix.toml` lines were dropped from each project's `.gitignore` and
+  `.distignore` by hand — the `lines` class never removes, and the templates no
+  longer carry them.
+- **Branches:** `main` for the twelve and the factory.
+- **Proofs:** `sync --check` in sync for the twelve and the site; `doctor` with
+  no finding other than `replicated at`; the five declared checkouts pushed
+  green through the pre-push gate.
+- **Replicas:** the site-root copies are synced and committed locally
+  (`chore(harness): sync generated output`, five files each) and are not
+  pushed — the standing doctrine.
+- **Left:** `peashup-maintenance-mode` is not managed and still carries a
+  `.reasonix` line in its `.gitignore` beside uncommitted work; it is the
+  owner's to clean.

@@ -1,9 +1,8 @@
 """Tests for the skill document format.
 
-The transform from `.agents/skills/` to `.reasonix/skills/` is nearly an
-identity, which makes it exactly the kind of code that looks obviously correct
-and quietly is not. Every rule here is a way the generated skill could be
-subtly wrong.
+The skill document format is parsed, validated and re-emitted, which makes it
+exactly the kind of code that looks obviously correct and quietly is not.
+Every rule here is a way a written skill could be subtly wrong.
 """
 
 from __future__ import annotations

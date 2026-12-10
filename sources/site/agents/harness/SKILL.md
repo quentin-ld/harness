@@ -56,9 +56,9 @@ works until the next sync, then silently reverts. The manifest at
 
 `mirror` has no subject today. It used to generate
 `.reasonix/skills/<name>/SKILL.md` from
-`<project>/.agents/skills/<name>/SKILL.md`; ADR 0036 removed it because Reasonix
-reads `.agents/skills` natively. Edit the canonical copy in the project, then
-sync.
+`<project>/.agents/skills/<name>/SKILL.md`; ADR 0036 removed it because the
+orchestrator reads `.agents/skills` natively. Edit the canonical copy in the
+project, then sync.
 
 ## Workflow
 
@@ -93,10 +93,10 @@ nor a hostile one becomes a skill by accident.
 ## Facts worth knowing before you change the harness
 
 - **Skills are indexed at launch.** A skill written mid-session is loadable but
-  will not appear in the pinned index until Reasonix restarts. Say so instead of
+  will not appear in the pinned index until the orchestrator restarts. Say so instead of
   concluding the write failed.
-- **Only the workspace root resolves project skills.** Per-project
-  `.reasonix/skills/` are invisible from here; that is why the fleet control
+- **Only the workspace root resolves project skills.** A project's
+  `.agents/skills/` is invisible from here; that is why the fleet control
   plane exists at the site root.
 - **Detection is header-driven.** The same theme is checked out as
   `holdmywp-theme` in one site and `holdmywp` in another, so a directory name is

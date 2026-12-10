@@ -410,7 +410,7 @@ def by_class(klass: str) -> list[SourceFile]:
 
 
 def skill_of(path: str) -> str:
-    """The skill a `.agents/skills/…` or `.reasonix/skills/…` path belongs to.
+    """The skill a `.agents/skills/…` path belongs to.
 
     Read from the declaration's third path segment, never from the file's parent
     directory. A reference sits in `references/`, so a parent-directory guess
@@ -434,14 +434,13 @@ def fleet_skills() -> list[SourceFile]:
     """Skills authored in this repository and synced into every project.
 
     Ownership is `owned`, not a mirror: a fleet skill must be identical
-    everywhere or it stops being a fleet skill. Project-specific skills stay
-    hand-written in the project and are only mirrored into `.reasonix/`.
+    everywhere or it stops being a fleet skill. Project-specific skills stay hand-written in the project.
 
     A skill may carry `references/**/*.md` beside its document, and they are
     declared here too — the whole file list of one skill, document first, then
     its references sorted. Declaring them in the same list is what keeps the
-    ordering guarantee in ``for_project`` true for them: every fleet file is
-    written before the mirror that reads it.
+    ordering guarantee in ``for_project`` true for them: the document is
+    written first and its references follow, sorted.
     """
     root = SOURCES_DIR / FLEET_SKILLS_DIR
     if not root.is_dir():

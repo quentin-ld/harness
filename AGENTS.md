@@ -44,9 +44,9 @@ at run time, the change is wrong.
 | `docs/adr/` | the decision log: why, and what was rejected |
 
 Two kinds of target are generated: **projects** (plugins and themes) and the
-**site root**, which is where the owner's Reasonix workspace actually points.
-Reasonix resolves skills from the workspace root only, so the fleet control
-plane has to live at the site — see ADR 0001.
+**site root**, which is where the owner's agent workspace actually points.
+Orchestrators resolve skills from the workspace root, so the fleet control
+plane has to live at the site — see ADR 0001 and ADR 0038.
 
 **Two files are called `bin/harness`, and a register that names it means one of
 them.** `harness/bin/harness` is the **launcher**: five lines,
@@ -76,8 +76,8 @@ most expensive mistake available here:
 - `owned` — the whole file is ours. Only for files nobody has a reason to edit.
 - `block` — a marked region inside a hand-written file. **Default choice.**
 - `merge` — declared keys inside a structured file.
-- `mirror` — regenerated from another file **in the same project**, such as
-  `.agents/skills/<name>/SKILL.md` → `.reasonix/skills/<name>/SKILL.md`.
+- `mirror` — regenerated from another file **in the same project** (no subject
+  today; ADR 0036).
 - `lines` — append what is missing to a line list; never remove, never reorder.
 - `seed` — written once, then the project's; never rewritten, never drift.
 - `adopt` — never written; only checked and reported.

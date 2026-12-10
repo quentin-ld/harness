@@ -53,22 +53,24 @@ script looking for a gate.
    ```
 
    It returns ranked hits with exact `file:line` and costs a fraction of a file
-   read. `/graft` carries the rule and the commands; the full playbook is
-   `<project>/.agents/skills/graft/SKILL.md`. When you used it, close the reply
+   read. The `graft` skill carries the rule and the commands; the full
+   playbook is `<project>/.agents/skills/graft/SKILL.md`. When you used it,
+   close the reply
    with the total it reports — `🌱 graft saved ~12,400 tokens this turn (3
    calls)` — because that line is the only place the saving is visible.
-4. Load the matching playbook: `/fleet`, `/harness`, `/graft` at this root, or
-   the project's own `.agents/skills/<role>/SKILL.md` (`architect`, `qa`,
-   `reviewer`, `security`, `release`, `resume`).
+4. Load the matching playbook: the `fleet`, `harness` and `graft` skills at
+   this root, or the project's own
+   `.agents/skills/<role>/SKILL.md` (`architect`, `qa`, `reviewer`, `security`,
+   `release`, `resume`).
 
-The `/fleet` skill carries the routing rules; `/harness` covers changing the
-harness itself; `/garage` is one project's visit to the harness — diagnose,
+The `fleet` skill carries the routing rules; `harness` covers changing the
+harness itself; `garage` is one project's visit to the harness — diagnose,
 upgrade, prove, log (`harness/docs/GARAGE.md`).
 
 ## Two rules that are not negotiable
 
 **Generated files are not edited by hand.** `bin/harness`,
-`bin/check-test-antipatterns.php`, `.githooks/*`, `.reasonix/skills/*` and any
+`bin/check-test-antipatterns.php`, `.githooks/*`, `.agents/skills/*` and any
 region fenced by the harness markers in a file you are reading are regenerated.
 The manifest at `<project>/.harness/manifest.json` says what the generator owns.
 Fix the source, not the output.

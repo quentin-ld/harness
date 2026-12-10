@@ -141,12 +141,11 @@ DOCUMENT_SUFFIX = ".md"
 
 # What a project's own prose has to be free of, and what it is not read from:
 # `readme.txt` is the WordPress.org listing and never a document an agent reads,
-# `.reasonix/` is a generated mirror of `.agents/` (fixing one fixes both, and it
-# is gitignored so git would not show a hand edit), and `notes/` and `tasks/` are
-# dated session records — a record of what was true stays true.
+# and `notes/` and `tasks/` are dated session records — a record of what was
+# true stays true.
 COVERED_FILES = ("README.md", "AGENTS.md", "workflow.md")
 COVERED_PREFIX = ".agents/"
-UNCOVERED_PREFIXES = (".agents/notes/", ".agents/tasks/", ".reasonix/")
+UNCOVERED_PREFIXES = (".agents/notes/", ".agents/tasks/")
 
 # `(path, marker, line)` triples a reader has judged benign, keyed by path **and
 # line**, never by file: a file-level exemption re-opens the whole file to the next

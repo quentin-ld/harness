@@ -129,13 +129,14 @@ whether a skill is narrow enough to be reliable.
 `T2`: "des invocations automatiques de ces agents". `T3`: "il faut toujours qu'il
 y ait des agents ultra spécialisés invoqués sur les bonnes tâches automatiquement
 par Reasonix". Status: **partial** — invocation is by description matching in
-Reasonix's pinned index. Nothing in the harness routes a task to an agent, and
+the orchestrator's pinned index. Nothing in the harness routes a task to an agent, and
 nothing checks that the right agent ran.
 
 **R18 — The generator converts the skills into Reasonix agents.**
 `T2`: "le générateur de harnais qui convertit aussi ces agents en agents Ronix
-pour que ça marche nickel avec Ronix". Status: **met** — `.agents/skills/` →
-`.reasonix/skills/`, with frontmatter folding and a validity check.
+pour que ça marche nickel avec Ronix". Status: **superseded** — the conversion was removed (ADR 0036): the
+orchestrator loads `.agents/skills/` natively; frontmatter folding and the
+validity check live in `skilldoc`.
 
 **R19 — A guardian agent for skill discovery, fetching and distilling, whose
 job is to verify the skills are sound and carry no prompt injection.**

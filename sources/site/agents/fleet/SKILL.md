@@ -47,10 +47,9 @@ project already decided against.
    context window. The `/graft` skill is the rule and the command table; each
    project carries the full playbook at `.agents/skills/graft/SKILL.md`.
 4. **Load the role playbook.** The project keeps them in
-   `.agents/skills/<role>/SKILL.md` and mirrors them into `.reasonix/skills/`.
-   Read the file; the mirror is what Reasonix indexes. `fleet`, `harness` and
-   `graft` are loadable here, at the workspace root, because they are about the
-   fleet rather than about one project.
+   `.agents/skills/<role>/SKILL.md`. `fleet`, `harness` and `graft` are
+   loadable here, at the workspace root, because they are about the fleet
+   rather than about one project.
 
 | the task is | the playbook |
 |---|---|

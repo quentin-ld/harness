@@ -210,7 +210,7 @@ def choose_skill_path(paths: list[str], skill: str, repo: str) -> str | None:
 def resolve_skill_path(owner: str, repo: str, skill: str) -> tuple[str, str]:
     """Return ``(ref, path)`` for the skill's ``SKILL.md``.
 
-    Reasonix's installer needs a direct markdown URL, and GitHub directory URLs
+    A skill installer needs a direct markdown URL, and GitHub directory URLs
     are not one, so the tree API resolves the real path first.
     """
     repo_meta = json.loads(_get(REPO_API.format(owner=owner, repo=repo)))

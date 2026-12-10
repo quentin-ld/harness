@@ -46,8 +46,8 @@ in it.
 ## Where the full reference is
 
 Each project carries the complete playbook at
-`.agents/skills/graft/SKILL.md` (mirrored to `.reasonix/skills/graft/SKILL.md`),
-and it is the authority on flags, `--in <dir>/` scoping, `--full`, and what to
+`.agents/skills/graft/SKILL.md`, and it is the authority on flags,
+`--in <dir>/` scoping, `--full`, and what to
 do when a span is truncated. This file is the routing layer: which project's
 graph, how to invoke it, and when not to reach for something else.
 

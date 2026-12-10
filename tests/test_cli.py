@@ -114,7 +114,7 @@ class SyncCommandTest(CliFixture):
     def test_sync_includes_the_site_control_plane_by_default(self) -> None:
         self.add_project()
         self.run_cli("sync")
-        self.assertTrue((self.site / ".reasonix/skills/fleet/SKILL.md").is_file())
+        self.assertTrue((self.site / ".agents/skills/fleet/SKILL.md").is_file())
         self.assertTrue((self.site / "AGENTS.md").is_file())
 
     def test_check_reports_drift_and_writes_nothing(self) -> None:
@@ -122,7 +122,7 @@ class SyncCommandTest(CliFixture):
         code, out, err = self.run_cli("sync", "--check")
         self.assertEqual(code, 1)
         self.assertIn("out of date", err)
-        self.assertFalse((self.site / ".reasonix").exists())
+        self.assertFalse((self.site / ".agents/skills/fleet/SKILL.md").exists())
 
     def test_check_returns_clean_after_sync(self) -> None:
         self.add_project()
@@ -135,7 +135,7 @@ class SyncCommandTest(CliFixture):
         root = self.add_project()
         code, _, _ = self.run_cli("sync", "--site-only")
         self.assertEqual(code, 0)
-        self.assertTrue((self.site / ".reasonix/skills/fleet/SKILL.md").is_file())
+        self.assertTrue((self.site / ".agents/skills/fleet/SKILL.md").is_file())
         self.assertFalse((root / "bin/harness").exists())
 
     def test_project_restriction_skips_the_site(self) -> None:
@@ -143,7 +143,7 @@ class SyncCommandTest(CliFixture):
         self.add_project("other")
         self.run_cli("sync", "--project", "chosen")
         self.assertTrue((root / "bin/harness").is_file())
-        self.assertFalse((self.site / ".reasonix").exists())
+        self.assertFalse((self.site / ".agents/skills/fleet/SKILL.md").exists())
 
     def test_unknown_project_exits_with_an_error(self) -> None:
         self.add_project()
@@ -254,7 +254,7 @@ class SiteControlPlaneTest(CliFixture):
     def test_fleet_skill_is_loadable_shape(self) -> None:
         self.add_project()
         self.run_cli("sync", "--site-only")
-        lines = self.render(".reasonix/skills/fleet/SKILL.md").splitlines()
+        lines = self.render(".agents/skills/fleet/SKILL.md").splitlines()
         self.assertEqual(lines[0], "---")
         self.assertEqual(lines[1], "name: fleet")
         self.assertTrue(lines[2].startswith("description: "))
@@ -265,8 +265,8 @@ class SiteControlPlaneTest(CliFixture):
         self.run_cli("sync", "--site-only")
         for relative in (
             "AGENTS.md",
-            ".reasonix/skills/fleet/SKILL.md",
-            ".reasonix/skills/harness/SKILL.md",
+            ".agents/skills/fleet/SKILL.md",
+            ".agents/skills/harness/SKILL.md",
         ):
             with self.subTest(relative=relative):
                 self.assertNotIn("{{", self.render(relative))
@@ -457,7 +457,7 @@ class SiteRootManifestTest(CliFixture):
     manifest reading is removed; the drift one would still pass.
     """
 
-    SKILL = ".reasonix/skills/fleet/SKILL.md"
+    SKILL = ".agents/skills/fleet/SKILL.md"
 
     def write_site(self, files: dict, present: dict) -> None:
         manifest = self.site / ".harness/manifest.json"

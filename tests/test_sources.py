@@ -474,7 +474,7 @@ class SiteSourceIntegrityTest(unittest.TestCase):
     def test_site_skill_frontmatter_names_match_their_folders(self) -> None:
         facts = site_facts(self.site)
         for source in site_sources():
-            if ".reasonix/skills/" not in source.dest:
+            if ".agents/skills/" not in source.dest:
                 continue
             folder = source.dest.split("/")[2]
             rendered = R.render_tokens(
@@ -500,9 +500,9 @@ class SiteSourceIntegrityTest(unittest.TestCase):
 class FleetSkillTest(FixtureMixin):
     """Fleet skills are authored here and must reach a project in one sync.
 
-    The order matters: mirrors read the canonical file from disk, so the fleet
-    skill has to be written before the mirror runs. Reading the disk alone would
-    delay every fleet skill by a full sync.
+    The order matters: `for_project` writes fleet skills first, in the order
+    this list declares them, so two syncs of the same input produce the same
+    sequence and the output stays byte-identical.
     """
 
     def test_fleet_skills_are_declared(self) -> None:
@@ -541,7 +541,7 @@ class FleetSkillTest(FixtureMixin):
         # to say which file carries the version.
         #
         # The documents only. A reference beside a skill has no frontmatter on
-        # purpose — Reasonix does not load it as a skill, the skill's body opens
+        # purpose — the orchestrator does not load it as a skill, the skill's body opens
         # it on demand — so including one here would fail every fleet skill in
         # the suite.
         facts = self.make_project("plugin").facts("0.0.0")

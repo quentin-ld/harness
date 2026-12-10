@@ -84,7 +84,7 @@ fleet.
 
 ```
 ~/_DDEV/_harness/                   the WordPress site (DDEV) — the workspace
-   ├── .reasonix/skills/            the site control plane, generated (ADR 0001)
+   ├── .agents/skills/              the site control plane, generated (ADR 0001, ADR 0038)
    ├── harness/                     the generator, a git repository
    │   ├── harness/                 fifteen Python modules, all of them modules
    │   ├── sources/                 the source of truth for everything generated
@@ -114,10 +114,10 @@ Two runtimes, deliberately different:
 Python is used where the artifact is *management*; bash where the artifact must
 *run anywhere*. A project never needs Python.
 
-The **site root** is a sync target as well as the projects (ADR 0001). Reasonix
-resolves skills from the workspace root, and the owner's workspace is the site,
-so the fleet's own playbooks are generated into `<site>/.reasonix/skills/` and
-not only into the projects.
+The **site root** is a sync target as well as the projects (ADR 0001). The
+orchestrator resolves skills from the workspace root, and the owner's workspace
+is the site, so the fleet's own playbooks are generated into
+`<site>/.agents/skills/` and not only into the projects (ADR 0038).
 
 ---
 
@@ -831,7 +831,7 @@ i18n commands and the packaging all apply unchanged.
 
 The owner's skills are canonical in `.agents/skills/<name>/SKILL.md`, written in
 an agent-agnostic frontmatter. That is the only copy a project carries:
-Reasonix lists `<repo>/.agents/skills` among its project discovery roots
+orchestrators list `<repo>/.agents/skills` among their project discovery roots
 (ADR 0036), so the mirror that used to sit at `.reasonix/skills/<name>/SKILL.md`
 was removed.
 
@@ -891,11 +891,11 @@ still a finding a person decides on.
 External skills are treated as **untrusted input**: they are prompts that would
 otherwise execute with the owner's permissions.
 
-The generator's **own** playbooks are not here. Reasonix resolves skills from the
-workspace root, and the workspace is the site, so `sync`, `doctor` and `distil`
-are the `harness` skill and routing and onboarding are the `fleet` skill,
-generated into `<site>/.reasonix/skills/` from `sources/site/reasonix/` (ADR 0012,
-ADR 0001).
+The generator's **own** playbooks are not here. The orchestrator resolves skills
+from the workspace root, and the workspace is the site, so `sync`, `doctor` and
+`distil` are the `harness` skill and routing and onboarding are the `fleet`
+skill, generated into `<site>/.agents/skills/` from `sources/site/agents/`
+(ADR 0012, ADR 0001, ADR 0038).
 
 ---
 
@@ -961,7 +961,7 @@ This repo is not exempt from its own rules. It gets:
 
 Two things it deliberately does not have. It has **no `.agents/skills/`**: a
 skill in this repository is invisible in the owner's own sessions, because
-Reasonix resolves from the workspace root. And it is **not indexed by `graft`**:
+the orchestrator resolves from the workspace root. And it is **not indexed by `graft`**:
 the projects are what the graph is pointed at, and `doctor` reports the resolved
 binary and index for each.
 

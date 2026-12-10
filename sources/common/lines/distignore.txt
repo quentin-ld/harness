@@ -64,8 +64,6 @@
 .harness
 .phpunit.cache/
 .phpunit.cache
-.reasonix/
-.reasonix
 .sublime/
 .sublime
 .vscode/
@@ -130,7 +128,6 @@ AGENTS.md
 .ignore
 .mcp.json
 .phpactor.json
-reasonix.toml
 
 # --- configuration and metadata ---
 .distignore

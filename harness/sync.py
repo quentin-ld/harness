@@ -192,8 +192,8 @@ def prune_decision(root: Path, dest: str, entry: dict[str, Any]) -> tuple[bool, 
 def _prune_empty_dirs(path: Path, root: Path) -> None:
     """Remove the empty directories a pruned file leaves, never the first one.
 
-    ``.reasonix/skills/<name>/SKILL.md`` leaves two directories once the mirror
-    is gone. The first segment (``.reasonix/``) survives: it is a top-level
+    A pruned file at ``<dir>/<name>/SKILL.md`` leaves two directories once the
+    file is gone. The first segment (``<dir>/``) survives: it is a top-level
     directory the project may use for something else, and a prune that walks up
     into it would eventually remove a directory it never created.
     """
@@ -515,13 +515,13 @@ def _apply_mirror(
 ) -> Action:
     """Regenerate a project file from another file in the same project.
 
-    This is the ``.agents/skills`` -> ``.reasonix/skills`` transform, and the
-    filename decides which of its two halves applies. A skill document is a
-    near-identity, which is why it is validated instead of trusted: a skill whose
-    frontmatter disagrees with its folder is loaded under the wrong name and
-    nobody notices until the agent invokes the wrong playbook. A reference
-    beside it has no frontmatter and is not loaded as a skill — the skill's body
-    opens it on demand — so there is nothing to validate and it is copied.
+    This is the mirror transform, and the filename decides which of its two
+    halves applies. A skill document is a near-identity, which is why it is
+    validated instead of trusted: a skill whose frontmatter disagrees with its
+    folder is loaded under the wrong name and nobody notices until the agent
+    invokes the wrong playbook. A reference beside it has no frontmatter and is
+    not loaded as a skill — the skill's body opens it on demand — so there is
+    nothing to validate and it is copied.
     """
     if Path(source.src).name != SKILL_FILENAME:
         return _write_generated(

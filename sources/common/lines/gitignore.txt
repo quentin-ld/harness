@@ -30,15 +30,6 @@ test-results/
 artifacts/
 **/artifacts/
 
-# The agent mirror, which `harness sync` regenerates from the canonical
-# `.agents/skills/` copy on every run. Local by nature and regenerable, and three
-# projects had written the line out by hand while the rest had not —
-# those then tracked the mirror, because a regenerated file that is neither
-# ignored nor committed is untracked junk in `git status`, and committing it was
-# what kept the tree clean. The rule belongs with the rest of the harness's local
-# artifacts, which is here.
-.reasonix/
-
 # graft's code graph: a local, regenerable cache the tools refresh before they
 # answer, rebuilt by `bin/harness setup`, and never a commit. It is 7.7 MB in
 # `updatronix` -- measured -- and `graft build` appends this line itself, so the

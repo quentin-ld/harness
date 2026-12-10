@@ -1,14 +1,15 @@
 """The site root as a sync target.
 
-The owner works by opening the **whole WordPress install** as the Reasonix
-workspace, not an individual project. Reasonix resolves project skills from the
-workspace root, so the skills that actually load during real work are the ones
-under ``<site>/.reasonix/skills/``.
+The owner works by opening the **whole WordPress install** as the agent
+workspace, not an individual project. Orchestrators resolve skills from the
+workspace root's discovery roots — ``.agents/skills`` among them (ADR 0036) —
+so the skills that actually load during real work are the ones under
+``<site>/.agents/skills/``.
 
-This was verified, not assumed: a probe skill written to
-``<site>/.reasonix/skills/`` loaded with ``scope: project`` through the
-workspace, while the same file under a project root is invisible from the site
-workspace. Per-project skills are still generated, because a developer who
+This was verified, not assumed: a probe skill written to the workspace root
+loaded with ``scope: project`` through the workspace, while the same file
+under a project root is invisible from the site workspace. Per-project skills
+are still generated, because a developer who
 clones one project alone needs them; but they are not what the owner's own
 sessions load, and building only those would have shipped a harness that never
 runs.
@@ -16,7 +17,7 @@ runs.
 Two further facts that shape this module:
 
 - The pinned skill index is built at launch. A skill written mid-session is
-  loadable but will not appear in the index until Reasonix restarts.
+  loadable but will not appear in the index until the orchestrator restarts.
 - The site root is not a git repository, so anything written there has no
   version control safety net. Everything here is therefore reproducible from
   this repository, which is versioned.
@@ -35,10 +36,10 @@ from harness.sources import ALL, BLOCK, OWNED, SourceFile
 from harness.sync import SyncResult, sync_root
 
 SITE_AGENTS_BLOCK = "site/blocks/AGENTS.site.md"
-FLEET_SKILL = "site/reasonix/fleet/SKILL.md"
-GRAFT_SKILL = "site/reasonix/graft/SKILL.md"
-HARNESS_SKILL = "site/reasonix/harness/SKILL.md"
-GARAGE_SKILL = "site/reasonix/garage/SKILL.md"
+FLEET_SKILL = "site/agents/fleet/SKILL.md"
+GRAFT_SKILL = "site/agents/graft/SKILL.md"
+HARNESS_SKILL = "site/agents/harness/SKILL.md"
+GARAGE_SKILL = "site/agents/garage/SKILL.md"
 DDEV_DOCKERFILE = "site/ddev/web-build/Dockerfile"
 DDEV_NGINX_HARNESS_CONF = "site/ddev/nginx/harness.conf"
 
@@ -63,28 +64,28 @@ def site_sources() -> list[SourceFile]:
         SourceFile(
             klass=OWNED,
             src=FLEET_SKILL,
-            dest=".reasonix/skills/fleet/SKILL.md",
+            dest=".agents/skills/fleet/SKILL.md",
             scope=scope,
             note="routing and onboarding across the fleet",
         ),
         SourceFile(
             klass=OWNED,
             src=HARNESS_SKILL,
-            dest=".reasonix/skills/harness/SKILL.md",
+            dest=".agents/skills/harness/SKILL.md",
             scope=scope,
             note="managing the harness itself",
         ),
         SourceFile(
             klass=OWNED,
             src=GRAFT_SKILL,
-            dest=".reasonix/skills/graft/SKILL.md",
+            dest=".agents/skills/graft/SKILL.md",
             scope=scope,
             note="the code graph: which project's, how to invoke it, when",
         ),
         SourceFile(
             klass=OWNED,
             src=GARAGE_SKILL,
-            dest=".reasonix/skills/garage/SKILL.md",
+            dest=".agents/skills/garage/SKILL.md",
             scope=scope,
             note="one project's visit to the harness: diagnose, upgrade, prove, log",
         ),

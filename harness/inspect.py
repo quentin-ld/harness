@@ -305,8 +305,8 @@ def _package_json_version_is_a_string(project: Project) -> list[Finding]:
 #
 # The set is exactly the four names the path-component filter carried. It is
 # deliberately **not** `_SCSS_SKIP_DIRS` or `_INSTRUCTION_SKIP_DIRS`: each of
-# those is wider (one adds `tests`, `dist`, `release`, `graft`; the other
-# `.reasonix` and `artifacts`) and adopting either would stop this check
+# those is wider (one adds `tests`, `dist`, `release`, `graft`; the other `artifacts`
+# and `graft`) and adopting either would stop this check
 # reporting on directories it reports on today.
 _TEXT_DOMAIN_SKIP_DIRS = frozenset({"vendor", "node_modules", "build", ".cache"})
 
@@ -1443,14 +1443,11 @@ _INSTRUCTION_NAMES = frozenset({"package.json", "composer.json"})
 
 # Pruned while walking, for the reason `_scss_sources` prunes: `node_modules` is
 # tens of thousands of files per project and `vendor` ships READMEs of its own,
-# and a finding in either is one nobody can act on. `.reasonix/` is the mirror
-# `sync` writes from `.agents/`, so both copies would report the same reference
-# and the fix belongs in neither.
+# and a finding in either is one nobody can act on.
 _INSTRUCTION_SKIP_DIRS = frozenset(
     {
         ".git",
         ".cache",
-        ".reasonix",
         "artifacts",
         "build",
         "dist",

@@ -1,10 +1,10 @@
 """Parse, validate and re-emit the skill document format.
 
-One format, two homes. `.agents/skills/` is the canonical, agent-agnostic copy
-committed in a project; `.reasonix/skills/` is what Reasonix actually loads. The
-two are close enough that the transform is nearly an identity, which is exactly
-why it needs to be a tested module rather than a copy-paste step: a "nearly
-identity" transform that is wrong is a silent one.
+One format, one home. `.agents/skills/` is the canonical, agent-agnostic copy
+committed in a project, and it is the copy the orchestrator loads (ADR 0036).
+Parse, validate and re-emit still meet in one module: the emitted form must be
+the canonical one, because a "nearly identity" transform that is wrong is a
+silent one.
 
 The format, verified against the working skills in `~/seo-local-factory`:
 
@@ -126,7 +126,7 @@ class SkillDoc:
                 Problem(
                     "error",
                     f"frontmatter name {self.name!r} does not match folder {folder!r}; "
-                    "Reasonix resolves the skill by folder and would report the wrong name",
+                    "The orchestrator resolves the skill by folder and would report the wrong name",
                 )
             )
         if len(self.description) > DESCRIPTION_MAX:

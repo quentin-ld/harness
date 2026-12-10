@@ -127,11 +127,11 @@ to; splitting the most-used skill breaks the habit it created.
 
 ### Q8 · How do agents get invoked automatically?
 
-R17. Today: Reasonix matches a request against skill descriptions in its pinned
-index. Nothing in the harness routes, and nothing checks that the right agent ran.
+R17. Today: the orchestrator matches a request against skill descriptions in
+its pinned index. Nothing in the harness routes, and nothing checks that the right agent ran.
 
-➡️ Descriptions are the only mechanism Reasonix offers, so the work is making
-them good: a trigger phrase per skill, tested by a golden-task set (AR10). An
+➡️ Descriptions are the only mechanism the orchestrator offers, so the work
+is making them good: a trigger phrase per skill, tested by a golden-task set (AR10). An
 explicit router would be an agent pretending to be the host.
 
 ### Q9 · Is the guardian agent a skill or a tool? *(blocked on Q7)*

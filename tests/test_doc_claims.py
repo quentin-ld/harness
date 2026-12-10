@@ -397,15 +397,15 @@ class SiteSkillClaimsTest(unittest.TestCase):
     """The site control plane's skills, read back from `sources/`.
 
     The skills at the site root are templates like any other, so a fact they
-    state is a fact `sync` renders — and `.reasonix/` is gitignored, so nothing
-    in a project's own tree would notice one going stale. `graft` said "fourteen
+    state is a fact `sync` renders — and the site root is not a git repository,
+    so nothing on disk would notice one going stale. `graft` said "fourteen
     repositories" for two rounds after the fleet was twelve, and the `harness`
     skill said "twenty-two sources" and gave a five-class ownership table where
     `DESIGN.md` gives seven. A count here is a copy of a fact, and a copy drifts;
     these read the source.
     """
 
-    SITE = REPO / "sources/site/reasonix"
+    SITE = REPO / "sources/site/agents"
 
     def flat(self, relative: str) -> str:
         return (self.SITE / relative).read_text(encoding="utf-8")

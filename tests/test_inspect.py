@@ -881,20 +881,20 @@ class TrackedButIgnoredTest(InspectFixture):
         `-f`, because `git add` refuses an ignored path — which is the whole
         point, and how a file comes to be tracked and ignored at once.
         """
-        path = self.write(project, ".reasonix/skills/mutation-testing/SKILL.md", "# local mirror\n")
-        self.write(project, ".gitignore", "node_modules/\n.reasonix/\n")
+        path = self.write(project, ".workspace/skills/mutation-testing/SKILL.md", "# local mirror\n")
+        self.write(project, ".gitignore", "node_modules/\n.workspace/\n")
         self.git(project, "add", ".gitignore")
         if tracked:
-            self.git(project, "add", "-f", ".reasonix")
+            self.git(project, "add", "-f", ".workspace")
         return path
 
     def test_a_tracked_file_the_ignore_rules_exclude_is_reported(self) -> None:
         project = self.repo()
         self.mirror(project, tracked=True)
         (found,) = self.checks(project, "tracked-but-ignored")
-        self.assertIn(".reasonix/skills/mutation-testing/SKILL.md", found.detail)
+        self.assertIn(".workspace/skills/mutation-testing/SKILL.md", found.detail)
         self.assertIn("git rm --cached", found.detail)
-        self.assertEqual(found.where, ".reasonix/skills/mutation-testing/SKILL.md")
+        self.assertEqual(found.where, ".workspace/skills/mutation-testing/SKILL.md")
 
     def test_the_same_file_untracked_is_not_reported(self) -> None:
         # The repair, as a state: on disk, current, and not in the index.
@@ -913,19 +913,19 @@ class TrackedButIgnoredTest(InspectFixture):
         # `doctor` runs in checkouts of every shape, and a directory that is not
         # a repository has no index to disagree with.
         project = self.plugin()
-        self.write(project, ".gitignore", ".reasonix/\n")
-        self.write(project, ".reasonix/skills/x/SKILL.md", "# x\n")
+        self.write(project, ".gitignore", ".workspace/\n")
+        self.write(project, ".workspace/skills/x/SKILL.md", "# x\n")
         self.assertEqual(self.checks(project, "tracked-but-ignored"), [])
 
     def test_the_report_names_how_many_there_are(self) -> None:
         # One finding per project, not twelve: what the reader needs is the rule
         # they broke and the size of the repair.
         project = self.repo()
-        self.write(project, ".gitignore", ".reasonix/\n")
+        self.write(project, ".gitignore", ".workspace/\n")
         for name in ("a", "b", "c", "d"):
-            self.write(project, f".reasonix/skills/{name}/SKILL.md", "# x\n")
+            self.write(project, f".workspace/skills/{name}/SKILL.md", "# x\n")
         self.git(project, "add", ".gitignore")
-        self.git(project, "add", "-f", ".reasonix")
+        self.git(project, "add", "-f", ".workspace")
         (found,) = self.checks(project, "tracked-but-ignored")
         self.assertIn("4 file(s)", found.detail)
         self.assertIn("and 1 more", found.detail)
@@ -1546,14 +1546,6 @@ class ScriptReferenceTest(InspectFixture):
         self.write(self.project, "vendor/pkg/README.md", "npm run zip-theme\n")
         self.write(self.project, "node_modules/pkg/README.md", "npm run zip-theme\n")
         self.assertEqual(self.checks(self.project, "script-reference"), [])
-
-    def test_the_mirror_is_not_read_twice(self) -> None:
-        # `.reasonix/` is generated from `.agents/`, so both copies would report
-        # the same reference and the fix belongs in neither.
-        self.write(self.project, ".agents/skills/qa/SKILL.md", "npm run zip-theme\n")
-        self.write(self.project, ".reasonix/skills/qa/SKILL.md", "npm run zip-theme\n")
-        found = self.checks(self.project, "script-reference")
-        self.assertEqual([f.where for f in found], [".agents/skills/qa/SKILL.md"])
 
     def test_run_script_is_the_same_reference(self) -> None:
         self.write(self.project, "Makefile", "all:\n\tnpm run-script zip-theme\n")

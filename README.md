@@ -30,11 +30,12 @@ python3 -m unittest discover -s tests -t .
 **Projects** — the plugins and themes under `wp-content/`. Generated files land
 in the project and are committed there, so the project stands alone.
 
-**The site root** — the WordPress install itself, which is where the Reasonix
-workspace actually points. Reasonix resolves skills from the workspace root, so
-a skill written into a project is invisible during real work; the fleet control
-plane has to live at the site. This was verified rather than assumed — see
-[ADR 0001](docs/adr/0001-mirror-class-and-site-target.md).
+**The site root** — the WordPress install itself, which is where the owner's
+agent workspace actually points. Orchestrators resolve skills from the workspace
+root, so a skill written into a project is invisible during real work; the
+fleet control plane has to live at the site. This was verified rather than
+assumed — see [ADR 0001](docs/adr/0001-mirror-class-and-site-target.md) and
+[ADR 0038](docs/adr/0038-the-control-plane-is-orchestrator-agnostic.md).
 
 The site root is not a git repository. Everything generated there is
 reproducible from this one, which is.
@@ -47,7 +48,6 @@ reproducible from this one, which is.
 | `bin/check-test-antipatterns.php` | owned | tokenizer scan for assertions that cannot fail |
 | `.githooks/{pre-commit,pre-push,pre-release}` | owned | the three local gates |
 | `.harness/manifest.json` | owned | what the generator owns, with hashes |
-| `.reasonix/skills/<name>/SKILL.md` | mirror | regenerated from `.agents/skills/<name>/SKILL.md` |
 | `AGENTS.md`, `workflow.md` | block | a marked region inside hand-written files |
 | `composer.json`, `package.json` | merge | declared script keys, plus the pinned `@nanonets/graft` devDependency |
 | `.gitignore`, `.distignore` | lines | exclusions appended, never reordered |
@@ -75,8 +75,9 @@ skills.sh HTTP API is the transport. Third-party skills are treated as
 untrusted prompts: quarantined, scanned, and only ever promoted as a distillate
 carrying its provenance.
 
-**Project skills** are hand-written once in `<project>/.agents/skills/` and
-mirrored into `.reasonix/skills/` by the sync. One text, two homes.
+**Project skills** live in `<project>/.agents/skills/` — the project's own,
+plus the fleet skills synced in identical from `sources/skills/` — and that is
+the copy the orchestrator loads (ADR 0036).
 
 ## Why the design looks like this
 

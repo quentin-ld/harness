@@ -6,8 +6,7 @@ The harness already has what a garage needs: a manifest that says what it owns,
 used in, and the record of what came back.
 
 A project enters, is upgraded, and leaves with four proofs. Nothing else
-changes: no site is created, no repository moves, and the mirror stays until its
-replacement is proved.
+changes: no site is created and no repository moves.
 
 ## The four proofs
 
@@ -108,8 +107,9 @@ their declared checkouts and `--all` would write the site copies instead:
   trolinenn-theme
 ```
 
-`--prune` removes the stale `.reasonix` mirrors; a refusal means a file was
-edited after the manifest was written, and a person removes it deliberately.
+`--prune` removes only what the manifest proves the harness wrote and nobody
+edited since; a refusal means a file was edited after the manifest was written,
+and a person removes it deliberately.
 Never use `--all` for this fleet: it resolves the site-root copies for the two
 plugins, which are replicas, not the WPDS checkouts.
 
@@ -165,5 +165,5 @@ zenpress, then updatronix and updatronix-pro together. Their entries are in
   passages. Revisit if the four proofs become error-prone.
 - **`docs check`.** The user-docs spaces exist but carry no pages. The gate waits
   for the first real page.
-- **The other nine projects.** `doctor` reports their unmanaged `.reasonix`
-  mirrors. They enter one at a time; never run a bare `sync --prune`.
+- **The other nine projects.** They enter one at a time; never run a bare
+  `sync --prune`.
