@@ -167,3 +167,39 @@ says why — a missing proof is a finding, not a formatting choice.
 - **Rollback:** revert the toolchain commit in each repo (for holdmywp-theme,
   `git revert 21a29d1`); the replicas undo with
   `git reset --hard <old-tip>`.
+
+### Security sweep and the last Reasonix line — 2026-12-10
+
+- **Scope:** the three decisions the toolchain passage left open, taken on the
+  owner's standing authorization.
+- **Reasonix:** `peashup-maintenance-mode` carried the fleet's last trace — a
+  `.gitignore` whose only line was `.reasonix`. The file went with the line
+  (`9393ca9`, pushed); the release-prep WIP in `peashup-maintenance-mode.php`
+  and `languages/` was left uncommitted where the owner left it.
+- **Audit:** the peashup-ai advisory was not alone — `composer audit --locked`
+  over the twelve found `symfony/filesystem` v8.1.6 (CVE-2026-135803, high)
+  everywhere and `composer/composer` 2.9.3/2.10.3 (six to twelve advisories)
+  in nine. All sit in `packages-dev` behind wp-cli/package-command and
+  infection. Each repo got a lock-only
+  `composer update <affected> --with-all-dependencies` — composer/composer to
+  2.11.4, symfony/filesystem to v8.2.1, pins untouched — and a
+  `chore(security): clear the composer audit advisories` commit: trolinenn
+  `ba692a5` (proved first, solo, so the gate validated the new toolchain
+  before the batch), then updatronix `4e8be5b`, updatronix-pro `3177c59`,
+  zenpress `0d01d37`, peashup-ai-product-manager `838e5ac`, peashup-theme
+  `8a79e4d`, atelierdudome-theme `f0ee145`, basecoat `54a91c0`,
+  basecoat-gp `9dd3201`, holidayinarles-theme `668b468`,
+  le-bal-des-temps-daeli-theme `d8815ee`, holdmywp-theme `5ccbe01` — all
+  pushed green through the pre-push gate.
+- **Notes and scripts:** the two untracked `.agents/notes/` files stay
+  untracked (the doctrine the previous passage enforced); the live
+  checkout's `.agents/scripts/taxonomy-repair.php` stays exactly where it
+  is — the owner's 2026-11-23 taxonomy-repair runbook invokes it by path
+  (`bin/harness wp --user=1 eval 'require ".agents/scripts/…"'`), so it is
+  live tooling, not residue, and its untracked `??` is the honest state.
+- **Reconcile:** the five declared replicas were reset to the new
+  `origin/main`; the `holdmywp.com` live checkout ff-pulled to `5ccbe01`.
+- **Proofs:** `sync --check` `in sync.` bare and for the twelve; `doctor`
+  exit 0; `composer audit --locked` clean in all twelve.
+- **Rollback:** revert the `chore(security)` commit in each repo; the
+  replicas undo with `git reset --hard <old-tip>`.
