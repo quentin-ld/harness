@@ -11,6 +11,8 @@ they were written from.
 | `03-roundtrip-gate.md` | `bin/harness roundtrip`: what drift means, why it is on demand and never a hook, and the recorded runs — 9 subjects clean on the theme, three catalogue cases reported precisely, one reported as silent. |
 | `04-mcp-contract.md` | the editing contract: convert never paste, read with a hash, write by block, refuse on drift, prove with the gates; and the three write paths (MCP, WP-CLI, editor). |
 | `05-optional-gates.md` | the three heavier checks — `block-runner`, `wp-blockmarkup-mcp`, a Playwright recovery-notice test — specified with trigger, cost and placement, wired nowhere; and the Theme Check airgap proof. |
+| `06-qa-review.md` | the QA pass over this round: the seven defects it found and fixed, with tests and recorded runs. |
+| `qa-review.md` | the adversarial review: eleven areas verdict-ed with repro commands, plus the two low findings it fixed. |
 
 ## The two gates, on one line each
 
