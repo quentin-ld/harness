@@ -25,6 +25,7 @@ from unittest import mock
 
 from harness import registry
 from harness.project import Project
+from harness.rollout import Rollout
 
 PLUGIN_MAIN = """<?php
 /**
@@ -149,6 +150,52 @@ class ReplicaScanTest(unittest.TestCase):
     def test_site_copy_is_none_when_the_site_root_is_authoritative(self) -> None:
         project = Project.load(self.project)
         self.assertIsNone(registry.site_copy(project, self.site))
+
+
+class RetirementFilterTest(unittest.TestCase):
+    """ADR 0039 — a retired slug leaves the registry without a report.
+
+    The checkout is still a directory with a `.git` and a readable header, so
+    only the rollout's word takes it out. It must leave as a non-fact rather
+    than as a "skipped" line: `skipped` is for directories that could not be
+    understood, and a retired project is understood perfectly — it is simply
+    no longer managed.
+    """
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name)
+        for slug in ("gone", "live"):
+            root = self.site / "wp-content/plugins" / slug
+            root.mkdir(parents=True)
+            (root / ".git").mkdir()
+            (root / f"{slug}.php").write_text(
+                PLUGIN_MAIN.replace("Fleet", slug.title()), encoding="utf-8"
+            )
+        rollout = Rollout(current=3, stages={3: ()}, retired=("gone",))
+        patch = mock.patch("harness.registry.load_rollout", return_value=rollout)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_retired_slug_is_not_discovered(self) -> None:
+        projects, _ = registry.load_projects(self.site)
+        self.assertEqual([project.slug for project in projects], ["live"])
+
+    def test_a_retired_slug_is_not_reported_as_skipped(self) -> None:
+        # `doctor` gives retirement its own section; `skipped` is the list a
+        # reader treats as "broken or third-party", and a retired client
+        # repository is neither.
+        _, skipped = registry.load_projects(self.site)
+        self.assertEqual(skipped, [])
+
+    def test_the_filter_reads_the_rollout_not_the_caller(self) -> None:
+        # The registry reads the rollout itself so that no caller can forget
+        # to thread the filter through — the seam this exercises is the
+        # module's own import, and `authoritative_roots` with no override
+        # takes the same path `load_projects` does.
+        roots = {root.name for root in registry.authoritative_roots(self.site)}
+        self.assertEqual(roots, {"live"})
 
 
 if __name__ == "__main__":

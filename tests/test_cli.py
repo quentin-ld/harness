@@ -353,6 +353,91 @@ class RolloutGuardTest(CliFixture):
         self.assertNotIn("deferred-one: never synced", out)
 
 
+class RetirementGuardTest(CliFixture):
+    """ADR 0039 — a retired project is refused and reported, never managed.
+
+    Discovery excludes it, so a bare `sync` neither writes it nor reports it
+    as drift; a named run refuses rather than overriding retirement the way it
+    overrides the rollout order; and `doctor` carries a retired section that
+    says what retirement means instead of letting nine checkouts under the
+    site root look like a broken fleet.
+    """
+
+    def retire(self, *slugs: str) -> None:
+        rollout = Rollout(current=3, stages={3: ()}, retired=tuple(slugs))
+        # Two seams, deliberately: the registry reads the rollout for
+        # discovery and the CLI reads it for the guard, and a test that
+        # patched one would be asserting a world the other contradicts.
+        for seam in ("harness.cli.load_rollout", "harness.registry.load_rollout"):
+            patch = mock.patch(seam, return_value=rollout)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_a_bare_sync_writes_nothing_into_a_retired_checkout(self) -> None:
+        gone = self.add_project("gone")
+        self.add_project("live")
+        self.retire("gone")
+        code, _, _ = self.run_cli("sync")
+        self.assertEqual(code, 0)
+        self.assertFalse((gone / "bin/harness").exists())
+
+    def test_a_bare_check_reports_no_drift_for_a_retired_checkout(self) -> None:
+        # `sync --check` is the generator's own pre-commit; a retired project
+        # reported there forever would be a finding nobody may fix.
+        self.add_project("gone")
+        self.retire("gone")
+        self.run_cli("sync", "--site-only")  # the site is never retired
+        code, out, _ = self.run_cli("sync", "--check")
+        self.assertEqual(code, 0)
+        self.assertNotIn("gone", out)
+
+    def test_all_does_not_reach_a_retired_slug(self) -> None:
+        # `--all` overrides the *order*, not retirement: the escape hatch is
+        # for deferrals, and a retired project is not deferred.
+        gone = self.add_project("gone")
+        self.retire("gone")
+        code, _, _ = self.run_cli("sync", "--all")
+        self.assertEqual(code, 0)
+        self.assertFalse((gone / "bin/harness").exists())
+
+    def test_a_named_sync_refuses_a_retired_slug(self) -> None:
+        gone = self.add_project("gone")
+        self.retire("gone")
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli("sync", "--project", "gone")
+        self.assertIn("retired (ADR 0039)", str(caught.exception))
+        self.assertIn("[retired]", str(caught.exception))
+        self.assertFalse((gone / "bin/harness").exists())
+
+    def test_doctor_refuses_a_named_run_for_a_retired_slug(self) -> None:
+        self.add_project("gone")
+        self.retire("gone")
+        with self.assertRaises(SystemExit) as caught:
+            self.run_cli("doctor", "--project", "gone")
+        self.assertIn("retired (ADR 0039)", str(caught.exception))
+
+    def test_projects_names_the_retired_fleet(self) -> None:
+        self.add_project("live")
+        self.retire("gone")
+        _, out, _ = self.run_cli("projects")
+        self.assertIn("1 project(s)", out)
+        self.assertIn("1 retired, not managed (ADR 0039): gone", out)
+
+    def test_doctor_reports_a_retired_section_and_no_findings(self) -> None:
+        self.add_project("gone")
+        self.add_project("live")
+        self.retire("gone")
+        self.run_cli("sync")
+        _, out, _ = self.run_cli("doctor", "--no-replicas")
+        self.assertIn("0 deferred, 1 retired", out)
+        self.assertIn("retired (ADR 0039)", out)
+        self.assertIn("    gone", out)
+        self.assertIn("[retired] in", out)
+        # Retired is its own standing, not a finding and not a silence.
+        self.assertNotIn("gone: never synced", out)
+        self.assertNotIn("gone: ", out.replace("    gone", ""))
+
+
 class DoctorCommandTest(CliFixture):
     def test_reports_a_missing_control_plane(self) -> None:
         self.add_project()

@@ -4,6 +4,12 @@ Per DESIGN.md section 0, ``_harness`` is the single authoritative
 development checkout. The registry therefore reflects what is in it, and any
 other checkout of the same repository is treated as a *replica* to be reported,
 never silently written to.
+
+A slug the rollout has retired is excluded from discovery (ADR 0039): the
+checkout is still a repository on disk, but it is no longer the generator's to
+write, gate or report on, and this is the one place that decides. Retirement
+is read from the rollout rather than threaded through every caller, so no
+call site can forget it; the cost is a second read of a small TOML file.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.project import Project, ProjectError
+from harness.rollout import load as load_rollout
 
 DEFAULT_SITE = Path.home() / "_DDEV" / "_harness"
 CONTENT_SUBDIRS = ("wp-content/plugins", "wp-content/themes")
@@ -69,8 +76,27 @@ def _git(root: Path, *args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def retired_slugs() -> frozenset[str]:
+    """Slugs the rollout has retired from management (ADR 0039).
+
+    Read here rather than passed in by every caller because the registry is
+    the one place that decides what the generator manages, and a caller that
+    forgets to thread a filter through would manage a retired project again
+    without anything noticing. `RolloutError` propagates: a broken rollout
+    file must not degrade into a registry that silently manages everything.
+    """
+    return frozenset(load_rollout().retired)
+
+
 def authoritative_roots(site: Path = DEFAULT_SITE) -> list[Path]:
-    """Git repositories that the owner develops in, sorted for stable output."""
+    """Git repositories that the owner develops in, sorted for stable output.
+
+    A retired slug is skipped the way an ``IGNORED_DIRS`` entry is, but the
+    two mean different things and are not the same list: third-party code was
+    never a project, a retired slug was one and stopped being managed
+    (ADR 0039).
+    """
+    retired = retired_slugs()
     roots: list[Path] = []
     for relative in CONTENT_SUBDIRS:
         parent = site / relative
@@ -78,6 +104,8 @@ def authoritative_roots(site: Path = DEFAULT_SITE) -> list[Path]:
             continue
         for child in sorted(parent.iterdir()):
             if not child.is_dir() or child.name in IGNORED_DIRS:
+                continue
+            if child.name in retired:
                 continue
             if (child / ".git").exists():
                 roots.append(child)

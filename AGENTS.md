@@ -122,6 +122,9 @@ output is wrong, fix the source or the engine.
 
 ## Rollout
 
-Step 2 of `DESIGN.md` is `updatronix` + `updatronix-pro`, and it must be fully
-green before `zenpress` or any theme is touched. Applying the generator to a
-new project early makes the fleet harder to reason about, not easier.
+Step 2 of `DESIGN.md` is `updatronix` + `updatronix-pro`, and it was fully
+green before stage 3 (`zenpress`) started. The themes are retired from
+management (ADR 0039) — the generator neither discovers nor writes them — and
+the next adoption is the scaffolded block theme. Applying the generator to a
+project the rollout has not reached makes the fleet harder to reason about,
+not easier.

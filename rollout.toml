@@ -2,65 +2,56 @@
 #
 # The reason this is a file and not a paragraph: the order was prose, and prose
 # lost. The first `harness sync` with no arguments touched all thirteen
-# projects, which is precisely how a fleet ends up with a fifth maturity tier
-# instead of an aligned one. The generator now refuses to run ahead of this
-# list unless it is told to, explicitly, with `--all`.
+# projects of the pre-retirement fleet, which is precisely how a fleet ends up
+# with a fifth maturity tier instead of an aligned one. The generator now
+# refuses to run ahead of this list unless it is told to, explicitly, with
+# `--all`.
 #
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 5
+current = 3
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
 
+# zenpress closed stage 3 with its whole pre-push green — WPCS and PHPStan
+# clean, ten integration tests passing, and the anti-tautology pair real for
+# a project Infection cannot see (`counterfactual` killing 2 mutations of the
+# 2 executed changed lines). That is the maturity every later adoption is
+# measured against.
 3 = ["zenpress"]
 
-# One theme first, and the reason is in this file's own header: a pattern that
-# is wrong gets repeated ten times if it is not proved once.
+# Stages 4 and 5 are gone. The ten themes the pilot surveyed (eight surviving
+# checkouts) and `peashup-ai-product-manager` are retired from management
+# (ADR 0039): their repositories are untouched where they stand, and the
+# generator no longer discovers, syncs, gates or reports on them.
+# `peashup-maintenance-mode` is deleted rather than retired — it never existed.
 #
-# zenpress closed stage 3 with its whole pre-push green — WPCS and PHPStan clean,
-# ten integration tests passing, Infection deferring because the code is
-# procedural, and `counterfactual` killing 2 mutations of the 2 executed changed
-# lines. That last pair is the point: stage 3's anti-tautology gate is real for a
-# project Infection cannot see, so the mechanism travels.
-#
-# Two themes, chosen for the two shapes the fleet actually has rather than for
-# size. A survey of all ten:
-#
-#   standalone, theme.json, 69 files, 33 classes   holdmywp-theme
-#   child of GeneratePress, 11 files, 0 classes    peashup-theme
-#   child themes, 0 classes                        7 of the 10
-#   standalone                                     3 of the 10
-#   declares a class                               1 of the 10
-#
-# So the dominant shape is a GeneratePress child theme, and the only place
-# classes appear is holdmywp-theme. Piloting one without the other would prove
-# the pattern for a shape most of the fleet does not have. holidayinarles-theme
-# was the first choice and is not: it is a child of Homey, last touched in
-# January, and its toolchain predates the rest.
-# basecoat and basecoat-gp joined the pilot at the owner's request, before the
-# two original pilots were green, and the reason is sound: they are the themes
-# the fleet's own conventions came from. basecoat is the reference for the whole
-# of `workflow.md` and for the command names the merge files carried, and
-# basecoat-gp is the child-theme shape seven of the ten themes have. Onboarding
-# them exercises the migration path against the projects it was designed from
-# rather than against its output.
-#
-# This is the owner overriding the rule above, knowingly. The rule exists so a
-# pattern is not repeated before it is proved; basecoat is where the pattern
-# came from, so it is the one place the order does not have to hold.
-4 = ["holdmywp-theme", "peashup-theme", "basecoat", "basecoat-gp"]
+# The next adoption is the scaffolded block theme (ADR 0040), which joins a new
+# stage below once the scaffold exists. Until then the fleet is the three
+# projects above.
 
-# The other nine, plus the plugin that has not been created yet. They move up
-# only after the pilot is green, which is the same rule as above, one level
-# down.
-5 = [
+[retired]
+# ADR 0039. Removing a slug from this list un-retires it: discovery picks the
+# checkout up again and `sync --check` reports whatever drifted while it was
+# frozen. Nothing else marks retirement — no marker is written into any
+# project, deliberately.
+#
+# `holdmywp-theme` is the highest-risk case: it is the live theme of
+# holdmywp.com, deployed under the directory name `holdmywp`, and its
+# authoritative checkout is the site-root copy. It carries 35
+# WordPress.WP.I18n.TextDomainMismatch findings its own hooks still report
+# (theme-pilot stage 4) — reported to the owner at retirement, not fixed here.
+slugs = [
     "atelierdudome-theme",
     "holidayinarles-theme",
     "le-bal-des-temps-daeli-theme",
     "trolinenn-theme",
-    "peashup-maintenance-mode",
+    "peashup-theme",
+    "basecoat",
+    "basecoat-gp",
+    "holdmywp-theme",
     "peashup-ai-product-manager",
 ]
 
@@ -75,16 +66,9 @@ current = 5
 #
 # Paths are absolute (a leading `~` is expanded); a declared path that is not a
 # git repository, or whose directory name is not the slug, is an error rather
-# than a silent fallback.
+# than a silent fallback. A retired slug may not carry an entry (ADR 0039) —
+# the two that had one dropped it in the same retirement pass.
 [checkouts]
 updatronix = "~/_DDEV/updatronix/wp-content/plugins/updatronix"
 updatronix-pro = "~/_DDEV/updatronix/wp-content/plugins/updatronix-pro"
 zenpress = "~/_DDEV/zenpress/wp-content/plugins/zenpress"
-peashup-ai-product-manager = "~/_DDEV/peashup.com/wp-content/plugins/peashup-ai-product-manager"
-peashup-theme = "~/_DDEV/peashup.com/wp-content/themes/peashup-theme"
-
-# holdmywp-theme is deliberately not declared: its live checkout is
-# holdmywp.com/wp-content/themes/holdmywp, and resolve_checkouts refuses a
-# declared path whose directory name is not the slug (the theme is deployed
-# under the name `holdmywp`, so renaming the checkout would break the site).
-# Until that changes, a named run for holdmywp-theme reads the site-root copy.

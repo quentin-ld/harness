@@ -32,6 +32,12 @@ class Rollout:
     # the site root; this table only redirects an explicit `--project`, which
     # is the deliberate act that names the repository the owner pushes.
     checkouts: dict[str, Path] = field(default_factory=dict)
+    # Slugs retired from management (ADR 0039): not discovered, not synced,
+    # not gated, not reported on. The repositories stay where they are with
+    # the toolchain they carry, and un-retiring is removing the slug. The
+    # table lives here because this is the one file retirement can change
+    # without writing into a project.
+    retired: tuple[str, ...] = ()
 
     @property
     def adopted(self) -> tuple[str, ...]:
@@ -52,6 +58,12 @@ class Rollout:
         return tuple(slugs)
 
     def covers(self, slug: str) -> bool:
+        # A retired slug is refused before the unscheduled rule is reached:
+        # retirement is a declaration about a project the generator knows, not
+        # the absence of one, so "nobody scheduled it" must not un-retire it
+        # (ADR 0039).
+        if slug in self.retired:
+            return False
         if slug in self.pending:
             return False
         # A project nobody scheduled is not blocked: new work should not need a
@@ -87,7 +99,29 @@ def load(path: Path = ROLLOUT_FILE) -> Rollout:
     if stages and current not in stages and any(s < current for s in stages):
         raise RolloutError(f"{path}: 'current' = {current} names no stage")
 
+    # Retirement (ADR 0039). A retired slug is excluded from discovery,
+    # refused by a named run, and reported by `doctor` with its own standing;
+    # it can never also be scheduled, and it can never also carry a declared
+    # checkout — a path for a project nobody may write is a stale declaration.
+    raw_retired = data.get("retired") or {}
+    if not isinstance(raw_retired, dict):
+        raise RolloutError(f"{path}: 'retired' must be a table with a 'slugs' list")
+    retired_list = raw_retired.get("slugs") or []
+    if not isinstance(retired_list, list) or not all(
+        isinstance(s, str) and s for s in retired_list
+    ):
+        raise RolloutError(f"{path}: retired 'slugs' must be a list of slugs")
+    retired = tuple(retired_list)
     known = {slug for slugs in stages.values() for slug in slugs}
+    also_scheduled = known.intersection(retired)
+    if also_scheduled:
+        raise RolloutError(
+            f"{path}: {', '.join(sorted(also_scheduled))} is retired and "
+            "scheduled — a project is either managed or retired"
+        )
+    if len(retired) != len(set(retired)):
+        raise RolloutError(f"{path}: 'slugs' names a retired project twice")
+
     checkouts: dict[str, Path] = {}
     raw_checkouts = data.get("checkouts") or {}
     if not isinstance(raw_checkouts, dict):
@@ -98,10 +132,14 @@ def load(path: Path = ROLLOUT_FILE) -> Rollout:
         target = Path(value).expanduser()
         if not target.is_absolute():
             raise RolloutError(f"{path}: checkout for `{slug}` must be absolute")
+        if slug in retired:
+            raise RolloutError(
+                f"{path}: checkout for `{slug}`, which is retired (ADR 0039)"
+            )
         if slug not in known:
             raise RolloutError(
                 f"{path}: checkout for `{slug}`, which no stage names"
             )
         checkouts[slug] = target
 
-    return Rollout(current=current, stages=stages, checkouts=checkouts)
+    return Rollout(current=current, stages=stages, checkouts=checkouts, retired=retired)

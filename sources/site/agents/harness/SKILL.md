@@ -107,6 +107,12 @@ nor a hostile one becomes a skill by accident.
 ## Rollout
 
 `DESIGN.md` section 10 fixes the order: the generator, then `updatronix` and
-`updatronix-pro`, then `zenpress`, then the themes. A later stage never starts
-while an earlier one is red. Applying the generator fleet-wide early is how a
-project ends up with a fifth maturity tier instead of an aligned one.
+`updatronix-pro`, then `zenpress`. A later stage never starts while an earlier
+one is red. Applying the generator fleet-wide early is how a project ends up
+with a fifth maturity tier instead of an aligned one.
+
+The themes are retired from management (ADR 0039): their slugs sit in
+`rollout.toml`'s `[retired]` table, the generator neither discovers nor writes
+them, and `doctor` reports them in their own section. Un-retiring is removing
+the slug — an owner's decision. The next adoption is the scaffolded block
+theme.

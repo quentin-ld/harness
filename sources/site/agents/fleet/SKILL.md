@@ -18,16 +18,26 @@ If the request does not name a project and the paths do not make it obvious,
 **ask once**. A single question costs a line; a change applied to the wrong
 plugin costs a rollback.
 
-Watch for near-duplicates. Several themes are checked out in more than one
-site, and the directory name is not the identity:
+A slug the rollout has retired is **not** in that table and not managed: its
+checkout is still on disk under this site root — `holdmywp-theme`, `basecoat`
+and seven more themes, plus a plugin, all of them live client projects — and
+the generator neither writes, gates nor reports on them. Do not edit a retired
+repository on the generator's behalf; `./bin/harness doctor` names the retired
+list, and un-retiring one is the owner's decision, not an agent's.
+
+Watch for near-duplicates. The directory name is not the identity: a managed
+project can be checked out in more than one place — `updatronix` lives in this
+site's `wp-content/plugins/` and in its own DDEV site — and only one copy is
+authoritative:
 
 | what you see | what it actually is |
 |---|---|
-| `wp-content/themes/homey-child` | the `holidayinarles-theme` repository |
-| `wp-content/themes/holdmywp` in another site | the same `holdmywp-theme` repository |
+| `~/_DDEV/updatronix/wp-content/plugins/updatronix` | the `updatronix` repository, its declared checkout |
+| `wp-content/plugins/updatronix` here | the same repository, the generator's authoritative copy |
 
-**Only `~/_DDEV/_harness` is authoritative.** If you notice a second checkout of
-the same repository, say so and stop — do not edit both. `./bin/harness doctor`
+**Only `~/_DDEV/_harness` is authoritative** for a bare run; `sync --project`
+is what reaches a declared checkout. If you notice a second checkout of the
+same repository, say so and stop — do not edit both. `./bin/harness doctor`
 lists them.
 
 ## 2 · Onboard before you edit

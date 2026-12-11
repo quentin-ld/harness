@@ -19,7 +19,7 @@ the bug.
 
 | section | decided by |
 |---|---|
-| 0 the constraint that shapes everything | ADR 0007 |
+| 0 the constraint that shapes everything | ADR 0007, 0039 |
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
@@ -29,7 +29,7 @@ the bug.
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
 | 8 documentation mirrors | ADR 0012 |
 | 9 the harness harnesses itself | ADR 0011, 0012 |
-| 10 rollout | ADR 0001, 0002 |
+| 10 rollout | ADR 0001, 0002, 0039 |
 
 ---
 
@@ -73,6 +73,19 @@ writing the site root, `doctor` keeps reporting the other checkout as a replica,
 and a declared path that is missing or names a different slug is an error rather
 than a silent fallback.
 
+**Retirement is from management, not existence.** A project leaves the fleet by
+an entry in `rollout.toml`'s `[retired]` table (ADR 0039) — the one file
+retirement can change without writing into a project. Discovery stops picking
+the checkout up, `sync` refuses it by name, the generator's gates stop holding
+it, and `doctor` and `projects` report it in their own retired section with one
+sentence a reader can act on — never as a finding, never as a broken replica.
+Nothing is written into a retired repository: no marker, no strip, no hook
+unwiring. The toolchain it carries stays in place and works standalone, which
+is this section's own guarantee, and un-retiring is removing the slug from the
+table. `holdmywp-theme` is the case the mechanism was shaped around: the live
+theme of holdmywp.com, deployed under the name `holdmywp`, retired with zero
+changes to its repository.
+
 The repository obeys the constraint on itself too. It lives **inside** the site
 it generates (ADR 0007) so that one workspace holds the generator, the site and
 every project, and nothing outside `~/_DDEV/_harness` is needed to work on the
@@ -92,7 +105,7 @@ fleet.
    │   ├── mirrors/                 the upstream documentation mirrors (§8)
    │   ├── docs/adr/                the decision log
    │   └── rollout.toml             the adoption order, enforced (§10)
-   └── wp-content/plugins|themes/   twelve project repositories
+   └── wp-content/plugins|themes/   three project repositories
        ├── bin/harness              generated runtime, bash, no deps
        ├── .harness/manifest.json   what the generator owns + content hashes
        ├── .agents/                 canonical skills, docs, notes, tasks
@@ -320,7 +333,7 @@ directory. The public row adds the tested version and the live downloads count.
 **The skeleton and the seeds are the same contract.** `README.skeleton.md`
 starts with the H1, the banner and the badge row; `LICENSE.gpl2` and
 `readme-txt.skeleton.txt` are seeded once. Editing the skeleton does not touch
-the twelve existing READMEs — a `seed` is written once, then the project's — so
+the existing READMEs — a `seed` is written once, then the project's — so
 the fleet was normalised in its own commits.
 
 **Absent is not a finding, with one exception.** A project that declares nothing
@@ -335,7 +348,7 @@ and now declare it.
 It sits in the runtime rather than only in the generator because a push is gated
 in the project, and no project may depend on this repository (§0). The
 generator's own `readme check` stays, and reports: it is the owner's fleet-wide
-view, over twelve projects at once.
+view, over every project at once.
 
 Hooks are bash, not Husky: Husky needs `node_modules` in every repo, and the
 project toolchain lives inside DDEV. `.githooks/` is committed and works for a
@@ -853,9 +866,9 @@ where the guide's 100k tokens would otherwise land on every turn.
 `mirrors/tools/build_style_guide_references.py`, which maps each page by the URL
 path on its `**Source:**` line — never by page order — and exits non-zero on a
 page it cannot place, because a short rebuild must not look complete. A rebuild
-therefore changes thirteen projects, so a test asserts the checked-in files are
-byte-identical to a fresh build: a hand-edited reference is a failure, and an
-upstream revision cannot reach the fleet unseen.
+therefore changes every project in the fleet, so a test asserts the checked-in
+files are byte-identical to a fresh build: a hand-edited reference is a failure,
+and an upstream revision cannot reach the fleet unseen.
 
 Third-party skills from skills.sh never land in a project directly:
 
@@ -984,38 +997,46 @@ A generator that is not tested generates untested projects.
 
 ## 10. Rollout
 
-The adoption order is **`rollout.toml`, and the generator enforces it** (ADR 0002).
-It is a file rather than a paragraph because the order was prose, and the prose
-lost: the first `harness sync` with no arguments touched all thirteen projects.
+The adoption order is **`rollout.toml`, and the generator enforces it** (ADR
+0002). It is a file rather than a paragraph because the order was prose, and the
+prose lost: the first `harness sync` with no arguments touched all thirteen
+projects of the pre-retirement fleet.
 
 | stage | scope |
 |---|---|
 | 1 | this repo: generator, runtime, tests, own harness |
 | 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, retire LocalWP) |
 | 3 | `zenpress` |
-| 4 | `holdmywp-theme`, `peashup-theme`, `basecoat`, `basecoat-gp` — the pilot, one per shape |
-| 5 | the remaining four themes and `peashup-ai-product-manager`, then `peashup-maintenance-mode` when it exists |
+
+Stages 4 and 5 — the theme pilot and the themes plus
+`peashup-ai-product-manager` it had not reached — are **retired, not pending**
+(ADR 0039). Their slugs live in the same file's `[retired]` table, their
+repositories stay untouched where they stand — `holdmywp-theme` above all, the
+live theme of holdmywp.com — and the generator neither discovers, writes, gates
+nor reports on them. `peashup-maintenance-mode`, which never existed, is
+deleted rather than retired. The next adoption is the scaffolded block theme
+(ADR 0040), which joins a new stage once the scaffold has written it.
 
 ```bash
-$ cat rollout.toml | head -12      # current = 5
-$ ./bin/harness sync               # defers anything past `current`, and says how many
+$ head -8 rollout.toml               # current = 3
+$ ./bin/harness sync                 # defers anything past `current`, and says how many
 ```
 
 - `sync` with no arguments syncs only the projects up to `current`, plus the site
   control plane, and reports on stderr how many it deferred.
 - `--project <slug>` overrides the order, because naming a project is a
   deliberate act. `--all` overrides it entirely, so the escape hatch is a
-  decision rather than an accident.
-- A slug that appears in **no** stage is not blocked: new work must not need a
-  rollout edit before it can use the harness. Only a deliberate deferral stops a
-  sync.
+  decision rather than an accident. Neither reaches a retired slug: retirement
+  is a declaration, not a deferral, and a named run against one is an error
+  that says how to un-retire.
+- A slug that appears in **no** stage and in no `[retired]` entry is not blocked:
+  new work must not need a rollout edit before it can use the harness. Only a
+  deliberate deferral stops a sync.
 
-Stage 4 was widened by the owner — `basecoat` and `basecoat-gp` joined the pilot
-before the two original pilots were green, because they are the themes the
-fleet's own conventions came from. The rule the order exists for is that a
-pattern is proved once before it is repeated ten times, and those two are where
-the pattern came from.
-
-Nothing in a later stage blocks an earlier one, and stage 2 must be fully green
-before stage 3 starts. That is what keeps this from becoming a fifth maturity
-tier.
+The stage-4 pilot happened and is history. It was widened by the owner —
+`basecoat` and `basecoat-gp` joined before the two original pilots were green,
+because they are the themes the fleet's own conventions came from — and what it
+cost and found is recorded in `docs/theme-pilot-stage-4.md`, and reversed where
+it was wrong (ADR 0009). Nothing in a later stage blocks an earlier one, and
+stage 2 was fully green before stage 3 started. That is what keeps this from
+becoming a fifth maturity tier.

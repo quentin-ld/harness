@@ -63,6 +63,28 @@ def _select(projects: list[Project], names: list[str] | None) -> list[Project]:
     return chosen
 
 
+def _refuse_retired(names: list[str] | None, rollout) -> None:
+    """A named run refuses a retired slug (ADR 0039).
+
+    Naming a project is the deliberate act that overrides the rollout order;
+    naming a retired one would override retirement itself, so it is an error
+    that says how to un-retire, rather than a silent write into a repository
+    the generator has stopped managing.
+    """
+    if not names:
+        return
+    wanted = {
+        part for entry in names for part in entry.replace(",", " ").split() if part
+    }
+    retired = wanted.intersection(rollout.retired)
+    if retired:
+        raise SystemExit(
+            f"error: {', '.join(sorted(retired))} is retired (ADR 0039) — not "
+            "synced, not gated, not reported on. Remove its slug from "
+            "[retired] in rollout.toml to manage it again."
+        )
+
+
 def cmd_docs_find(args: argparse.Namespace) -> int:
     """Ranked excerpts with line references — DESIGN.md section 8.
 
@@ -139,6 +161,7 @@ def cmd_readme_check(args: argparse.Namespace) -> int:
 
 
 def cmd_projects(args: argparse.Namespace) -> int:
+    rollout = load_rollout()
     projects, skipped = load_projects(Path(args.site))
     if args.json:
         print(
@@ -169,6 +192,14 @@ def cmd_projects(args: argparse.Namespace) -> int:
             f"domain={project.text_domain:<22} php>={project.php_min or '?':<5} "
             f"{project.commit or '-'}"
         )
+    if rollout.retired:
+        # A retired checkout is still a directory under the site root an agent
+        # can walk into, so `projects` is the one command that must say the
+        # fleet is smaller than the filesystem (ADR 0039).
+        print(
+            f"  {len(rollout.retired)} retired, not managed (ADR 0039): "
+            f"{', '.join(rollout.retired)}"
+        )
     for line in skipped:
         print(f"  skipped: {line}")
     return EXIT_OK
@@ -181,6 +212,10 @@ def cmd_sync(args: argparse.Namespace) -> int:
     all_projects, skipped = discovery
 
     if args.project:
+        # A retired slug is refused before `_select` reports it as unknown:
+        # "unknown" is not the truth about a project the generator retired on
+        # purpose, and the message has to say how to un-retire (ADR 0039).
+        _refuse_retired(args.project, rollout)
         projects = _select(all_projects, args.project)
         # A named run is the deliberate act: it must reach the checkout the
         # owner pushes, not the site-root copy. A bare run keeps writing the
@@ -362,6 +397,9 @@ def _tail(text: str, lines: int) -> list[str]:
 def cmd_doctor(args: argparse.Namespace) -> int:
     site = Path(args.site)
     rollout = load_rollout()
+    # Before `_select` reports a retired slug as unknown: the refusal names the
+    # ADR and the un-retire, which "unknown project" cannot (ADR 0039).
+    _refuse_retired(args.project, rollout)
     projects, skipped = load_projects(site)
     projects = _select(projects, args.project)
     if args.project:
@@ -462,8 +500,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             )
 
     print(
-        f"wp-harness doctor — {len(adopted)} adopted, {len(deferred)} deferred "
-        f"· rollout stage {rollout.current}"
+        f"wp-harness doctor — {len(adopted)} adopted, {len(deferred)} deferred, "
+        f"{len(rollout.retired)} retired · rollout stage {rollout.current}"
     )
     for project in projects:
         print(f"  {project.slug} authoritative: {project.root}")
@@ -478,6 +516,22 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(
             f"  deferred (stages {', '.join(str(s) for s in stages)}): "
             f"{', '.join(p.slug for p in deferred)}"
+        )
+    # The retired half of the truth (ADR 0039): these checkouts are still on
+    # disk under this site root, nothing reports on them any more, and a
+    # reader who wonders why `projects` shows three projects over a
+    # `wp-content` full of repositories finds the answer here — one line each,
+    # never a finding, never a broken replica.
+    if rollout.retired:
+        print(
+            "  retired (ADR 0039): not synced, not gated, not reported on; the"
+        )
+        print("  toolchain each one carries stays in place and works standalone.")
+        for slug in rollout.retired:
+            print(f"    {slug}")
+        print(
+            "  un-retire a project by removing its slug from [retired] in"
+            " rollout.toml."
         )
     return EXIT_OK
 

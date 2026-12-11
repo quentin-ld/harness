@@ -81,6 +81,42 @@ class LoadTest(unittest.TestCase):
                 )
             )
 
+    def test_reads_a_retired_table(self) -> None:
+        rollout = load(
+            self.write('current = 2\n[stages]\n2 = ["a"]\n[retired]\nslugs = ["gone"]\n')
+        )
+        self.assertEqual(rollout.retired, ("gone",))
+
+    def test_a_retired_slug_that_is_also_scheduled_raises(self) -> None:
+        # A project is either managed or retired. Both at once would make
+        # `covers` say no while `stage_of` says stage 2, and the two answers
+        # are what the whole enforcement reads.
+        with self.assertRaises(RolloutError):
+            load(
+                self.write('current = 2\n[stages]\n2 = ["a"]\n[retired]\nslugs = ["a"]\n')
+            )
+
+    def test_a_checkout_declared_for_a_retired_slug_raises(self) -> None:
+        # A declared path is the checkout a named run writes; a retired project
+        # has no named run, so the entry is a stale declaration rather than a
+        # dormant one (ADR 0039).
+        with self.assertRaises(RolloutError):
+            load(
+                self.write(
+                    'current = 2\n[stages]\n2 = ["a"]\n[retired]\nslugs = ["gone"]\n'
+                    '[checkouts]\ngone = "/tmp/gone"\n'
+                )
+            )
+
+    def test_a_retired_slug_listed_twice_raises(self) -> None:
+        with self.assertRaises(RolloutError):
+            load(
+                self.write(
+                    'current = 2\n[stages]\n2 = ["a"]\n'
+                    '[retired]\nslugs = ["gone", "gone"]\n'
+                )
+            )
+
     def test_the_real_file_parses(self) -> None:
         rollout = load()
         self.assertGreaterEqual(rollout.current, 1)
@@ -102,6 +138,36 @@ class LoadTest(unittest.TestCase):
             load().stages.get(2), ("updatronix", "updatronix-pro")
         )
 
+    def test_the_real_file_retires_the_legacy_fleet(self) -> None:
+        # ADR 0039. The retired list is the decision, so it is pinned the way
+        # stage 2 is: the eight surviving theme checkouts plus the plugin the
+        # owner's fleet list no longer names. A rename in this list is a
+        # decision, not a correction.
+        self.assertEqual(
+            set(load().retired),
+            {
+                "atelierdudome-theme",
+                "holidayinarles-theme",
+                "le-bal-des-temps-daeli-theme",
+                "trolinenn-theme",
+                "peashup-theme",
+                "basecoat",
+                "basecoat-gp",
+                "holdmywp-theme",
+                "peashup-ai-product-manager",
+            },
+        )
+
+    def test_a_retired_slug_is_never_covered_and_never_staged(self) -> None:
+        # `covers` refuses before the unscheduled rule, and `stage_of` answers
+        # `None`, so no report can call a retired project staged — the two
+        # answers the replica report and the sync guard read.
+        rollout = load()
+        for slug in rollout.retired:
+            with self.subTest(slug=slug):
+                self.assertFalse(rollout.covers(slug))
+                self.assertIsNone(rollout.stage_of(slug))
+
     def test_the_stages_are_contiguous(self) -> None:
         # A gap means a stage nobody can reach, which reads as a typo rather
         # than an intention.
@@ -111,6 +177,7 @@ class LoadTest(unittest.TestCase):
     def test_no_slug_appears_twice(self) -> None:
         rollout = load()
         everything = [slug for slugs in rollout.stages.values() for slug in slugs]
+        everything.extend(rollout.retired)
         self.assertEqual(len(everything), len(set(everything)))
 
     def test_every_declared_stage_is_at_or_after_one(self) -> None:
@@ -140,6 +207,15 @@ class SemanticsTest(unittest.TestCase):
         # New work must not need a rollout edit before it can use the harness.
         # Only a deliberate deferral stops a sync.
         self.assertTrue(self.rollout.covers("brand-new"))
+
+    def test_a_retired_project_is_never_covered(self) -> None:
+        # Retirement is a declaration about a project the generator knows, so
+        # the unscheduled rule must not un-retire it (ADR 0039).
+        rollout = Rollout(
+            current=2, stages={2: ("ready",)}, retired=("gone",)
+        )
+        self.assertFalse(rollout.covers("gone"))
+        self.assertIsNone(rollout.stage_of("gone"))
 
     def test_stage_of_reports_the_stage_or_none(self) -> None:
         self.assertEqual(self.rollout.stage_of("ready"), 2)

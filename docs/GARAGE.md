@@ -100,12 +100,12 @@ every project explicitly, because `updatronix` and `updatronix-pro` live in
 their declared checkouts and `--all` would write the site copies instead:
 
 ```bash
-./bin/harness sync --prune --project \
-  peashup-ai-product-manager updatronix updatronix-pro zenpress \
-  atelierdudome-theme basecoat basecoat-gp holdmywp-theme \
-  holidayinarles-theme le-bal-des-temps-daeli-theme peashup-theme \
-  trolinenn-theme
+./bin/harness sync --prune --project updatronix updatronix-pro zenpress
 ```
+
+The names are the managed fleet. The nine retired slugs (ADR 0039) are refused
+by name with the un-retire sentence, so a retired repository cannot be written
+by a list that has gone stale.
 
 `--prune` removes only what the manifest proves the harness wrote and nobody
 edited since; a refusal means a file was edited after the manifest was written,

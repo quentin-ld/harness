@@ -885,6 +885,18 @@ class SourceShipsSomewhereTest(unittest.TestCase):
             manifests.append(files if isinstance(files, dict) else {})
         return manifests
 
+    def parked_kinds(self) -> set[str]:
+        """Project kinds the registry currently holds no project of.
+
+        A source scoped to a kind the fleet has none of ships nowhere, and
+        that is the one legitimate way to ship nowhere: ADR 0039 retired the
+        themes, and ADR 0040's scaffolded theme is what brings them back. A
+        *condition* that never holds is still a finding — this carve-out is
+        about scope, which is a decision, not about a condition, which can rot
+        silently.
+        """
+        return {ALL} | {project.kind for project in self.projects}
+
     def test_every_source_is_selected_by_at_least_one_project(self) -> None:
         if not self.projects:
             self.skipTest(
@@ -894,17 +906,21 @@ class SourceShipsSomewhereTest(unittest.TestCase):
         reached: set[str] = set()
         for project in self.projects:
             reached.update(source.dest for source in for_project(project))
+        kinds = self.parked_kinds()
         missing = sorted(
             f"{source.src} -> {source.dest}"
             for source in SOURCES
             if source.dest not in reached
+            and set(source.scope) - kinds
         )
         self.assertEqual(
             missing,
             [],
             "no project in the registry receives these templates, so they ship "
             "nowhere -- and no validation in sources.py would say so: a source "
-            "with a false condition is a legal source",
+            "with a false condition is a legal source. Sources scoped to a "
+            "kind the fleet has no project of are exempt (ADR 0039 retired the "
+            "themes; the scaffolded theme of ADR 0040 un-parks them)",
         )
 
     def test_every_source_appears_in_at_least_one_manifest(self) -> None:
@@ -915,16 +931,20 @@ class SourceShipsSomewhereTest(unittest.TestCase):
             )
         manifests = self.fleet_manifests()
         self.assertTrue(manifests, "no project carries a .harness/manifest.json")
+        kinds = self.parked_kinds()
         missing = sorted(
             f"{source.src} -> {source.dest}"
             for source in SOURCES
             if not any(source.dest in manifest for manifest in manifests)
+            and set(source.scope) - kinds
         )
         self.assertEqual(
             missing,
             [],
             "these templates are declared in sources.py and no project's "
-            "manifest records ever writing where they go",
+            "manifest records ever writing where they go. Sources scoped to a "
+            "kind the fleet has no project of are exempt (ADR 0039 retired the "
+            "themes; the scaffolded theme of ADR 0040 un-parks them)",
         )
 
 
