@@ -159,6 +159,14 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__check-block-validity.mjs",
+        dest="bin/check-block-validity.mjs",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="the editor's save() comparison via the installed site's own dist scripts under jsdom (ADR 0054)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-contrast.php",
         dest="bin/check-contrast.php",
         scope=_scopes(THEME),

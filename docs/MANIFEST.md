@@ -52,7 +52,7 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Thirty-six sources, plus every skill under `sources/skills/` (twenty-two today). The
+Thirty-seven sources, plus every skill under `sources/skills/` (twenty-two today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
 
@@ -69,6 +69,7 @@ records: a plugin carries a test layer and a theme does not.
 | owned | `bin/check-block-markup.php` | all | the files decide, never the shape |
 | owned | `bin/check-block-roundtrip.php` | all | on demand; never a hook |
 | owned | `bin/blocks-catalog.php` | all | the live registry as JSON; `.cache/`, never shipped (ADR 0053) |
+| owned | `bin/check-block-validity.mjs` | all | the editor's save() comparison; on demand, never a hook (ADR 0054) |
 | owned | `bin/check-contrast.php` | theme | `theme-block` shape |
 | owned | `.stylelintrc.json` | theme | `theme-block` shape; extends `@wordpress/stylelint-config` |
 | owned | `.config/stylelint/nesting.css` | theme | `theme-block` shape; the committed nesting fixture |

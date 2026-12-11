@@ -717,6 +717,27 @@ cmd_blocks() {
 	run wp eval-file bin/blocks-catalog.php "$@"
 }
 
+# The editor's own comparison, on demand: each block's save() is re-run over
+# the parsed attributes and diffed against the stored markup, which is the one
+# validator that can say "this block would open with a recovery notice". The
+# round-trip gate proves content survives the PHP parser; this one proves the
+# editor agrees with what is stored. The engine is the installed site's own
+# dist scripts under jsdom -- nothing installed, pinned or vendored, and a
+# theme checked against one WordPress is checked by that WordPress's save()
+# functions. Never a hook: it needs a Node process and a DOM, a project with
+# no site above it skips with a sentence, and a hook that is a no-op on the
+# projects that most need their suite is worse than an honest command.
+cmd_validate() {
+	step "Block validity (the editor's save() comparison)"
+	local node_bin
+	node_bin="$(command -v node || true)"
+	if [[ -z "$node_bin" ]]; then
+		info "node is absent from this machine; the validity gate reports nothing."
+		return 0
+	fi
+	run node bin/check-block-validity.mjs "$@"
+}
+
 # WCAG AA contrast per style variation. A report, never a failure: an advisory
 # budget that blocks is a lint gate wearing a budget's name.
 cmd_contrast() {
@@ -4818,6 +4839,14 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                design-slice work -> .cache/blocks-catalog.json;
                                --stdout prints it instead. On demand, never a
                                hook -- it needs WordPress
+  bin/harness validate [<files…>]
+                               the editor's own save() comparison: the
+                               installed site's block library is loaded under
+                               jsdom and every block in templates/, parts/ and
+                               patterns/ is checked the way the editor checks
+                               it. 0 = no invalid block. On demand, never a
+                               hook -- it needs node and a site above the
+                               project, and skips with a sentence otherwise
   bin/harness contrast          WCAG AA contrast per style variation; a report
   bin/harness themecheck        Theme Check, soft -- findings print, never blocks
   bin/harness prose [--base=<ref>]
@@ -4879,6 +4908,7 @@ main() {
 	markup) cmd_markup "$@" ;;
 	roundtrip) cmd_roundtrip "$@" ;;
 	blocks) cmd_blocks "$@" ;;
+	validate) cmd_validate "$@" ;;
 	contrast) cmd_contrast ;;
 	themecheck) cmd_themecheck ;;
 	test:js) cmd_test_js ;;

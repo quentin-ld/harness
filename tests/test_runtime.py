@@ -277,6 +277,24 @@ class RuntimeTemplateTest(unittest.TestCase):
             body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
             self.assertNotIn("roundtrip", body, f"{hook} must not run the round-trip gate")
 
+    def test_the_validity_gate_is_reachable_and_never_a_hook(self) -> None:
+        # ADR 0054: `bin/harness validate` runs the editor's own save()
+        # comparison, on demand. It needs no WordPress bootstrap -- it loads
+        # the installed site's own dist scripts under jsdom -- but it needs a
+        # Node process and a DOM, and the placement rule is the one the
+        # round-trip gate set: a command a person runs before writing or
+        # releasing content, never a hook a budget has to explain. A project
+        # with no site above it skips with a sentence, and a gate wired into
+        # `pre-push` would be a no-op on exactly the plugins that most need
+        # their own suite -- which is worse than an honest on-demand command.
+        self.assertIn("cmd_validate() {", self.text)
+        self.assertIn("\tvalidate) cmd_validate \"$@\" ;;", self.text)
+        self.assertIn("bin/harness validate", self.text)
+        for hook in ("pre-commit", "pre-push", "pre-release"):
+            body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            self.assertNotIn("cmd_validate", body, f"{hook} must not run the validity gate")
+            self.assertNotIn("check-block-validity", body, f"{hook} must not run the validity gate")
+
     def test_theme_check_installs_the_plugin_that_carries_the_command(self) -> None:
         # wp-cli/theme-check is gone -- its repository answers 404 -- and the
         # command lives in the WordPress.org Theme Check plugin, whose CLI

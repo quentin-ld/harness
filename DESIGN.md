@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049, 0053 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049, 0053, 0054 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020, 0048 |
@@ -337,12 +337,12 @@ stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
 fallback to external files, and accepting that trade is an owner's decision,
 not a push's verdict).
 
-**Three heavier checks are specification, not gates** (ADR 0049). The editor's
-own validator (`block-runner`), a verified-markup database for agents
-(`wp-blockmarkup-mcp`) and a browser assertion that no recovery notice appears
-each buy a guarantee these stages cannot, and each costs a toolchain the fleet
-does not carry — a pinned Gutenberg, a second MCP process, or a browser. They
-are written down with their trigger and cost in `docs/ai-blocks/05-optional-gates.md`
+**Two heavier checks are specification, not gates** (ADR 0049, amended by
+ADR 0054). A verified-markup database for agents (`wp-blockmarkup-mcp`) and a
+browser assertion that no recovery notice appears each buy a guarantee these
+stages cannot, and each costs a toolchain the fleet does not carry — a second
+MCP process, or a browser. They are written down with their trigger and cost in
+`docs/ai-blocks/05-optional-gates.md`
 and wired nowhere: no dependency, no stage, no conditional line in a template.
 A project adopts one in its own hook, and its absence is a skip with a sentence.
 
@@ -359,8 +359,23 @@ the structural scan's half of the pair. `docs/ai-blocks/03-roundtrip-gate.md`
 holds the recorded runs and the reason `wp post block *` is not the engine
 (WP-CLI 2.12 does not register it).
 
+**The round-trip has its second half** (ADR 0054). `bin/harness validate`
+performs the comparison only the editor can make: each block's `save()` is
+re-run over the parsed attributes and diffed against the stored markup — the
+test behind "This block contains unexpected or invalid content". The engine is
+the installed site's own `wp-includes/js/dist/` block library, loaded under
+jsdom (a transitive dependency of `@wordpress/scripts`, so nothing is
+installed, pinned or vendored), with the dependency graph read from the site's
+own `script-loader-packages.php`. A theme checked against one WordPress is
+checked by that WordPress's `save()`s, which is what made ADR 0049's cost
+argument fall: the toolchain was never absent, it was a transitive dependency
+nobody had asked a question of. On demand, never a hook — it needs a Node
+process and a DOM, and a project with no site above it skips with a sentence
+rather than failing a push it cannot check. ADR 0049's other two heavy checks
+stay specification.
+
 **Two commands read the site rather than the tree, on the same on-demand
-terms** (ADR 0053). `bin/harness blocks` dumps the live block registry to
+terms** (ADR 0053, 0054). `bin/harness blocks` dumps the live block registry to
 `.cache/blocks-catalog.json` — name, apiVersion, dynamic/static, supports,
 attribute types — because an agent's allowlist and the design-slice work read
 facts of the *installed* WordPress and plugins, not of anyone's memory; the

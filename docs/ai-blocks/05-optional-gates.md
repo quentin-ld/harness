@@ -7,35 +7,36 @@ no Node tool enters a project's gates, and `pre-commit` keeps its 10 s budget.
 ADR 0049 records the "off by default" decision; this document records the
 trigger, the cost and the way back.
 
-## 1. The editor's own validator: `block-runner` / `wp-block-guard`
+## 1. The editor's own validator — shipped, as `bin/harness validate` (ADR 0054)
 
 **What it proves.** The structural scan reads markup for the rules it can see,
 and the round-trip gate asks whether WordPress's parser is lossless. Neither
-runs the block's `save()` function. `humanmade/block-runner` boots a headless
-Gutenberg and diffs each block's `save()` output against the stored markup —
-the same comparison the editor makes in the browser, which is the only
-validator that can say "this block would open with a recovery notice".
+runs the block's `save()` function. `validate` does: it loads the installed
+site's own `wp-includes/js/dist/` block library under jsdom and diffs each
+block's `save()` output against the stored markup — the same comparison the
+editor makes in the browser, which is the only validator that can say "this
+block would open with a recovery notice".
 
-**Why it is off.** It is a Node toolchain against a pinned Gutenberg commit,
-with its own compatibility suite (WP 7.1/7.1.2 at the time of writing). The
-fleet's block theme carries no JavaScript at all (ADR 0042); paying a second
-toolchain for a theme with no `save()` of its own would be the weight without
-the subject. `gcapnias/wp-block-guard` wraps it with a zero-dependency
-delimiter pre-check — useful when the tool is present, irrelevant when it is
-not.
+**What changed to ship it.** ADR 0049 kept this off because `block-runner`
+meant a Node toolchain against a pinned Gutenberg. Three facts moved, all
+measured against the peashup site's WordPress 7.1.5: the `save()`
+implementations are already on disk in `wp-includes/js/dist/` with their
+dependency graph machine-readable beside them; jsdom is a transitive
+dependency of `@wordpress/scripts`, so a theme that ran `npm install` already
+carries the DOM; and loading the site's own dist scripts costs seconds, not
+the tens of seconds a pinned toolchain boots for. Nothing was installed,
+pinned or vendored — the oracle is the site the theme serves.
 
-**Trigger.** A project that ships **custom static blocks** (its own
-`block.json` + `save()`), or a project whose content is written largely by
-models. A zero-JS theme is not that project.
+**Where it runs.** On demand (`bin/harness validate`), never a hook: a
+project with no site above it, no node, or no `npm install` skips with a
+sentence — the rule this document set for a heavy gate. The exit code is the
+verdict: 0 no invalid block, 1 any invalid block, with the editor's
+`validationIssues` printed per block.
 
-**Where it would run.** `pre-push`, never `pre-commit`: a Gutenberg boot is
-tens of seconds. Budget to expect: 30–90 s per run, plus the install.
-
-**Turning it on** means adding it to the project's own `pre-push` extras —
-the hook has one extension point, and a project-owned line is the honest place
-for a project-owned tool. The harness's own rule holds: the project must still
-build and lint without it, so a missing Node tool is a skip with a sentence, not
-a failure.
+**What stays off.** The two sections below are unchanged: the markup database
+MCP and the browser recovery-notice check. The browser check remains the next
+rung — it also catches registration-time failures a parse never reaches, and
+it still costs a browser, an admin session and a site per run.
 
 ## 2. A verified-markup database for agents: `wp-blockmarkup-mcp`
 

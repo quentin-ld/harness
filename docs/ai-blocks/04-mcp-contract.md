@@ -77,10 +77,12 @@ recovery notice. A raw paste skips `save()` validation entirely.
 (`gutenberg-content`, `ai-block-integration`) and `wp-block-development` /
 `wp-block-themes` / `wp-abilities-api` for the work around them.
 
-**Does not get:** an MCP server, a converter, or a Node toolchain. Server-side
-conversion, where a project needs it, is that project's own code — the harness
-gates what it produces and nothing more. `05-optional-gates.md` records the
-heavier, off-by-default options.
+**Does not get:** an MCP server or a converter. Server-side conversion, where a
+project needs it, is that project's own code — the harness gates what it
+produces and nothing more. The Node toolchain sentence is retired: the
+`validate` gate (ADR 0054) runs on `@wordpress/scripts`' own transitive
+jsdom and the installed site's dist scripts, and `05-optional-gates.md`
+records the two heavier options that are still off.
 
 ## Writing a pattern: the shortest correct loop
 
