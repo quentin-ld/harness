@@ -120,10 +120,15 @@ mkdirSync(baselineDir, { recursive: true });
 mkdirSync(currentDir, { recursive: true });
 
 const slugFor = (url, viewport) =>
-  url
-    .replace(/^https?:\/\//, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'root';
+  // The trailing slash is identity, not noise: 'https://x/' and 'https://x'
+  // are different URLs whose baselines must not overwrite each other, so the
+  // trailing dash stays.
+  (
+    url
+      .replace(/^https?:\/\//, '')
+      .replace(/[^A-Za-z0-9._-]+/g, '-')
+      .replace(/^-+/, '') || 'root'
+  );
 
 const slug = (url, viewport) => `${slugFor(url, viewport)}-${viewport.label}.png`;
 
@@ -170,10 +175,14 @@ const capture = async (url, viewport) => {
 const rows = [];
 for (const url of urls) {
   for (const viewport of VIEWPORTS) {
-    const bytes = await capture(url, viewport);
-    const target = path.join(flags.baseline ? baselineDir : currentDir, slug(url, viewport));
-    writeFileSync(target, bytes);
-    rows.push({ url, viewport, target });
+    try {
+      const bytes = await capture(url, viewport);
+      const target = path.join(flags.baseline ? baselineDir : currentDir, slug(url, viewport));
+      writeFileSync(target, bytes);
+      rows.push({ url, viewport, target });
+    } catch (error) {
+      rows.push({ url, viewport, target: null, error: String(error?.message || error) });
+    }
   }
 }
 await browser.close();
@@ -187,6 +196,10 @@ process.stdout.write(
 );
 
 for (const row of rows) {
+  if (row.error) {
+    process.stdout.write(`  ${row.url}  ${row.viewport.label}  not captured (${row.error})\n`);
+    continue;
+  }
   if (flags.baseline) {
     process.stdout.write(`  ${row.url}  ${row.viewport.label}  baseline\n`);
     continue;

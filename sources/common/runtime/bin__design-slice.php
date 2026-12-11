@@ -475,7 +475,7 @@ if ( 0 === count( $paths ) || count( $paths ) > 1 ) {
 	fwrite( STDERR, "design-slice: usage: php bin/design-slice.php [--force] <mockup-file-or-directory>\n" );
 	exit( 1 );
 }
-$subject = $root . '/' . ltrim( $paths[0], './' );
+$subject = $root . '/' . preg_replace( '#^\./#', '', $paths[0] );
 $subject = rtrim( $subject, '/' );
 
 $files = array();

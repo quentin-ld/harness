@@ -459,6 +459,26 @@ identity), rate limiting (a local bridge with one authenticated reader),
 and the server-side AI client (the harness runs agents that bring their
 own models).
 
+**The third pass audited what the first two built, and found the source
+of the defect family** (ADR 0060). The hostile audit's worst finding: the
+scaffold itself shipped group and button markup whose attribute JSON
+declared paddings and colours the wrapper HTML never carried — the pilot
+theme measured 9 subjects, 9 invalid under `validate`, every earlier gate
+green on all of them, which is the clearest demonstration the L4 oracle
+earned its place. The scaffold now writes save()'s exact serialization
+and `tests/test_scaffold_markup.py` holds the agreement structurally: the
+style attribute, the conditional classes, the double dashes of a preset
+reference (a single dash is a silent style miss — the variable does not
+exist). The audit's other findings closed in the same pass: the public
+validate ability parses within the same one-megabyte bound as the write,
+the visual command reports a dead URL as a line instead of a crash, the
+markdown view walks the list blocks the editor actually emits, the replay
+record is written the moment a write lands, and `04-mcp-contract.md`
+carries the REST surface measured live — including the fact that a
+private ability answers 404 there, which is the exposure model working,
+not a missing ability. The full findings, the retraction, and the probes
+live in `docs/ai-blocks/09-hostile-audit.md`.
+
 **The markup scan answers to files, not to a shape** (ADR 0046, amended). It
 runs for every project that carries `templates/`, `parts/`, `patterns/` or
 `styles/` — a plugin that registers patterns has block markup to gate, and a

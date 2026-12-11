@@ -91,6 +91,21 @@ Node toolchain sentence is retired: the `validate` gate (ADR 0054) runs on
 scripts, and `05-optional-gates.md` records the two heavier options that are
 still off.
 
+**What the REST surface actually carries** (measured live on WordPress 7.2,
+ADR 0060): the `wp-abilities/v1` namespace lists and serves the **public**
+abilities only — an anonymous list is a 401, an authenticated list (an
+application password) shows the four public bridge abilities and hides the
+private four, and `GET …/abilities/<name>/run` executes a public ability
+that takes no input. Two facts bound what REST is for: abilities that take
+an input object cannot run through the GET route (core keeps the query
+parameter as a raw string, and the run refuses it), and `public => false`
+means no REST route at all — `harness/commit-write` answers 404 there, not
+403. The write half is reached through the registry paths: the MCP Adapter
+(STDIO, an authenticated user), `wp ability run` on WP-CLI 3, or `wp eval`
+where the container's WP-CLI is still 2.12 — which is what the live proofs
+use. An agent that hits 404 on a write ability has not found a missing
+ability; it has found the exposure model working.
+
 ## Writing a pattern: the shortest correct loop
 
 ```bash

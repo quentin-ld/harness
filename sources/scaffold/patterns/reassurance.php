@@ -16,7 +16,7 @@
 
 ?>
 <!-- wp:group {"tagName":"section","layout":{"type":"constrained"},"style":{"spacing":{"padding":{"top":"var:preset|spacing|70","bottom":"var:preset|spacing|70"}}}} -->
-<section class="wp-block-group"><!-- wp:heading {"textAlign":"center","level":2,"metadata":{"name":"reassuranceTitle","bindings":{"content":{"source":"core/pattern-overrides"}}}} -->
+<section class="wp-block-group" style="padding-top:var(--wp--preset--spacing--70);padding-bottom:var(--wp--preset--spacing--70)"><!-- wp:heading {"textAlign":"center","level":2,"metadata":{"name":"reassuranceTitle","bindings":{"content":{"source":"core/pattern-overrides"}}}} -->
 <h2 class="wp-block-heading has-text-align-center"><?php echo esc_html( __( 'Pourquoi nous faire confiance', '{{PROJECT_TEXT_DOMAIN}}' ) ); ?></h2>
 <!-- /wp:heading -->
 

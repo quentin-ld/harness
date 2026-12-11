@@ -100,6 +100,18 @@ function harness_bridge_outline( string $content ): array {
  * @return array<string, mixed> Drift, first difference, unknown names, counts.
  */
 function harness_bridge_markup_report( string $markup ): array {
+	// The bound the write path carries applies to the public parser too: the
+	// validate ability is reachable without a session, and an unbounded
+	// parse is a denial-of-service surface wearing a report's name.
+	if ( strlen( $markup ) > HARNESS_BRIDGE_MAX_MARKUP ) {
+		return array(
+			'drift'     => null,
+			'first_difference' => null,
+			'unknown_block_names' => array(),
+			'block_count' => 0,
+			'error'      => 'The markup is over the bridge bound (' . HARNESS_BRIDGE_MAX_MARKUP . ' bytes); nothing was parsed.',
+		);
+	}
 	$blocks     = parse_blocks( $markup );
 	$serialized = serialize_blocks( $blocks );
 	$drift      = $serialized !== $markup;
@@ -312,12 +324,26 @@ function harness_bridge_block_to_markdown( array $block, int $depth, array &$lin
 			$lines[] = $indent . str_repeat( '#', max( 1, min( 6, $level ) ) ) . ' ' . harness_bridge_strip_to_text( $match[2] ?? $html );
 			return;
 		case 'core/list' === $name:
-			preg_match_all( '/<li[^>]*>(.*?)<\/li>/s', $html, $items, PREG_SET_ORDER );
-			foreach ( $items as $item ) {
-				$lines[] = $indent . '- ' . harness_bridge_strip_to_text( $item[1] );
+			// The real editor emits the items as wp:list-item innerBlocks and
+			// leaves innerHTML nearly empty; hand-written lists carry the <li>
+			// inline. Walk the blocks when they are there, the HTML when not.
+			if ( 0 === count( $inner ) ) {
+				preg_match_all( '/<li[^>]*>(.*?)<\/li>/s', $html, $items, PREG_SET_ORDER );
+				foreach ( $items as $item ) {
+					$lines[] = $indent . '- ' . harness_bridge_strip_to_text( $item[1] );
+				}
+				if ( 0 === count( $items ) ) {
+					$lines[] = $indent . harness_bridge_strip_to_text( $html );
+				}
+				return;
 			}
-			if ( 0 === count( $items ) ) {
-				$lines[] = $indent . harness_bridge_strip_to_text( $html );
+			foreach ( $inner as $item ) {
+				$lines[] = $indent . '- ' . harness_bridge_strip_to_text( (string) ( $item['innerHTML'] ?? '' ) );
+				// A list item may hold a nested list: walk its children at a
+				// deeper indent so the hierarchy survives the text view.
+				foreach ( ( is_array( $item['innerBlocks'] ?? null ) ? $item['innerBlocks'] : array() ) as $child ) {
+					harness_bridge_block_to_markdown( $child, $depth + 1, $lines );
+				}
 			}
 			return;
 		case 'core/quote' === $name:
@@ -338,7 +364,7 @@ function harness_bridge_block_to_markdown( array $block, int $depth, array &$lin
 		default:
 			$text = harness_bridge_strip_to_text( $html, keep_paragraph_breaks: true );
 			if ( '' !== $text ) {
-				$lines[] = $indent . ( '' === $inner ? $text : sprintf( '%s (%s)', $text, $tag ) );
+				$lines[] = $indent . ( 0 === count( $inner ) ? $text : sprintf( '(%s)', $tag ) );
 			}
 			break;
 	}
@@ -477,14 +503,6 @@ function harness_bridge_commit_write( array $input ) {
 	$written          = (string) get_post_field( 'post_content', $post_id );
 	$written_hash     = harness_bridge_content_hash( $written );
 
-	if ( 1 !== $new_revisions && wp_revisions_enabled( $post ) ) {
-		return new WP_Error(
-			'harness_bridge_revision_count',
-			"The write created {$new_revisions} revision(s); the contract allows exactly one. Restore from the revision list and re-run.",
-			array( 'status' => 500 )
-		);
-	}
-
 	$revision_id = 0;
 	if ( $new_revisions >= 1 ) {
 		$revisions = wp_get_post_revisions( $post_id, array( 'posts_per_page' => 1 ) );
@@ -493,6 +511,9 @@ function harness_bridge_commit_write( array $input ) {
 		}
 	}
 
+	// The replay record is written the moment the write landed, before any
+	// verdict: a caller told the count was wrong must still be able to replay
+	// the operation and get the recorded result rather than a second write.
 	update_post_meta(
 		$post_id,
 		'_harness_bridge_last_operation',
@@ -502,6 +523,14 @@ function harness_bridge_commit_write( array $input ) {
 			'revision_id'  => $revision_id,
 		)
 	);
+
+	if ( 1 !== $new_revisions && wp_revisions_enabled( $post ) ) {
+		return new WP_Error(
+			'harness_bridge_revision_count',
+			"The write created {$new_revisions} revision(s); the contract allows exactly one. Restore from the revision list and re-run.",
+			array( 'status' => 500 )
+		);
+	}
 
 	return array(
 		'replayed'     => false,
