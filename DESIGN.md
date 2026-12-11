@@ -327,8 +327,7 @@ receives all three hooks; each branches on `PROJECT_KIND`, rendered into it,
 rather than asking the runtime.
 
 **A block theme nests a second branch inside the theme's** (ADR 0041). The
-`theme-block` shape adds staged CSS lint and the canonical-markup scan to
-`pre-commit`, the markup scan over the tree to `pre-push`, and two soft
+`theme-block` shape adds staged CSS lint to `pre-commit`, and two soft
 pre-release reports — WCAG AA contrast per style variation, and Theme Check,
 which judges what ships: the never-ship tree is pruned aside for its walk
 (ADR 0044) — to `pre-release`. Two further checks never reach the hooks at all
@@ -359,6 +358,15 @@ auto-closed, an escape it re-encoded — and cannot see *wrong* content, which i
 the structural scan's half of the pair. `docs/ai-blocks/03-roundtrip-gate.md`
 holds the recorded runs and the reason `wp post block *` is not the engine
 (WP-CLI 2.12 does not register it).
+
+**The markup scan answers to files, not to a shape** (ADR 0046, amended). It
+runs for every project that carries `templates/`, `parts/`, `patterns/` or
+`styles/` — a plugin that registers patterns has block markup to gate, and a
+theme with none has nothing to report, so `pre-commit` collects those staged
+files for every shape and `pre-push` runs the tree scan unconditionally, the
+command itself saying when there is nothing to read. The theme-block branch
+keeps what was always shape-specific: the staged CSS lint and the two
+pre-release reports.
 
 **The markup scan reads structure as well as shape** (ADR 0046). A production
 defect gave it its first six rules; an AI-written `post_content` gave it the

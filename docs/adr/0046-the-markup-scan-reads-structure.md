@@ -72,6 +72,40 @@ The rule set is therefore pinned the way ADR 0041 pinned the scan's first six
 rules: `tests/test_block_markup.py` runs the scanner over the committed
 fixtures, and the fixtures **are** the bytes that failed on a real 7.1.5 install.
 
+## Amendment 2026-12 — the scan answers to files, not to a shape
+
+The original decision inherited ADR 0041's shape guard: `cmd_markup` refused
+every project that was not `theme-block`, and both hooks carried the condition
+as rendered text. That was wrong for the same reason ADR 0041 rejected a
+generator-only scan — the defect is authored in a project and shipped from it.
+**A plugin that registers patterns has block markup to gate**, and it had none:
+its `patterns/*.php` shipped with no structural scan, on the one shape that
+registers patterns most often.
+
+What changed, and it is one decision in three places:
+
+- `cmd_markup` runs whenever the project carries `templates/`, `parts/`,
+  `patterns/` or `styles/`, and answers with a sentence when it carries none.
+  "Nothing to scan" is a visible answer, not a silent pass.
+- `pre-commit` collects staged files of those four kinds for **every** shape;
+  `pre-push` runs the tree scan unconditionally, because the command itself now
+  knows when there is nothing to read.
+- The source ships to `all` instead of `theme`, and `docs/MANIFEST.md` §2 says
+  so. The theme-only sources around it (`check-contrast.php`, the stylelint
+  config and its nesting fixture) keep their guard: they read a palette and a
+  stylesheet, which only the block theme has.
+
+The theme-block branch keeps what was always shape-specific: staged CSS lint
+and the two pre-release reports.
+
+**`styles/*.json` stays shape-only, confirmed.** Its JSON must parse and it
+must carry no PHP tag; the design-value rules cannot read it, because a colour
+palette is exactly what that file is for. Re-checked against the four rules
+that would have fired on a legitimate variation (raw hex, pixel sizes, layout
+classes, percentage widths): all four are design values there, and all four
+stay off.
+
+
 ## Consequences
 
 - The scanner is a tokenizer now: PHP regions, comments, tags and text, in one

@@ -109,3 +109,18 @@ it validates what the browser would. It is also a Node toolchain against a
 pinned Gutenberg commit, which is why it is an optional gate and not a default
 (`05-optional-gates.md`). This gate needs nothing beyond the WordPress the
 project already runs.
+
+## Two scope decisions, recorded where a reader needs them
+
+**The structural scan runs for every shape** (ADR 0046, amended 2026-12). A
+plugin that registers patterns carries `patterns/*.php`, and it is gated on its
+own commits exactly like a block theme; the command answers "nothing to scan"
+when a project carries none of the four roots.
+
+**A `styles/*.json` variation is judged for shape only**: its JSON must parse
+and it must carry no PHP tag. The design-value rules (hex colours, pixel sizes,
+layout classes, percentage widths) cannot read that file, because design values
+are precisely what it holds — a variation that declares its palette in hex is
+correct, and a rule that failed it would fail every variation the theme ships.
+The four rules were re-checked against a legitimate variation before the
+decision was recorded, not after.

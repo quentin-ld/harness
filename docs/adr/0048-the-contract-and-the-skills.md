@@ -85,6 +85,22 @@ claim "block work" make routing ambiguous — and that is a checkable property,
 not a stylistic one (`tests/test_skilldoc.py` fails on two skills claiming the
 same trigger sentence).
 
+## Note on naming (2026-12)
+
+The round's brief named three WordPress skills, one of them
+`wp-block-theming`. **That skill does not exist upstream.** The repository's
+tree carries `wp-block-themes`, whose subject is `theme.json`, templates, parts,
+patterns and style variations — the same subject, under the name its authors
+gave it. The distilled skill is therefore `wp-block-themes`, and a project that
+searches for `wp-block-theming` finds nothing on purpose: inventing an alias
+would make one skill answer to two names in two places.
+
+The other two landed as named: `wp-block-development` and `wp-abilities-api`.
+The fourth, `gutenberg-content`, keeps the upstream folder name of
+ross-mulcahy's repository (`gutenberg-content/SKILL.md`), because the skill
+identifier is its folder and renaming it would break the provenance line that
+points at the URL it came from.
+
 ## Consequences
 
 - `sources/skills/` grows from seventeen skills to twenty-two; every project and

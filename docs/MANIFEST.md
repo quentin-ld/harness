@@ -66,7 +66,7 @@ records: a plugin carries a test layer and a theme does not.
 | owned | `bin/install-wp-tests.sh` | plugin | |
 | owned | `bin/check-prose-drift.php` | all | |
 | owned | `bin/check-test-antipatterns.php` | all | |
-| owned | `bin/check-block-markup.php` | theme | `theme-block` shape |
+| owned | `bin/check-block-markup.php` | all | the files decide, never the shape |
 | owned | `bin/check-block-roundtrip.php` | all | on demand; never a hook |
 | owned | `bin/check-contrast.php` | theme | `theme-block` shape |
 | owned | `.stylelintrc.json` | theme | `theme-block` shape; extends `@wordpress/stylelint-config` |

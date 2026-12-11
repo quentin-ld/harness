@@ -103,6 +103,39 @@ stderr: Warning: no-such-plugin-proof: Plugin not found. / Error: No plugins ins
 A network-cut install fails at the same `wp plugin install` and takes the same
 branch. The plugin was reinstalled afterwards; the site is left as it was found.
 
+## 4. A per-block reference, mirrored rather than vendored
+
+**What it gives.** ross-mulcahy's authoring skill ships `block-reference.json`
+— about 115 KB of per-block recipes generated from the Gutenberg `wp/7.0`
+branch at a pinned commit. It is the deepest per-block detail available, and
+the distillate in this fleet (`gutenberg-content`) keeps only the rules that
+survive contact with these projects.
+
+**Why it is not vendored.** Three costs, each real and none of them a hook's
+business:
+
+- **Determinism.** A 115 KB artifact generated from a git commit is a second
+  thing whose bytes have to be pinned and re-pinned; the harness already pins
+  one upstream artifact per mirror (ADR 0012), with a sha256 and a rebuild tool,
+  and the block reference is not needed by any gate.
+- **Budget.** It is not read by a scan; it would be read by *an agent*, on
+  demand, in whichever turn asks for a block's exact recipe. A skill body is
+  loaded whole, so 115 KB in a skill is 30k tokens on every turn that loads it.
+- **Subject.** The rules that matter — JSON-object attributes, no freestanding
+  comments, `className` reflection, image dimensions — are already in the
+  structural scan and in `gutenberg-content`. The reference is a lookup table
+  on top of them.
+
+**The opt-in shape, if a project needs it.** Fetch it once into
+`mirrors/block-reference.json` through the ADR 0012 mechanism (URL + sha256 in
+`mirrors/manifests/`, a stdlib rebuilder that refuses bytes that do not match
+the pin), and let an agent `bin/harness docs find` it — outside every project,
+loaded only when asked. That is the mirror pattern the harness already uses for
+handbook pages, and it keeps the artifact's update cadence out of the hooks.
+
+**Trigger.** A project writing custom static blocks, where an agent needs the
+exact `save()` shape of a core block that the distillate does not cover.
+
 ## What "off by default" means here
 
 - **Not installed, not referenced, not skipped-with-a-warning.** A gate that

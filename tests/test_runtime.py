@@ -234,6 +234,36 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the runtime reads a fact the fact block never defines",
         )
 
+    def test_the_markup_scan_answers_to_files_not_to_a_shape(self) -> None:
+        # A plugin that registers patterns has block markup to gate, and a
+        # theme with none has nothing to report: the scan is about the files a
+        # project carries, not about the shape that usually carries them.
+        # `cmd_markup` refused every shape but `theme-block`, so a plugin's
+        # patterns shipped with no structural scan at all.
+        start = self.text.index("cmd_markup() {")
+        body = self.text[start : self.text.index("\n}\n", start)]
+        self.assertNotIn("PROJECT_SHAPE", body)
+        self.assertNotIn("block markup applies to block themes", self.text)
+        # The four roots, named once, so "nothing to scan" is a visible answer
+        # rather than a silent pass.
+        self.assertIn("templates parts patterns styles", body)
+        self.assertIn("nothing to scan", body)
+
+    def test_the_hooks_collect_markup_files_for_every_shape(self) -> None:
+        # Same decision, from the hooks' side: the staged collector and the
+        # tree scan are gated by the files, never by the rendered shape.
+        pre_commit = (SOURCES_DIR / "common/hooks/pre-commit").read_text(encoding="utf-8")
+        start = pre_commit.index("# The canonical-markup scan")
+        block = pre_commit[start : pre_commit.index("# A plugin carries a test layer", start)]
+        self.assertNotIn("PROJECT_SHAPE", block)
+        self.assertIn("templates/* | parts/* | patterns/* | styles/*.json", block)
+
+        pre_push = (SOURCES_DIR / "common/hooks/pre-push").read_text(encoding="utf-8")
+        start = pre_push.index("# The canonical-markup scan")
+        block = pre_push[start : pre_push.index("# A plugin carries a test layer", start)]
+        self.assertNotIn("PROJECT_SHAPE", block)
+        self.assertIn('"$ROOT/bin/harness" markup', block)
+
     def test_the_roundtrip_gate_is_reachable_and_never_a_hook(self) -> None:
         # ADR 0047: `bin/harness roundtrip` is on demand. It needs WordPress
         # and a database, the pre-commit budget is 10 s, and most of what it
