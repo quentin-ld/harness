@@ -236,15 +236,19 @@ class RuntimeTemplateTest(unittest.TestCase):
 
     def test_theme_check_installs_the_plugin_that_carries_the_command(self) -> None:
         # wp-cli/theme-check is gone -- its repository answers 404 -- and the
-        # `wp theme check` command lives in the WordPress.org Theme Check
-        # plugin, whose CLI fires only while the plugin is active. The
-        # on-demand install is the plugin's; installing a wp package would
-        # target one that no longer exists, and the soft gate would report
-        # nothing, forever, on every theme it was asked to check.
+        # command lives in the WordPress.org Theme Check plugin, whose CLI
+        # fires only while the plugin is active. The on-demand install is
+        # the plugin's; installing a wp package would target one that no
+        # longer exists, and the soft gate would report nothing, forever, on
+        # every theme it was asked to check. The installed plugin registers
+        # `theme-check` with a `run` subcommand -- `wp theme-check run
+        # <slug>` -- verified against the plugin the site installed today.
         self.assertIn(
             'THEME_CHECK_PLUGIN="${HARNESS_THEME_CHECK:-theme-check}"', self.text
         )
         self.assertIn('run wp plugin install "$THEME_CHECK_PLUGIN" --activate', self.text)
+        self.assertIn('run_sh \'wp help theme-check\'', self.text)
+        self.assertIn('run wp theme-check run "$PROJECT_SLUG"', self.text)
         self.assertNotIn("wp package install \"$THEME_CHECK_PACKAGE\"", self.text)
 
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
