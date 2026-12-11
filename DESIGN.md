@@ -26,7 +26,7 @@ the bug.
 | 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
-| 7 skill pipeline | ADR 0005, 0012, 0020 |
+| 7 skill pipeline | ADR 0005, 0012, 0020, 0048 |
 | 8 documentation mirrors | ADR 0012 |
 | 9 the harness harnesses itself | ADR 0011, 0012 |
 | 10 rollout | ADR 0001, 0002, 0039 |
@@ -957,6 +957,21 @@ second is a repository that *is* the skill: `blader/humanizer` keeps its
 when the repository name equals the skill name. Treating that as "no `SKILL.md`
 at the declared path" is what kept a working English humanizer out of the
 catalog for two rounds.
+
+**The pipeline also takes skills from a GitHub repository** (ADR 0048). `fetch`
+already resolves a direct `SKILL.md` URL through the tree API, which is exactly
+what `owner/repo/skill` is, so the AI-block round's four sources —
+`wp-block-development`, `wp-block-themes` and `wp-abilities-api` from
+WordPress's own `agent-skills`, and `gutenberg-content` from a
+community authoring skill — went through the same four steps as any other
+third-party input. The distillate is rewritten rather than trimmed: the
+upstream skills call Node scripts and read `references/*.md` beside them, and
+neither exists in a project of this fleet, so what survives is the advice that
+is true here and the tooling is dropped. Provenance (URL, sha256, fetch date)
+stays in the frontmatter, one line above the advice it vouches for. One of the
+five new skills, `ai-block-integration`, is authored here rather than distilled:
+the contract for machine-written block content, which is a fleet rule and not
+a third party's opinion.
 
 **`promote` has two gates, and both refuse** (ADR 0020). A brief still containing
 `TODO(` is an unread brief. A brief the deterministic scan blocks — a credential,
