@@ -132,6 +132,24 @@ orchestrator resolves skills from the workspace root, and the owner's workspace
 is the site, so the fleet's own playbooks are generated into
 `<site>/.agents/skills/` and not only into the projects (ADR 0038).
 
+**The site also carries the agents' write path** (ADR 0055). The site root is
+the one WordPress every checkout of every project ships to, so the editing
+contract's server side is a mu-plugin there, `wp-content/mu-plugins/harness-bridge.php`:
+seven abilities on the WordPress Abilities API (6.9+) — read environment,
+registry catalog, markup validation, post structure and raw content, the
+contract write, revision restore. Read-only abilities are public (discovery
+shows them to an MCP client); raw content and every mutation are not — they
+answer to an authenticated session whose `permission_callback` checks
+`read_post`/`edit_post` on the id the input names, never a global capability.
+The write is the contract `docs/ai-blocks/04-mcp-contract.md` states, made
+executable: content hash refused on drift, dry run that touches nothing, one
+revision per save verified and its id returned, idempotent replay by
+`operation_id`, `post_content` written as an opaque string. The bridge no-ops
+on a WordPress older than 6.9 and needs no MCP plugin to run — the Abilities
+API's REST routes and WP-CLI 3's `wp ability` answer without one; the MCP
+Adapter plugin is the transport that lets Claude, Cursor and friends discover
+the public half, and `doctor` reports its presence rather than installing it.
+
 ---
 
 ## 2. Ownership classes

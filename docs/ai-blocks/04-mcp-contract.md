@@ -77,12 +77,19 @@ recovery notice. A raw paste skips `save()` validation entirely.
 (`gutenberg-content`, `ai-block-integration`) and `wp-block-development` /
 `wp-block-themes` / `wp-abilities-api` for the work around them.
 
-**Does not get:** an MCP server or a converter. Server-side conversion, where a
-project needs it, is that project's own code — the harness gates what it
-produces and nothing more. The Node toolchain sentence is retired: the
-`validate` gate (ADR 0054) runs on `@wordpress/scripts`' own transitive
-jsdom and the installed site's dist scripts, and `05-optional-gates.md`
-records the two heavier options that are still off.
+**Does not get:** an MCP server or a converter *in the project*. The site has
+both halves the contract needs: the site bridge (ADR 0055) registers the
+read/validate/write/restore abilities on the WordPress Abilities API, so the
+five lines above are executable — `harness/read-post-structure` returns the
+hash, `harness/commit-write` refuses it when stale, dry-runs it, verifies one
+revision, and replays by `operation_id`; the MCP Adapter plugin is the
+transport that lets an MCP client discover the public half, and `doctor`
+reports whether it is there. Server-side conversion, where a project needs
+it, stays that project's own code — the harness gates what it produces. The
+Node toolchain sentence is retired: the `validate` gate (ADR 0054) runs on
+`@wordpress/scripts`' own transitive jsdom and the installed site's dist
+scripts, and `05-optional-gates.md` records the two heavier options that are
+still off.
 
 ## Writing a pattern: the shortest correct loop
 

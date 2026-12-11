@@ -42,6 +42,7 @@ HARNESS_SKILL = "site/agents/harness/SKILL.md"
 GARAGE_SKILL = "site/agents/garage/SKILL.md"
 DDEV_DOCKERFILE = "site/ddev/web-build/Dockerfile"
 DDEV_NGINX_HARNESS_CONF = "site/ddev/nginx/harness.conf"
+SITE_BRIDGE = "site/mu-plugins/harness-bridge.php"
 
 # What `registry.load_projects` returns: the projects it understood, and the
 # directories it skipped. Carried together because the fleet table reports both.
@@ -110,6 +111,18 @@ def site_sources() -> list[SourceFile]:
             dest=".ddev/nginx/harness.conf",
             scope=scope,
             note="404 the generator checkout; rebuilt with the rest of the site",
+        ),
+        # The site's abilities for agents (ADR 0055): read, validate, write and
+        # restore block content under the editing contract -- content hash,
+        # dry run, one revision per save, idempotent replay. A mu-plugin, not a
+        # project file: it serves the site every checkout of every project
+        # ships to, and it no-ops on a WordPress older than 6.9.
+        SourceFile(
+            klass=OWNED,
+            src=SITE_BRIDGE,
+            dest="wp-content/mu-plugins/harness-bridge.php",
+            scope=scope,
+            note="the site's abilities on the WordPress Abilities API (ADR 0055)",
         ),
     ]
 
