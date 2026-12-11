@@ -85,6 +85,9 @@ client the agents run reaches the same contract:
 
 - `harness/read-post-structure` — the outline, the content hash, the revision
   list: what an edit addresses, and the hash it must hold;
+- `harness/read-post-markdown` — the content as Markdown: the token-cheap
+  view for reasoning about what a post says, with the source's hash — read
+  this before the raw string, and touch the raw string only to write;
 - `harness/commit-write` — the contract write: `markup`, the `expected_hash`
   of your read, a fresh `operation_id`, and a `dry_run` flag that answers with
   the would-write report and touches nothing. A stale hash is refused, never

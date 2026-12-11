@@ -36,6 +36,7 @@ READ_ABILITIES = (
 )
 WRITE_ABILITIES = (
     "harness/read-post-raw",
+    "harness/read-post-markdown",
     "harness/commit-write",
     "harness/restore-revision",
 )
@@ -91,6 +92,26 @@ class SiteBridgeTest(unittest.TestCase):
     def test_the_stale_hash_is_refused(self) -> None:
         self.assertIn("harness_bridge_stale_hash", self.text)
         self.assertIn("re-read and re-diff, never force", self.text)
+
+    def test_the_write_is_bounded_by_a_markup_size(self) -> None:
+        # A runaway agent must not be able to push megabytes through one
+        # ability call: the bound is checked before anything else happens to
+        # the payload, and 413 is the honest status for a payload this large.
+        self.assertIn("HARNESS_BRIDGE_MAX_MARKUP", self.text)
+        self.assertIn("harness_bridge_markup_too_large", self.text)
+        self.assertIn("'status' => 413", self.text)
+
+    def test_the_markdown_view_is_the_token_cheap_read(self) -> None:
+        # The prose view two research reports asked for: delimiters, attribute
+        # JSON and wrapper classes stripped, headings and structure kept, the
+        # content hash of the source beside it. Not public -- the body of a
+        # draft is content, and content answers to a reader with permission.
+        self.assertIn("harness_bridge_to_markdown", self.text)
+        self.assertIn("harness_bridge_read_markdown", self.text)
+        start = self.text.index("'harness/read-post-markdown'")
+        marker = self.text.index("'public'", start)
+        assignment = self.text[marker : self.text.index("\n", marker)]
+        self.assertIn("=> false", assignment, "the markdown view must not be public")
 
     def test_the_commit_names_the_rollback_target(self) -> None:
         # WordPress stores each save as a revision of the state that save

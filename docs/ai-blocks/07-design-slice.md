@@ -56,7 +56,21 @@ bin/harness visual --fail-above=1    # exit 1 past 1% of pixels
 
 URLs come from `.config/site-urls.txt` — a project-owned file, because
 which pages matter is the owner's question, and the page-weight report
-reads the same list — or from the arguments. Each
+reads the same list — or from the arguments. The matrix a block theme
+typically owes, storefront routes included:
+
+```
+/  /page/  /archive/  /single/  /search/  /404
+/single-product/  /archive-product/  /product-search-results/
+/cart/  /checkout/  /order-confirmation/
+```
+
+A capture against the **real** site — DDEV with the project's plugins and
+data — beats a synthetic one: the storefront routes render nothing honest
+without the store's data, which is why the reference environment here is
+DDEV and not a wasm build. A visual pair against the real environment
+answers the question the client asks; a pair against a synthetic one
+answers a question nobody asked. Each
 URL is captured at 1440×900 and 390×844 into `.cache/visual/baseline/`
 (`--baseline`) and `.cache/visual/current/`, and each pair is diffed by
 imagemagick's `compare` when it answers, as a percentage of differing

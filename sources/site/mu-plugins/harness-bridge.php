@@ -43,6 +43,12 @@ if ( ! function_exists( 'wp_register_ability' ) ) {
 	return;
 }
 
+// The one bound the write path carries: a markup payload larger than this is
+// refused before anything else happens to it. One megabyte is roughly ten
+// thousand paragraphs -- a real template is a hundred times smaller, and a
+// payload that crosses the line is a runaway, not a theme.
+const HARNESS_BRIDGE_MAX_MARKUP = 1048576;
+
 /**
  * The content hash of a raw string: sha256, the only thing a write compares.
  *
@@ -237,6 +243,137 @@ function harness_bridge_read_raw( int $post_id ) {
 }
 
 /**
+ * The block document as Markdown: the token-cheap view of what a post says.
+ *
+ * The raw markup is for the edit that follows; the outline is for
+ * navigation; this is for the question "what does this content actually
+ * say" -- delimiters, attribute JSON and wrapper classes stripped, headings
+ * and structure kept. An agent reasoning about content reads this and
+ * touches the raw string only when it decides to write.
+ *
+ * @param int $post_id The post id.
+ * @return array<string, mixed>|WP_Error The markdown and its source hash.
+ */
+function harness_bridge_read_markdown( int $post_id ) {
+	$post = get_post( $post_id );
+	if ( ! $post instanceof WP_Post ) {
+		return new WP_Error( 'harness_bridge_post_not_found', "Post {$post_id} does not exist." );
+	}
+	$content = (string) $post->post_content;
+	return array(
+		'id'           => (int) $post_id,
+		'markdown'     => harness_bridge_to_markdown( $content ),
+		'content_hash' => harness_bridge_content_hash( $content ),
+	);
+}
+
+/**
+ * Render block markup as Markdown, block by block.
+ *
+ * @param string $content Raw block markup.
+ * @return string The markdown text.
+ */
+function harness_bridge_to_markdown( string $content ): string {
+	$blocks = parse_blocks( $content );
+	$lines  = array();
+	foreach ( $blocks as $block ) {
+		harness_bridge_block_to_markdown( $block, 0, $lines );
+	}
+	$markdown = trim( implode( "\n\n", $lines ) );
+	return '' === $markdown ? '(the content is empty)' : $markdown;
+}
+
+/**
+ * One block to Markdown lines: heading levels, lists, quotes, the rest as
+ * stripped text with links kept inline.
+ *
+ * @param array<string, mixed> $block A parsed block.
+ * @param int                  $depth  The inner-block depth.
+ * @param array<int, string>   $lines  The accumulator.
+ */
+function harness_bridge_block_to_markdown( array $block, int $depth, array &$lines ): void {
+	$indent = str_repeat( '  ', min( $depth, 3 ) );
+	$name   = (string) ( $block['blockName'] ?? '' );
+	$html   = (string) ( $block['innerHTML'] ?? '' );
+	$inner  = is_array( $block['innerBlocks'] ?? null ) ? $block['innerBlocks'] : array();
+
+	if ( '' === $name ) {
+		if ( '' !== trim( $html ) ) {
+			$lines[] = $indent . harness_bridge_strip_to_text( $html );
+		}
+		return;
+	}
+
+	$tag = substr( $name, strpos( $name, '/' ) + 1 ) ?: $name;
+	switch ( true ) {
+		case 'core/heading' === $name:
+			preg_match( '/<h([1-6])[^>]*>(.*?)<\/h\1>/s', $html, $match );
+			$level    = (int) ( $match[1] ?? 2 );
+			$lines[] = $indent . str_repeat( '#', max( 1, min( 6, $level ) ) ) . ' ' . harness_bridge_strip_to_text( $match[2] ?? $html );
+			return;
+		case 'core/list' === $name:
+			preg_match_all( '/<li[^>]*>(.*?)<\/li>/s', $html, $items, PREG_SET_ORDER );
+			foreach ( $items as $item ) {
+				$lines[] = $indent . '- ' . harness_bridge_strip_to_text( $item[1] );
+			}
+			if ( 0 === count( $items ) ) {
+				$lines[] = $indent . harness_bridge_strip_to_text( $html );
+			}
+			return;
+		case 'core/quote' === $name:
+			$lines[] = $indent . '> ' . str_replace( "\n", "\n{$indent}> ", harness_bridge_strip_to_text( $html, keep_paragraph_breaks: true ) );
+			return;
+		case 'core/image' === $name:
+			preg_match( '/<img[^>]*alt="([^"]*)"/', $html, $alt );
+			preg_match( '/<img[^>]*src="([^"]*)"/', $html, $src );
+			$alt_text = trim( $alt[1] ?? '' );
+			$lines[]  = $indent . ( '' !== $alt_text ? sprintf( '![%s](%s)', $alt_text, $src[1] ?? '' ) : sprintf( '(image: %s)', $src[1] ?? 'no source' ) );
+			return;
+		case 'core/button' === $name:
+			preg_match( '/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/s', $html, $link );
+			$label = harness_bridge_strip_to_text( $link[2] ?? $html );
+			$href = $link[1] ?? '';
+			$lines[] = $indent . ( '' !== $href ? "[{$label}]({$href})" : $label );
+			return;
+		default:
+			$text = harness_bridge_strip_to_text( $html, keep_paragraph_breaks: true );
+			if ( '' !== $text ) {
+				$lines[] = $indent . ( '' === $inner ? $text : sprintf( '%s (%s)', $text, $tag ) );
+			}
+			break;
+	}
+
+	foreach ( $inner as $child ) {
+		harness_bridge_block_to_markdown( $child, $depth + 1, $lines );
+	}
+}
+
+/**
+ * HTML to plain-ish text: tags stripped, links kept as Markdown inline, entities
+ * decoded, whitespace folded. The `keep_paragraph_breaks` option preserves
+ * block-level breaks for quotes and groups.
+ *
+ * @param string $html                  The HTML.
+ * @param bool   $keep_paragraph_breaks Preserve <p> boundaries as newlines.
+ * @return string
+ */
+function harness_bridge_strip_to_text( string $html, bool $keep_paragraph_breaks = false ): string {
+	if ( $keep_paragraph_breaks ) {
+		$html = preg_replace( '#</p>#', "\n\n", $html ) ?? '';
+		$html = preg_replace( '#<br\s*/?>#', "\n", $html ) ?? '';
+	}
+	$html = preg_replace( '/<a[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/s', '[$2]($1)', $html ) ?? '';
+	$text = trim( wp_strip_all_tags( html_entity_decode( $html, ENT_QUOTES ) ) );
+	if ( ! $keep_paragraph_breaks ) {
+		$text = trim( preg_replace( '/\s{2,}/', ' ', $text ) ?? '' );
+	} else {
+		$text = trim( preg_replace( '/[ \t]{2,}/', ' ', $text ) ?? '' );
+		$text = preg_replace( '/\n{3,}/', "\n\n", $text ) ?? '';
+	}
+	return '' === $text ? '' : $text;
+}
+
+/**
  * The write contract: hash, dry run, one revision, idempotent replay.
  *
  * @param array<string, mixed> $input {post_id, markup, expected_hash, operation_id, dry_run}.
@@ -255,6 +392,18 @@ function harness_bridge_commit_write( array $input ) {
 	}
 	if ( '' === $markup || '' === $expected || '' === $operation ) {
 		return new WP_Error( 'harness_bridge_missing_input', 'markup, expected_hash and operation_id are all required.' );
+	}
+
+	// Bounded writes are part of the contract: a runaway agent must not be
+	// able to push megabytes through one ability call. The bound is a size,
+	// not a rate -- the replay check already stops duplicate writes, and a
+	// local bridge has no neighbours to starve.
+	if ( strlen( $markup ) > HARNESS_BRIDGE_MAX_MARKUP ) {
+		return new WP_Error(
+			'harness_bridge_markup_too_large',
+			'The markup is ' . strlen( $markup ) . ' bytes; the bridge accepts at most ' . HARNESS_BRIDGE_MAX_MARKUP . '. Split the write or shrink the content.',
+			array( 'status' => 413 )
+		);
 	}
 
 	$current = (string) $post->post_content;
@@ -521,6 +670,26 @@ add_action(
 					'required'  => array( 'post_id' ),
 				),
 				'execute_callback' => static fn( array $input ) => harness_bridge_read_raw( (int) ( $input['post_id'] ?? 0 ) ),
+				'permission_callback' => static fn( array $input ) => harness_bridge_can( 'read', $input ),
+				'meta'         => array(
+					'public'      => false,
+					'annotations' => $public_readonly,
+				),
+			)
+		);
+
+		wp_register_ability(
+			'harness/read-post-markdown',
+			array(
+				'label'        => 'Read a post\'s content as Markdown',
+				'description'  => 'The block document as Markdown: delimiters, attribute JSON and wrapper classes stripped, headings and structure kept, with the content hash of the source. The token-cheap view for reasoning about what a post says; the raw string is for the edit that follows.',
+				'category'     => 'harness',
+				'input_schema' => array(
+					'type'      => 'object',
+					'properties' => array( 'post_id' => array( 'type' => 'integer' ) ),
+					'required'  => array( 'post_id' ),
+				),
+				'execute_callback' => static fn( array $input ) => harness_bridge_read_markdown( (int) ( $input['post_id'] ?? 0 ) ),
 				'permission_callback' => static fn( array $input ) => harness_bridge_can( 'read', $input ),
 				'meta'         => array(
 					'public'      => false,

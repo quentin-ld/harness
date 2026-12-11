@@ -83,6 +83,16 @@ owns, not the theme layer.
 **Cost.** A browser, a WP environment, a seeded admin (`bin/harness e2e` already
 creates one on first run, from `.config/wp-tests.env`), and minutes per run.
 
+## Core Web Vitals budgets — specification
+
+The rendered-page report names weight; the vitals name experience: LCP
+≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1. They need a browser session with
+timing, which the visual gate already pays for — so the natural shape is a
+`--cwv` report on the captures it takes, and the natural placement is
+beside it: on demand, a report, never a hook. Nothing ships for it today;
+this paragraph is the trigger and the cost, written where the next round
+will look first.
+
 ## The soft gate that already ships, and how it degrades
 
 Theme Check is the one pre-release check that can be *unavailable* rather than

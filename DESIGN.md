@@ -440,6 +440,25 @@ is a trade — and it reads `.config/site-urls.txt`, the page list the
 visual gate owns, renamed from 0056's first printing because the pages
 that matter are one question, asked in pixels and in weight.
 
+**The second pass closed what the research still owed** (ADR 0059). The
+bridge gained `harness/read-post-markdown` — the token-cheap prose view
+between the outline and the raw string — and a one-megabyte payload bound
+on the write, refused before anything else happens to it: the security
+skill's "bounded writes" became true of the file it describes. Three more
+upstream skills were distilled with the same provenance discipline
+(`wp-patterns` — the fleet's most-written artifact; `wp-ability-development`
+and `wp-abilities-verify` — the design and adversarial halves the bridge's
+existence makes current), the theme skill gained the advanced theme.json
+section (bindings, overrides, `templateLock`, per-block stylesheets), and
+the visual doc settled the two questions the reports left at the door:
+which routes a storefront theme owes captures of, and why the reference
+environment is DDEV rather than a wasm build — a pair against the real
+store answers the client's question. The refused items carry their
+reasoning in the ADR: `base_revision_id` (the hash is the content
+identity), rate limiting (a local bridge with one authenticated reader),
+and the server-side AI client (the harness runs agents that bring their
+own models).
+
 **The markup scan answers to files, not to a shape** (ADR 0046, amended). It
 runs for every project that carries `templates/`, `parts/`, `patterns/` or
 `styles/` — a plugin that registers patterns has block markup to gate, and a
