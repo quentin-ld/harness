@@ -132,6 +132,28 @@ class BlockMarkupScannerTest(unittest.TestCase):
             "raw-hex-colour",
         )
 
+    # A block whose markup is empty has nothing to reflect a className into:
+    # a dynamic block's save() is null by design, so the class lives in the
+    # attributes only and the editor does not call it invalid. Flagging it
+    # would fail every legitimate dynamic block.
+    def test_a_contentless_block_is_not_a_classname_finding(self) -> None:
+        self.assert_clean(
+            "<!-- wp:post-title {\"level\":1,\"className\":\"is-quiet\"} /-->\n"
+        )
+        self.assert_clean(
+            "<!-- wp:shortcode {\"className\":\"is-quiet\"} -->[gallery]"
+            "<!-- /wp:shortcode -->\n"
+        )
+
+    # `wp:more` and `wp:nextpage` are the two core blocks that save a comment
+    # which is not a delimiter. A pattern carrying a more block is unusual, not
+    # invalid.
+    def test_the_two_non_delimiter_core_comments_are_allowed(self) -> None:
+        self.assert_clean(
+            "<!-- wp:paragraph --><p>a</p><!-- /wp:paragraph -->\n\n"
+            "<!-- wp:more -->\n<!--more-->\n<!-- /wp:more -->\n"
+        )
+
     def test_no_percent_width_attributes(self) -> None:
         self.assert_flagged(
             "<!-- wp:group {\"width\":\"50%\"} -->"

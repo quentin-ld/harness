@@ -129,8 +129,8 @@ business:
 **The opt-in shape, if a project needs it.** Fetch it once into
 `mirrors/block-reference.json` through the ADR 0012 mechanism (URL + sha256 in
 `mirrors/manifests/`, a stdlib rebuilder that refuses bytes that do not match
-the pin), and let an agent `bin/harness docs find` it — outside every project,
-loaded only when asked. That is the mirror pattern the harness already uses for
+the pin), and let an agent look it up from the generator with
+`./bin/harness docs find` — outside every project, loaded only when asked. That is the mirror pattern the harness already uses for
 handbook pages, and it keeps the artifact's update cadence out of the hooks.
 
 **Trigger.** A project writing custom static blocks, where an agent needs the

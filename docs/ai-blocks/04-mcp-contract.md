@@ -86,8 +86,9 @@ heavier, off-by-default options.
 
 ```bash
 # 1. write Markdown or HTML in a scratch file, not in the pattern
-# 2. convert: keep the block spec in the project, never the string
-bin/harness exec wp eval-file bin/convert-blocks.php scratch.md   # project-provided converter
+# 2. convert with the project's own converter (a PHP function, or the MCP
+#    server's block tool): core has no server-side Markdown -> blocks API, and
+#    re-serializing a string proves nothing
 # 3. gate it
 bin/harness markup patterns/<name>.php
 bin/harness roundtrip patterns/<name>.php

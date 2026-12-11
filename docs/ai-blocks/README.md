@@ -19,8 +19,9 @@ bin/harness markup [<files…>]      # structure: JSON attributes, delimiters, c
 bin/harness roundtrip [<files…>]   # WordPress: does the content survive parse -> serialize, byte for byte?
 ```
 
-`markup` runs at commit and push for a block theme and costs about 1.5 s over
-the tree. `roundtrip` runs when a person asks, because it needs WordPress and a
+`markup` runs at commit and push in every project that carries markup files —
+a plugin that registers patterns included — and costs about 1.5 s over the
+tree. `roundtrip` runs when a person asks, because it needs WordPress and a
 database. Neither replaces the other: five of the eight catalogue failures are
 invisible to a round trip, and the round trip is the only check for the three
 that lose content silently.
