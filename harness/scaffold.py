@@ -245,6 +245,11 @@ def scaffold_facts(slug: str, tokens: dict) -> dict[str, str]:
     name = " ".join(part.capitalize() for part in slug.split("-"))
     return {
         "PROJECT_SLUG": slug,
+        # A slug with hyphens is a fine theme name and an impossible PHP
+        # function prefix: `validation-block_style_source` is a syntax error,
+        # which is exactly what the first lint run over the scaffold caught.
+        # The function prefix is the slug with hyphens as underscores.
+        "PROJECT_FUNCTION_PREFIX": slug.replace("-", "_"),
         "PROJECT_NAME": name,
         "PROJECT_TEXT_DOMAIN": slug,
         "PROJECT_VERSION": "0.1.0",

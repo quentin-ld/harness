@@ -10,7 +10,11 @@
  * The rules, for every templates/, parts/ and patterns/ file:
  *  - markup blocks are joined with exactly one blank line, never more
  *    (three or more newlines anywhere are a finding);
- *  - a parent's HTML is glued to its first child block comment, no space;
+ *  - a parent's HTML is glued to its first child block comment, no space.
+ *    Only a real opening tag is parent HTML: a closing block comment ends
+ *    with `>` too, and so does the PHP closer, and neither may be read as
+ *    a parent -- the canonical join between siblings is one blank line
+ *    between two comments, and the hand-over from `?>` is one newline;
  *  - layout classes are render-time, never saved (is-layout-*, wp-container-*);
  *  - no percentage "width" attributes in block comments;
  *  - no raw design values: hex colours and pixel font sizes belong in
@@ -27,23 +31,26 @@
 
 declare( strict_types=1 );
 
-$root   = getcwd() ?: '.';
-$inputs = $argv ?? array();
-array_shift( $inputs );
+$harness_root = getcwd();
+if ( false === $harness_root ) {
+	$harness_root = '.';
+}
+
+$harness_inputs = $argv ?? array();
+array_shift( $harness_inputs );
 
 /**
  * Collect the files to scan: the arguments, or the whole tree.
  *
  * @param string $root  Project root.
  * @param array  $files File arguments.
- * @return array<string> Absolute-ish paths.
+ * @return array<string> Paths.
  */
 function block_markup_files( string $root, array $files ): array {
 	if ( array() !== $files ) {
 		return $files;
 	}
 	$found = array();
-	// phpcs:ignore Universal.Operators.DisallowShortTernary -- match the fleet's other checkers.
 	foreach ( array( 'templates', 'parts', 'patterns' ) as $directory ) {
 		$iterator = new RecursiveIteratorIterator(
 			new RecursiveDirectoryIterator( $root . '/' . $directory, FilesystemIterator::SKIP_DOTS )
@@ -58,31 +65,49 @@ function block_markup_files( string $root, array $files ): array {
 	return $found;
 }
 
-$findings = 0;
-foreach ( block_markup_files( $root, $inputs ) as $path ) {
-	$text = (string) file_get_contents( $path );
-	$lines = explode( "\n", $text );
-	$rules = array(
-		'blank-line-run'            => '/\n\{3,}/',
-		'parent-html-not-glued'     => '/>\s+<!--\s*wp:/',
-		'layout-class-in-markup'    => '/is-layout-|wp-container-/',
-		'percentage-width-attr'     => '/"width"\s*:\s*"\d+%/',
-		'raw-hex-colour'            => '/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b/',
-		'raw-pixel-font-size'       => '/"fontSize"\s*:\s*"[^"]*px"/',
+$harness_findings = array();
+foreach ( block_markup_files( $harness_root, $harness_inputs ) as $harness_path ) {
+	$harness_text = (string) file_get_contents( $harness_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone CLI checker: WordPress is never loaded here, so WP_Filesystem does not exist. This is the whole point of the file.
+	$harness_lines = explode( "\n", $harness_text );
+
+	// A real opening tag, and only one: a tag starts with a letter or a slash,
+	// never with `!` (comments and doctype) or `?` (the PHP open and close
+	// tags, whose text spans the whole file header). The `\s+` is the defect:
+	// a parent and its first child comment are glued.
+	$harness_rules = array(
+		'blank-line-run'         => '/\n{3,}/',
+		'parent-html-not-glued'  => '/<(?![-?!])[a-zA-Z\/][^>]*>\s+<!--\s*wp:/',
+		'layout-class-in-markup' => '/is-layout-|wp-container-/',
+		'percentage-width-attr' => '/\"width\"\s*:\s*\"\d+%/',
+		'raw-hex-colour'        => '/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b/',
+		'raw-pixel-font-size'    => '/\"fontSize\"\s*:\s*\"[^\"]*px\"/',
 	);
-	foreach ( $rules as $name => $pattern ) {
-		if ( 1 === preg_match( $pattern, $text, $match, PREG_OFFSET_CAPTURE ) ) {
-			++$findings;
-			$offset = (int) $match[0][1];
-			$line   = substr_count( substr( $text, 0, $offset ), "\n" ) + 1;
-			printf( "%s:%d  [%s]  %s\n", $path, $line, $name, trim( (string) $lines[ $line - 1 ] ) );
+	foreach ( $harness_rules as $harness_name => $harness_pattern ) {
+		if ( 1 === preg_match( $harness_pattern, $harness_text, $harness_match, PREG_OFFSET_CAPTURE ) ) {
+			$harness_offset = (int) $harness_match[0][1];
+			$harness_line   = substr_count( substr( $harness_text, 0, $harness_offset ), "\n" ) + 1;
+			$harness_findings[] = sprintf(
+				'%s:%d  [%s]  %s',
+				$harness_path,
+				$harness_line,
+				$harness_name,
+				trim( (string) $harness_lines[ $harness_line - 1 ] )
+			);
 		}
 	}
 }
 
-if ( 0 === $findings ) {
+// This block reports to STDOUT/STDERR through PHP's own functions. The script
+// is a standalone CLI gate; WordPress is never loaded, so its escaping and
+// filesystem layers do not exist here. That is the whole point of the file.
+// phpcs:disable WordPress.Security.EscapeOutput, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
+if ( array() === $harness_findings ) {
 	fwrite( STDOUT, "canonical block markup: clean.\n" );
 	exit( 0 );
 }
-printf( "canonical block markup: %d finding(s).\n", $findings );
+fwrite( STDERR, 'canonical block markup: ' . count( $harness_findings ) . " finding(s)\n" );
+foreach ( $harness_findings as $harness_finding ) {
+	fwrite( STDERR, '  ' . $harness_finding . "\n" );
+}
+// phpcs:enable WordPress.Security.EscapeOutput, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 exit( 1 );

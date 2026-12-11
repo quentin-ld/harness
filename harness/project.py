@@ -954,13 +954,15 @@ def start_command(targets: tuple[BuildTarget, ...], css: bool = False) -> str:
 
 # The build for a project with stylesheets and no JavaScript (ADR 0042): plain
 # CSS with native nesting in, `.min.css` out, nothing bundled, no map (the
-# sources ARE the tree). `--base .` keeps the source tree's shape, so
-# `assets/css/global.css` minifies to `assets/css/global.min.css` beside it —
+# sources ARE the tree). `--base .` with `--dir .` keeps the source tree's
+# shape — both flags imply `--dir`, and postcss-cli refuses the command
+# without it (the one fact the first real run taught) — so
+# `assets/css/global.css` minifies to `assets/css/global.min.css` beside it:
 # the file the theme's enqueue helper looks for, with the theme's own version
 # on the query string.
 CSS_BUILD_COMMAND = (
     'postcss "assets/css/*.css" "assets/blocks/*.css"'
-    " --base . --no-map --use cssnano --ext .min.css"
+    " --base . --dir . --no-map --use cssnano --ext .min.css"
 )
 
 

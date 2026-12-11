@@ -183,6 +183,21 @@ class ScaffoldTest(unittest.TestCase):
             with self.subTest(preset=name):
                 self.assertTrue(S.validate_tokens(S.load_preset(name)) == [])
 
+    def test_the_function_prefix_survives_a_hyphenated_slug(self) -> None:
+        # A slug with hyphens is a fine theme name and a PHP syntax error as a
+        # function prefix: the first lint run over the scaffolded theme died
+        # on `validation-block_style_source` — unexpected token "-". The
+        # prefix is the slug with hyphens as underscores, and the template
+        # renders function names from it, never from the slug.
+        facts = S.scaffold_facts("validation-block", self.tokens)
+        self.assertEqual(facts["PROJECT_FUNCTION_PREFIX"], "validation_block")
+        S.scaffold(self.site, "validation-block", self.tokens)
+        functions = (
+            self.site / "wp-content/themes/validation-block/functions.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn("function validation_block_style_source", functions)
+        self.assertNotIn("validation-block_style_source", functions)
+
     def test_scaffold_sources_are_disjoint_from_sync(self) -> None:
         # The two channels must never share a *declaration*: a scaffold
         # template declared in SOURCES would ship on every sync, the exact

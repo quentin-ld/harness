@@ -216,6 +216,24 @@ class RuntimeTemplateTest(unittest.TestCase):
             '[[ -z "$PROJECT_ASSET_DIRS" && -z "$PROJECT_STYLE_DIRS" ]]', self.text
         )
 
+    def test_every_project_fact_a_command_reads_is_defined(self) -> None:
+        # The block-theme commands shipped referencing `$PROJECT_SHAPE`
+        # without the fact block defining it: `bin/harness markup` died as
+        # "PROJECT_SHAPE: unbound variable" on the first scaffolded theme,
+        # which had passed every generator-side test -- the suite renders the
+        # runtime as text and never *runs* it. Every `$PROJECT_*` the file
+        # reads must appear in the fact block; a command that reads an
+        # undefined fact is a crash the first honest run finds.
+        defined = set(
+            re.findall(r'^\s*(PROJECT_[A-Z_]+)="', self.text, re.MULTILINE)
+        )
+        read = set(re.findall(r"\$\{?(PROJECT_[A-Z_]+)[\"}\s]", self.text))
+        self.assertEqual(
+            sorted(read - defined),
+            [],
+            "the runtime reads a fact the fact block never defines",
+        )
+
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
         # the guard with its integration tests while its unit config pointed at

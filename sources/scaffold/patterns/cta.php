@@ -4,7 +4,10 @@
  * Slug: {{PROJECT_TEXT_DOMAIN}}/cta
  * Categories: featured
  * Description: Un appel à l’action : titre, texte et bouton.
+ *
+ * @package {{PROJECT_SLUG}}
  */
+
 ?>
 <!-- wp:group {"tagName":"section","layout":{"type":"constrained"},"style":{"spacing":{"padding":{"top":"var:preset|spacing|70","bottom":"var:preset|spacing|70"}},"color":{"background":"var:preset|color|primary","text":"var:preset|color|background"}}} -->
 <section class="wp-block-group"><!-- wp:heading {"textAlign":"center","level":2} -->

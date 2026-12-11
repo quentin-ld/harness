@@ -39,7 +39,7 @@ add_action(
  * @param string $file Path relative to the theme root.
  * @return array{src: string, path: string, ver: string} Enqueue arguments.
  */
-function {{PROJECT_TEXT_DOMAIN}}_style_source( string $file ): array {
+function {{PROJECT_FUNCTION_PREFIX}}_style_source( string $file ): array {
 	$version = wp_get_theme()->get( 'Version' );
 	$source  = $file;
 
@@ -62,18 +62,20 @@ function {{PROJECT_TEXT_DOMAIN}}_style_source( string $file ): array {
  * WordPress, and always with the theme's version as `ver`.
  *
  * The block list is the contract: one entry per file under assets/blocks/.
+ *
+ * @return array<string, string> Block name => stylesheet path, theme-relative.
  */
-function {{PROJECT_TEXT_DOMAIN}}_block_styles(): array {
+function {{PROJECT_FUNCTION_PREFIX}}_block_styles(): array {
 	return array(
-		'core/button'      => 'assets/blocks/core-button.css',
-		'core/navigation'  => 'assets/blocks/core-navigation.css',
+		'core/button'     => 'assets/blocks/core-button.css',
+		'core/navigation' => 'assets/blocks/core-navigation.css',
 	);
 }
 
 add_action(
 	'wp_enqueue_scripts',
 	static function (): void {
-		$global = {{PROJECT_TEXT_DOMAIN}}_style_source( 'assets/css/global.css' );
+		$global = {{PROJECT_FUNCTION_PREFIX}}_style_source( 'assets/css/global.css' );
 		wp_enqueue_style(
 			'{{PROJECT_TEXT_DOMAIN}}-global',
 			$global['src'],
@@ -86,12 +88,12 @@ add_action(
 add_action(
 	'init',
 	static function (): void {
-		foreach ( {{PROJECT_TEXT_DOMAIN}}_block_styles() as $block => $file ) {
-			$source = {{PROJECT_TEXT_DOMAIN}}_style_source( $file );
+		foreach ( {{PROJECT_FUNCTION_PREFIX}}_block_styles() as $block => $file ) {
+			$source = {{PROJECT_FUNCTION_PREFIX}}_style_source( $file );
 			wp_enqueue_block_style(
 				$block,
 				array(
-					'handle' => '{{PROJECT_TEXT_DOMAIN}}-' . str_replace( 'core/', '', (string) $block ),
+					'handle' => '{{PROJECT_TEXT_DOMAIN}}-' . str_replace( 'core/', '', $block ),
 					'src'    => $source['src'],
 					'path'   => $source['path'],
 					'ver'    => $source['ver'],

@@ -835,3 +835,41 @@ class StyleDirsTest(ProjectFixture):
         path = self.make_plugin()
         project = Project.load(path)
         self.assertEqual(project.style_dirs, project.asset_dirs)
+
+
+class CssBuildTest(ProjectFixture):
+    """The zero-JS build, pinned to the invocation postcss-cli accepts.
+
+    This command had never been run when it was written: the fleet's three
+    plugins all build JavaScript, so the css case shipped unexercised until
+    the first scaffolded theme asked for it -- and postcss-cli refused
+    (`--ext` and `--base` both imply `--dir`). The command is derived, so
+    this test pins it to the exact string the container proved, and the
+    scaffold template's own package.json ships the same one, which is what
+    keeps adoption from changing a value it did not come to change.
+    """
+
+    def test_the_build_minifies_in_place(self) -> None:
+        self.assertEqual(
+            build_command((), css=True),
+            'postcss "assets/css/*.css" "assets/blocks/*.css"'
+            " --base . --dir . --no-map --use cssnano --ext .min.css",
+        )
+
+    def test_the_start_watches_the_same_inputs(self) -> None:
+        self.assertEqual(
+            start_command((), css=True),
+            'postcss "assets/css/*.css" "assets/blocks/*.css"'
+            " --base . --dir . --no-map --use cssnano --ext .min.css --watch",
+        )
+
+    def test_the_scaffold_ships_the_same_invocations(self) -> None:
+        template = (
+            Path(__file__).resolve().parent.parent
+            / "sources/scaffold/package.json"
+        ).read_text(encoding="utf-8")
+        for command in (
+            build_command((), css=True),
+            start_command((), css=True),
+        ):
+            self.assertIn(json.dumps(command)[1:-1], template)

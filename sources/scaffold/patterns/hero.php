@@ -4,7 +4,10 @@
  * Slug: {{PROJECT_TEXT_DOMAIN}}/hero
  * Categories: featured
  * Description: Une section d’ouverture : titre, texte et deux boutons.
+ *
+ * @package {{PROJECT_SLUG}}
  */
+
 ?>
 <!-- wp:group {"tagName":"section","layout":{"type":"constrained"},"style":{"spacing":{"padding":{"top":"var:preset|spacing|80","bottom":"var:preset|spacing|80"}},"color":{"background":"var:preset|color|surface"}}} -->
 <section class="wp-block-group"><!-- wp:heading {"textAlign":"center","level":1} -->

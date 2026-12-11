@@ -4,6 +4,7 @@
  */
 
 :root :where(.wp-block-navigation) {
+
 	& :where(.wp-block-navigation-item__content) {
 		text-decoration: none;
 

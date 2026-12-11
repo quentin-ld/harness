@@ -10,7 +10,10 @@
  * l’éditeur au premier usage : le style reste celui du motif, le texte devient
  * modifiable page par page. WordPress ne permet pas à un fichier de motif de
  * thème de se déclarer synchronisé lui-même — la liaison, elle, est prête.
+ *
+ * @package {{PROJECT_SLUG}}
  */
+
 ?>
 <!-- wp:group {"tagName":"section","layout":{"type":"constrained"},"style":{"spacing":{"padding":{"top":"var:preset|spacing|70","bottom":"var:preset|spacing|70"}}}} -->
 <section class="wp-block-group"><!-- wp:heading {"textAlign":"center","level":2,"metadata":{"name":"reassuranceTitle","bindings":{"content":{"source":"core/pattern-overrides"}}}} -->
