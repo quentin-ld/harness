@@ -234,6 +234,19 @@ class RuntimeTemplateTest(unittest.TestCase):
             "the runtime reads a fact the fact block never defines",
         )
 
+    def test_the_roundtrip_gate_is_reachable_and_never_a_hook(self) -> None:
+        # ADR 0047: `bin/harness roundtrip` is on demand. It needs WordPress
+        # and a database, the pre-commit budget is 10 s, and most of what it
+        # finds is a report rather than a failure -- so no hook may call it,
+        # and a hook that started calling it would be a budget regression
+        # nobody would notice until a slow checkout.
+        self.assertIn("cmd_roundtrip() {", self.text)
+        self.assertIn("\troundtrip) cmd_roundtrip \"$@\" ;;", self.text)
+        self.assertIn("bin/harness roundtrip", self.text)
+        for hook in ("pre-commit", "pre-push", "pre-release"):
+            body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            self.assertNotIn("roundtrip", body, f"{hook} must not run the round-trip gate")
+
     def test_theme_check_installs_the_plugin_that_carries_the_command(self) -> None:
         # wp-cli/theme-check is gone -- its repository answers 404 -- and the
         # command lives in the WordPress.org Theme Check plugin, whose CLI

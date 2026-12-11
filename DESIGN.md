@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
@@ -337,6 +337,19 @@ because they are generator-side: `theme.json` against the vendored trunk schema
 stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
 fallback to external files, and accepting that trade is an owner's decision,
 not a push's verdict).
+
+**One gate sits outside the three stages on purpose** (ADR 0047).
+`bin/harness roundtrip` asks WordPress itself whether content survives
+`parse_blocks()` → `serialize_blocks()` byte for byte, and reports the first
+differing line when it does not. It needs a running WordPress and a database,
+so it is a command a person runs before writing or releasing content, never a
+hook: `tests/test_runtime.py` asserts that no hook calls it, because a gate
+that drifts back into `pre-commit` is a budget regression nobody notices. It
+catches *lost* content — an attribute the parser dropped, a delimiter it
+auto-closed, an escape it re-encoded — and cannot see *wrong* content, which is
+the structural scan's half of the pair. `docs/ai-blocks/03-roundtrip-gate.md`
+holds the recorded runs and the reason `wp post block *` is not the engine
+(WP-CLI 2.12 does not register it).
 
 **The markup scan reads structure as well as shape** (ADR 0046). A production
 defect gave it its first six rules; an AI-written `post_content` gave it the

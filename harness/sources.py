@@ -144,6 +144,14 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__check-block-roundtrip.php",
+        dest="bin/check-block-roundtrip.php",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="parse_blocks() -> serialize_blocks() drift, on demand, never a hook (ADR 0047)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-contrast.php",
         dest="bin/check-contrast.php",
         scope=_scopes(THEME),
