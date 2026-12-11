@@ -115,25 +115,25 @@ function block_markup_tokens( string $text ): array {
 	while ( $i < $length ) {
 		$rest = substr( $text, $i );
 		if ( preg_match( '/^<\?/', $rest ) ) {
-			$end  = strpos( $text, '?>', $i );
-			$end  = false === $end ? $length : $end + 2;
+			$end      = strpos( $text, '?>', $i );
+			$end      = false === $end ? $length : $end + 2;
 			$tokens[] = array(
 				'kind'   => 'php',
 				'offset' => $i,
 				'raw'    => substr( $text, $i, $end - $i ),
 			);
-			$i = $end;
+			$i        = $end;
 			continue;
 		}
 		if ( 0 === strncmp( $rest, '<!--', 4 ) ) {
-			$end = strpos( $text, '-->', $i );
-			$end = false === $end ? $length : $end + 3;
+			$end      = strpos( $text, '-->', $i );
+			$end      = false === $end ? $length : $end + 3;
 			$tokens[] = array(
 				'kind'   => 'comment',
 				'offset' => $i,
 				'raw'    => substr( $text, $i, $end - $i ),
 			);
-			$i = $end;
+			$i        = $end;
 			continue;
 		}
 		if ( preg_match( '/^<\/?[a-zA-Z][^>]*>/', $rest, $match ) ) {
@@ -142,18 +142,18 @@ function block_markup_tokens( string $text ): array {
 				'offset' => $i,
 				'raw'    => $match[0],
 			);
-			$i += strlen( $match[0] );
+			$i       += strlen( $match[0] );
 			continue;
 		}
 		// Everything up to the next `<` is text.
-		$next = strpos( $text, '<', $i + 1 );
-		$next = false === $next ? $length : $next;
+		$next     = strpos( $text, '<', $i + 1 );
+		$next     = false === $next ? $length : $next;
 		$tokens[] = array(
 			'kind'   => 'text',
 			'offset' => $i,
 			'raw'    => substr( $text, $i, $next - $i ),
 		);
-		$i = $next;
+		$i        = $next;
 	}
 	return $tokens;
 }
@@ -270,10 +270,10 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 	$line_of = static function ( int $offset ) use ( $text ): int {
 		return substr_count( substr( $text, 0, $offset ), "\n" ) + 1;
 	};
-	$add = static function ( string $rule, int $offset, string $detail, bool $warning ) use ( $path, $lines, $line_of, &$errors, &$warns ): void {
-		$line     = $line_of( $offset );
-		$excerpt  = trim( (string) ( $lines[ $line - 1 ] ?? '' ) );
-		$finding  = sprintf(
+	$add     = static function ( string $rule, int $offset, string $detail, bool $warning ) use ( $path, $lines, $line_of, &$errors, &$warns ): void {
+		$line    = $line_of( $offset );
+		$excerpt = trim( (string) ( $lines[ $line - 1 ] ?? '' ) );
+		$finding = sprintf(
 			'%s:%d  [%s]%s  %s',
 			$path,
 			$line,
@@ -288,14 +288,14 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 		}
 	};
 
-	$tokens     = block_markup_tokens( $text );
-	$stack      = array();
-	$saw_block  = false;
-	$depth      = 0;
+	$tokens    = block_markup_tokens( $text );
+	$stack     = array();
+	$saw_block = false;
+	$depth     = 0;
 	// A freeform run is one finding, not one per tag: `<p>x</p>` between two
 	// blocks is three tokens and one problem.
-	$freeform   = null;
-	$flush      = static function () use ( &$freeform, $add ): void {
+	$freeform = null;
+	$flush    = static function () use ( &$freeform, $add ): void {
 		if ( null !== $freeform ) {
 			$add( 'freeform-html', (int) $freeform, 'HTML outside every block delimiter', false );
 			$freeform = null;
@@ -343,12 +343,14 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 					$own   = block_markup_own_html( $inner );
 					$class = block_markup_first_tag_classes( $own );
 					if ( isset( $open['attrs']['className'] ) && is_string( $open['attrs']['className'] ) ) {
-						foreach ( preg_split( '/\s+/', trim( $open['attrs']['className'] ) ) ?: array() as $wanted ) {
-							if ( '' === $wanted ) {
+						$wanted = preg_split( '/\s+/', trim( $open['attrs']['className'] ) );
+						$have   = null === $class ? array() : preg_split( '/\s+/', trim( $class ) );
+						foreach ( (array) $wanted as $cls ) {
+							if ( '' === $cls ) {
 								continue;
 							}
-							if ( null === $class || ! in_array( $wanted, preg_split( '/\s+/', trim( $class ) ) ?: array(), true ) ) {
-								$add( 'classname-not-reflected', (int) $open['offset'], 'className "' . $wanted . '" is in the attributes, not in the markup', false );
+							if ( null === $class || ! in_array( $cls, (array) $have, true ) ) {
+								$add( 'classname-not-reflected', (int) $open['offset'], 'className "' . $cls . '" is in the attributes, not in the markup', false );
 								break;
 							}
 						}
@@ -365,7 +367,7 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 					break;
 				}
 				// An opener.
-				$saw_block = true;
+				$saw_block               = true;
 				list( $attrs, $invalid ) = block_markup_attrs( (string) $delimiter['attrs_raw'] );
 				if ( null !== $invalid ) {
 					$add( $invalid, (int) $token['offset'], '', false );
@@ -384,7 +386,7 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 					'offset'        => (int) $token['offset'],
 					'content_start' => (int) $token['offset'] + strlen( (string) $token['raw'] ),
 				);
-				$depth = count( $stack );
+				$depth   = count( $stack );
 				break;
 		}
 	}
@@ -420,7 +422,7 @@ function block_markup_scan_json( string $path, string $text, array &$errors ): v
 $harness_errors = array();
 $harness_warns  = array();
 foreach ( block_markup_files( $harness_root, $harness_inputs ) as $harness_path ) {
-	$harness_text = (string) file_get_contents( $harness_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone CLI checker: WordPress is never loaded here, so WP_Filesystem does not exist. This is the whole point of the file.
+	$harness_text  = (string) file_get_contents( $harness_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone CLI checker: WordPress is never loaded here, so WP_Filesystem does not exist. This is the whole point of the file.
 	$harness_lines = explode( "\n", $harness_text );
 
 	if ( 'json' === strtolower( (string) pathinfo( $harness_path, PATHINFO_EXTENSION ) ) ) {
@@ -436,14 +438,14 @@ foreach ( block_markup_files( $harness_root, $harness_inputs ) as $harness_path 
 		'blank-line-run'         => '/\n{3,}/',
 		'parent-html-not-glued'  => '/<(?![-?!])[a-zA-Z\/][^>]*>\s+<!--\s*wp:/',
 		'layout-class-in-markup' => '/is-layout-|wp-container-/',
-		'percentage-width-attr' => '/\"width\"\s*:\s*\"\d+%/', // phpcs:ignore WordPress.WP.AlternativeFunctions -- not a call; regex text.
-		'raw-hex-colour'        => '/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b/',
+		'percentage-width-attr'  => '/\"width\"\s*:\s*\"\d+%/', // phpcs:ignore WordPress.WP.AlternativeFunctions -- not a call; regex text.
+		'raw-hex-colour'         => '/#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\b/',
 		'raw-pixel-font-size'    => '/\"fontSize\"\s*:\s*\"[^\"]*px\"/',
 	);
 	foreach ( $harness_rules as $harness_name => $harness_pattern ) {
 		if ( 1 === preg_match( $harness_pattern, $harness_text, $harness_match, PREG_OFFSET_CAPTURE ) ) {
-			$harness_offset = (int) $harness_match[0][1];
-			$harness_line   = substr_count( substr( $harness_text, 0, $harness_offset ), "\n" ) + 1;
+			$harness_offset   = (int) $harness_match[0][1];
+			$harness_line     = substr_count( substr( $harness_text, 0, $harness_offset ), "\n" ) + 1;
 			$harness_errors[] = sprintf(
 				'%s:%d  [%s]  %s',
 				$harness_path,

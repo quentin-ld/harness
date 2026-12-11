@@ -255,6 +255,45 @@ block markup in a pattern file is a finding.
   this is needed — convert or refuse, read the outline, hash, `dry_run`, write
   by block, re-read.
 
+## Proof runs (recorded, 2026-12, WordPress 7.1.5)
+
+The scan over the real theme, whole tree, through the project runtime:
+
+```
+$ cd wp-content/themes/validation-block
+$ time bin/harness markup
+==> Canonical block markup
+canonical block markup: clean.
+real    0m1.531s
+```
+
+An in-tree defect — the f2 fixture copied in as a pattern:
+
+```
+$ bin/harness markup patterns/proof-defect.php
+==> Canonical block markup
+canonical block markup: 2 finding(s)
+  patterns/proof-defect.php:2  [parent-html-not-glued]  <div class="wp-block-group">
+  patterns/proof-defect.php:1  [classname-not-reflected]  className "is-risky" is in the attributes, not in the markup
+EXIT=1
+```
+
+The staged path, end to end — a pattern edit staged, the real hook run:
+
+```
+$ git add patterns/hero.php
+$ time .githooks/pre-commit
+==> Canonical block markup
+canonical block markup: clean.
+==> WPCS (2 file(s))
+real    0m5.397s          # the 10 s budget is not touched
+```
+
+The gate caught its own author on the way: the first version of the new
+scanner carried 27 WPCS findings, the theme's pre-commit refused the commit,
+and `phpcbf` plus two hand-fixed short ternaries made it clean. That is the
+gate doing what it says on the tin.
+
 ## References
 
 WordPress core and ecosystem documentation this catalog was read against:
