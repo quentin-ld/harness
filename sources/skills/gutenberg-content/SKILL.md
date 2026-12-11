@@ -45,6 +45,11 @@ unexpected or invalid content". The grammar below is the whole defence.
 - **No HTML comment that is not a delimiter.** Section labels, dividers and
   `<!-- TODO -->` break the editor. The only legitimate non-delimiter comments
   are `<!--more-->` inside `wp:more` and `<!--nextpage-->` inside `wp:nextpage`.
+- **Glued means zero whitespace.** A parent's opening tag and its first
+  child's delimiter comment share one line — `<div class="wp-block-group"><!-- wp:paragraph -->`
+  — and the last child's closer shares the line of the parent's closing tag.
+  A newline between them is the exact finding the markup gate names
+  `parent-html-not-glued`; one blank line still separates siblings.
 
 ## The traps worth memorizing
 

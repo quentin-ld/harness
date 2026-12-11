@@ -102,6 +102,80 @@ and check `edit_post` on the target's id — the exposure model is the
 security model. If a project runs its own MCP server instead, call its
 conversion or block-editing tool — not its raw-content tool.
 
+### How an agent actually calls them
+
+Three transports speak the registry, and which one answers depends on the
+site's stack — check what `doctor` reports before choosing:
+
+- **`wp ability run`** — needs WP-CLI 3 (`wp ability` is not registered on
+  2.12, and the container's WP-CLI is DDEV's to upgrade, not the
+  harness's);
+- **the MCP Adapter plugin** — an owner decision, reported by `doctor`
+  ("not active" means just that);
+- **REST** — carries the public half only: the four public abilities list
+  and run (`GET /wp-json/wp-abilities/v1/abilities/<name>/run`, an
+  application password, no inputs); a private ability has no route and
+  answers 404 there — the exposure model working, not a missing ability.
+
+Where none of the three answers — the fleet's WP-CLI 2.12 containers
+today — the transport that always works is `wp eval-file`, because the
+abilities are plain registry calls and `wp_register_ability`'s registry
+answers from PHP. One file, the whole round, run as:
+
+```bash
+bin/harness exec wp --user=1 eval-file /tmp/bridge-round.php
+```
+
+```php
+<?php
+// /tmp/bridge-round.php — the editing contract, as one round.
+$run = static function ( string $name, array $input = array() ) {
+	$ability = wp_get_ability( $name );
+	return $ability->execute( $input ); // may return WP_Error
+};
+
+$post_id = 123;
+
+$structure = $run( 'harness/read-post-structure', array( 'post_id' => $post_id ) );
+$hash     = $structure['content_hash'];        // hold this: the write compares it
+
+$markdown = $run( 'harness/read-post-markdown', array( 'post_id' => $post_id ) );
+// read the markdown to reason; touch the raw string only to write
+
+$dry = $run( 'harness/commit-write', array(
+	'post_id'       => $post_id,
+	'markup'        => '<!-- wp:paragraph --><p>New content.</p><!-- /wp:paragraph -->',
+	'expected_hash' => $hash,
+	'operation_id'  => 'change-123-v1',          // fresh every round
+	'dry_run'       => true,
+) );                                            // would_write: the report, nothing stored
+
+$commit = $run( 'harness/commit-write', array(
+	'post_id'       => $post_id,
+	'markup'        => '<!-- wp:paragraph --><p>New content.</p><!-- /wp:paragraph -->',
+	'expected_hash' => $hash,
+	'operation_id'  => 'change-123-v1',
+) );                                            // one revision, its id, the rollback target's
+
+// A retried round with the same operation_id and the new hash answers
+// `replayed => true`, never a second revision.
+
+// Rollback: the commit named the revision to restore. A post's FIRST
+// write has none (rollback_revision_id = 0 -- there was no pre-write
+// state), so check before restoring, and check every call for WP_Error:
+// an ability that answers WP_Error has not done the work.
+if ( $commit['rollback_revision_id'] > 0 ) {
+	$restore = $run( 'harness/restore-revision', array(
+		'post_id'     => $post_id,
+		'revision_id' => $commit['rollback_revision_id'],
+	) );
+	is_wp_error( $restore ) and print( $restore->get_error_message() );
+}
+```
+
+`--user=1` is not a formality: without a user the permission callbacks
+deny, which is the security model working.
+
 ### 3. Write with a revertible path
 
 - **Read first**: the outline (paths, types, hashes) is smaller than the
