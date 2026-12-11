@@ -1,0 +1,115 @@
+# 05 — The heavy gates, specified and off by default
+
+Three checks are stronger than what the harness ships and cost more than a
+local commit may spend. Each is specified here so a project that needs it can
+adopt it deliberately, and none is wired: no dependency enters `pyproject.toml`,
+no Node tool enters a project's gates, and `pre-commit` keeps its 10 s budget.
+ADR 0049 records the "off by default" decision; this document records the
+trigger, the cost and the way back.
+
+## 1. The editor's own validator: `block-runner` / `wp-block-guard`
+
+**What it proves.** The structural scan reads markup for the rules it can see,
+and the round-trip gate asks whether WordPress's parser is lossless. Neither
+runs the block's `save()` function. `humanmade/block-runner` boots a headless
+Gutenberg and diffs each block's `save()` output against the stored markup —
+the same comparison the editor makes in the browser, which is the only
+validator that can say "this block would open with a recovery notice".
+
+**Why it is off.** It is a Node toolchain against a pinned Gutenberg commit,
+with its own compatibility suite (WP 7.1/7.1.2 at the time of writing). The
+fleet's block theme carries no JavaScript at all (ADR 0042); paying a second
+toolchain for a theme with no `save()` of its own would be the weight without
+the subject. `gcapnias/wp-block-guard` wraps it with a zero-dependency
+delimiter pre-check — useful when the tool is present, irrelevant when it is
+not.
+
+**Trigger.** A project that ships **custom static blocks** (its own
+`block.json` + `save()`), or a project whose content is written largely by
+models. A zero-JS theme is not that project.
+
+**Where it would run.** `pre-push`, never `pre-commit`: a Gutenberg boot is
+tens of seconds. Budget to expect: 30–90 s per run, plus the install.
+
+**Turning it on** means adding it to the project's own `pre-push` extras —
+the hook has one extension point, and a project-owned line is the honest place
+for a project-owned tool. The harness's own rule holds: the project must still
+build and lint without it, so a missing Node tool is a skip with a sentence, not
+a failure.
+
+## 2. A verified-markup database for agents: `wp-blockmarkup-mcp`
+
+**What it proves.** `pluginslab/wp-blockmarkup-mcp` keeps a two-tier validator
+(official `@wordpress/block-serialization-default-parser` plus a `save()` AST
+check) over an index of core blocks — 121 at the time of writing — and a
+`theme.json` preset validator. An agent asks it whether a fragment is valid
+before writing it.
+
+**Why it is off.** It is a separate MCP server process with its own model of
+core blocks; the fleet's structural scan and round-trip gate answer the same
+question for the files a project actually carries, and the contract
+(`04-mcp-contract.md`) says the agent should convert rather than compose markup
+by hand. A second opinion that can disagree with the gate is a second thing to
+keep in agreement.
+
+**Trigger.** A site where models write a **large volume of markup that no file
+gate reads** — an agency site with many editors and no theme repository — or a
+project that wants validation before WordPress sees the content.
+
+**Cost.** One MCP server, its own update cadence against core's block registry,
+and the usual per-connection cost on the editor side.
+
+## 3. A browser test for the absence of the notice
+
+**What it proves.** The end of the chain: generated pages open in the editor and
+no block shows "Attempt Block Recovery". A Playwright test can assert exactly
+that, with `@wordpress/e2e-test-utils-playwright`:
+`admin.createNewPost()`, `editor.insertBlock({ name, attributes })`,
+`editor.getEditedPostContent()`, and a locator assertion that the recovery
+notice never appears.
+
+**Why it is off.** It is the only check that needs a browser and an editor
+session, so it belongs to a project that already has an e2e layer — the plugins
+do (`bin/harness e2e`), a theme does not (ADR 0009: a theme carries no test
+layer). Adding an e2e suite to the block theme to test content the gates already
+read would be a fourth stage the design does not have.
+
+**Trigger.** A project with e2e already, and a requirement that content written
+by a model is verified in the editor rather than in a file. The first real
+theme, once it exists, is the natural candidate — with a suite the project
+owns, not the theme layer.
+
+**Cost.** A browser, a WP environment, a seeded admin (`bin/harness e2e` already
+creates one on first run, from `.config/wp-tests.env`), and minutes per run.
+
+## The soft gate that already ships, and how it degrades
+
+Theme Check is the one pre-release check that can be *unavailable* rather than
+slow, so its degradation is part of this document. It is soft: findings print,
+the exit stays 0. When the plugin cannot be installed at all — the airgapped
+client box — the gate says so and still exits 0, which was proven by removing
+the plugin and naming an uninstallable slug:
+
+```
+$ bin/harness exec wp plugin delete theme-check
+$ HARNESS_THEME_CHECK=no-such-plugin-proof bin/harness themecheck
+==> Theme Check (soft)
+    wp theme-check is absent; installing the no-such-plugin-proof plugin.
+    wp theme check could not be installed; the soft gate reports nothing.
+EXIT=0
+stderr: Warning: no-such-plugin-proof: Plugin not found. / Error: No plugins installed.
+```
+
+A network-cut install fails at the same `wp plugin install` and takes the same
+branch. The plugin was reinstalled afterwards; the site is left as it was found.
+
+## What "off by default" means here
+
+- **Not installed, not referenced, not skipped-with-a-warning.** A gate that
+  prints "skipped" on every push is noise that trains people to ignore the
+  output.
+- **Specified with a trigger.** The section above is the adoption note: what
+  has to be true, what it costs, and where it goes.
+- **Promoted by an ADR, not by a hook edit.** If one of these becomes the
+  default, it is because a project needed it and the cost was paid once, not
+  because a template gained a conditional line.

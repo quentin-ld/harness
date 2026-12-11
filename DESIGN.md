@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020, 0048 |
@@ -337,6 +337,15 @@ because they are generator-side: `theme.json` against the vendored trunk schema
 stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
 fallback to external files, and accepting that trade is an owner's decision,
 not a push's verdict).
+
+**Three heavier checks are specification, not gates** (ADR 0049). The editor's
+own validator (`block-runner`), a verified-markup database for agents
+(`wp-blockmarkup-mcp`) and a browser assertion that no recovery notice appears
+each buy a guarantee these stages cannot, and each costs a toolchain the fleet
+does not carry — a pinned Gutenberg, a second MCP process, or a browser. They
+are written down with their trigger and cost in `docs/ai-blocks/05-optional-gates.md`
+and wired nowhere: no dependency, no stage, no conditional line in a template.
+A project adopts one in its own hook, and its absence is a skip with a sentence.
 
 **One gate sits outside the three stages on purpose** (ADR 0047).
 `bin/harness roundtrip` asks WordPress itself whether content survives
