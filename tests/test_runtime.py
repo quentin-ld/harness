@@ -795,13 +795,14 @@ class RuntimeTemplateTest(unittest.TestCase):
         # project's own gate. The hook linted whatever was staged, so a
         # reformatted vendor file passed `lint:css` and failed the commit.
         #
-        # The style roots ride beside the JavaScript ones: a zero-JS block
-        # theme keeps its stylesheets where no script lives, and
-        # `PROJECT_ASSET_DIRS` is deliberately empty for it.
+        # The style roots are the JavaScript ones plus the theme's own
+        # (ADR 0042), so the hook names the one fact that already contains
+        # both. Rendering the two side by side put `assets/src assets/src`
+        # in every plugin's hook: a fact declared twice, in a `case` that
+        # then matched the same directory twice.
         hook = (SOURCES_DIR / "common/hooks/pre-commit").read_text(encoding="utf-8")
-        self.assertIn(
-            "for dir in {{PROJECT_ASSET_DIRS}} {{PROJECT_STYLE_DIRS}}; do", hook
-        )
+        self.assertIn("for dir in {{PROJECT_STYLE_DIRS}}; do", hook)
+        self.assertNotIn("{{PROJECT_ASSET_DIRS}} {{PROJECT_STYLE_DIRS}}", hook)
         # The scope test gates both front-end types...
         self.assertIn(
             'if _in_front_end_scope "$file"; then JS_FILES+=("$file"); fi', hook
@@ -1187,8 +1188,22 @@ class ReEntryContractTest(unittest.TestCase):
         cls.text = RUNTIME.read_text(encoding="utf-8")
 
     def forwarded(self) -> set[str]:
-        block = self.text[self.text.index("local -a forward=") :]
-        return set(self.TOKEN_RE.findall(block[: block.index("\ndone\n")]))
+        # The list is the tokens between `for knob in` and that statement's
+        # `; do`. Reading up to `\ndone\n` instead found the first *unindented*
+        # `done` in the file — four thousand lines later — so the "forwarded"
+        # set was the whole rest of the runtime, including the very knobs the
+        # test exists to catch. The loop's own `done` is tab-indented, which is
+        # what made the tautology invisible; the extraction is now pinned to
+        # the one statement, and the assertion below keeps it there.
+        block = self.text[self.text.index("for knob in ") :]
+        return set(self.TOKEN_RE.findall(block[: block.index("; do")]))
+
+    def test_the_forwarded_list_is_one_statement(self) -> None:
+        # Anti-tautology (DESIGN 5): an extraction that swallows the rest of
+        # the file makes every later assertion true. The forward list is a
+        # single `for … in …; do` statement, a few hundred bytes at most.
+        block = self.text[self.text.index("for knob in ") :]
+        self.assertLess(block.index("; do"), 400)
 
     def test_every_knob_the_runtime_reads_is_forwarded(self) -> None:
         # Constants the runtime *defines* are not knobs anyone exports.
