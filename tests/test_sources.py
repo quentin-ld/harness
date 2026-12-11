@@ -1026,6 +1026,16 @@ class ScaffoldSourceIntegrityTest(unittest.TestCase):
             with self.subTest(dest=dest):
                 self.assertIn(dest, dests)
 
+    def test_the_readme_seed_names_no_lowercase_wordpress_tag(self) -> None:
+        # Theme Check reads every readme.txt for the capital-W spelling, and
+        # the seed carried `Tags: wordpress` -- a REQUIRED finding every
+        # scaffolded theme was born with. The line is gone from the seed;
+        # existing projects own their readme.txt and are untouched.
+        skeleton = (
+            SOURCES_DIR / "common/blocks/readme-txt.skeleton.txt"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("Tags: wordpress", skeleton)
+
 
 if __name__ == "__main__":
     unittest.main()

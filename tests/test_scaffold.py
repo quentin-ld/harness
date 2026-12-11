@@ -183,6 +183,66 @@ class ScaffoldTest(unittest.TestCase):
             with self.subTest(preset=name):
                 self.assertTrue(S.validate_tokens(S.load_preset(name)) == [])
 
+    def test_the_tokens_carry_the_author_and_the_year(self) -> None:
+        # ADR 0045: the author, the author URI and the year are design facts
+        # of the same kind as the colours -- the generator's business is to
+        # render them, never to know them. The year is a token and not the
+        # clock: the clock would break byte-identity every January.
+        data = dict(self.tokens)
+        data.pop("meta")
+        errors = S.validate_tokens(data)
+        self.assertIn("'meta' must be an object with author, authorUri and year", errors)
+        data["meta"] = {"author": "X", "authorUri": "https://x.example/", "year": "2030"}
+        self.assertIn("'meta.year' must be an integer", S.validate_tokens(data))
+        data["meta"] = {"author": "", "authorUri": "https://x.example/", "year": 2030}
+        self.assertIn("'meta.author' must be a non-empty string", S.validate_tokens(data))
+
+    def test_the_born_theme_carries_the_author_and_the_copyright(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        style = (self.site / "wp-content/themes/alpha/style.css").read_text(encoding="utf-8")
+        meta = self.tokens["meta"]
+        self.assertIn(f"Author: {meta['author']}", style)
+        self.assertIn(f"Author URI: {meta['authorUri']}", style)
+        self.assertIn(f"Copyright (C) {meta['year']} {meta['author']}", style)
+
+    def test_the_style_template_carries_no_hardcoded_author(self) -> None:
+        # The generator does not know who owns the theme: the header renders
+        # the tokens' meta block (ADR 0045). The preset's placeholder data
+        # ("the owner") is config; a hardcode in the template would be the
+        # generator speaking for every project it scaffolds.
+        template = (SOURCES_DIR / "scaffold/style.css").read_text(encoding="utf-8")
+        self.assertIn("Author: {{PROJECT_AUTHOR}}", template)
+        self.assertNotIn("the owner", template)
+
+    def test_the_screenshot_is_a_deterministic_png_drawn_from_the_tokens(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        shot = self.site / "wp-content/themes/alpha/screenshot.png"
+        self.assertTrue(shot.is_file())
+        head = shot.read_bytes()[:24]
+        self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n")
+        # 1200x900, 8-bit RGBA: the dimensions WordPress recommends.
+        self.assertEqual(head[16:20], (1200).to_bytes(4, "big"))
+        self.assertEqual(head[20:24], (900).to_bytes(4, "big"))
+        other = make_site(self)
+        S.scaffold(other, "alpha", self.tokens)
+        self.assertEqual(
+            shot.read_bytes(),
+            (other / "wp-content/themes/alpha/screenshot.png").read_bytes(),
+        )
+
+    def test_the_screenshot_changes_with_the_tokens(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        shot = self.site / "wp-content/themes/alpha/screenshot.png"
+        dark = dict(self.tokens)
+        dark = json.loads(json.dumps(self.tokens))
+        dark["color"]["palette"][0]["color"] = "#101010"
+        other = make_site(self)
+        S.scaffold(other, "alpha", dark)
+        self.assertNotEqual(
+            shot.read_bytes(),
+            (other / "wp-content/themes/alpha/screenshot.png").read_bytes(),
+        )
+
     def test_the_function_prefix_survives_a_hyphenated_slug(self) -> None:
         # A slug with hyphens is a fine theme name and a PHP syntax error as a
         # function prefix: the first lint run over the scaffolded theme died

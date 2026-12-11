@@ -1,6 +1,5 @@
 === {{PROJECT_NAME}} ===
 Contributors: quentinldd
-Tags: wordpress
 Requires at least: {{PROJECT_WP_MIN}}
 {{PROJECT_TESTED_LINE}}Stable tag: {{PROJECT_VERSION}}
 Requires PHP: {{PROJECT_PHP_MIN}}

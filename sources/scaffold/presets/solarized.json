@@ -1,5 +1,10 @@
 {
 	"version": 1,
+	"meta": {
+		"author": "the owner",
+		"authorUri": "https://example.com/",
+		"year": 2026
+	},
 	"color": {
 		"palette": [
 			{ "slug": "base03", "name": "Base 03", "color": "#002b36" },

@@ -329,10 +329,11 @@ rather than asking the runtime.
 **A block theme nests a second branch inside the theme's** (ADR 0041). The
 `theme-block` shape adds staged CSS lint and the canonical-markup scan to
 `pre-commit`, the markup scan over the tree to `pre-push`, and two soft
-pre-release reports — WCAG AA contrast per style variation, and Theme Check —
-to `pre-release`. Two further checks never reach the hooks at all because they
-are generator-side: `theme.json` against the vendored trunk schema (a
-`GATE_CHECKS` entry, §8) and the ~40 KB inline budget over the block
+pre-release reports — WCAG AA contrast per style variation, and Theme Check,
+which judges what ships: the never-ship tree is pruned aside for its walk
+(ADR 0044) — to `pre-release`. Two further checks never reach the hooks at all
+because they are generator-side: `theme.json` against the vendored trunk schema
+(a `GATE_CHECKS` entry, §8) and the ~40 KB inline budget over the block
 stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
 fallback to external files, and accepting that trade is an owner's decision,
 not a push's verdict).

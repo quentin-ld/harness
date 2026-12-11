@@ -1,7 +1,8 @@
 /*
 Theme Name: {{PROJECT_NAME}}
-Theme URI: https://example.com/
-Author: the owner
+Theme URI: {{PROJECT_AUTHOR_URI}}
+Author: {{PROJECT_AUTHOR}}
+Author URI: {{PROJECT_AUTHOR_URI}}
 Description: A standalone block theme, scaffolded from a token configuration and styled entirely by theme.json presets. French-first: every pattern string is translatable from day one.
 Version: {{PROJECT_VERSION}}
 Requires at least: {{PROJECT_WP_MIN}}
@@ -11,6 +12,15 @@ License: GNU General Public License v2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 Text Domain: {{PROJECT_TEXT_DOMAIN}}
 Tags: block-patterns, full-site-editing, translation-ready
+
+Copyright (C) {{PROJECT_YEAR}} {{PROJECT_AUTHOR}}
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 2 of the License, or (at your option) any later
+version. This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details.
 */
 
 /* Design values live in theme.json as presets and settings.custom — never a

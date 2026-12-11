@@ -22,6 +22,8 @@ import hashlib
 import json
 import os
 import re
+import struct
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -95,6 +97,11 @@ TEMPLATES: tuple[ScaffoldFile, ...] = (
 
 GENERATED: tuple[ScaffoldFile, ...] = (
     ScaffoldFile(src="", dest="theme.json", generated="theme.json"),
+    # The screenshot placeholder: a deterministic PNG drawn from the tokens'
+    # own palette (ADR 0045). The ledger is what makes the replacement path
+    # work -- a real screenshot stops matching the ledger, and regeneration
+    # leaves it alone, the same licence every hand edit gets.
+    ScaffoldFile(src="", dest="screenshot.png", generated="screenshot.png"),
     # One style variation per tokens entry, in declared order; see
     # `_generated_content`, which keys these by destination.
 )
@@ -137,12 +144,36 @@ def validate_tokens(data: object) -> list[str]:
     if not isinstance(data, dict):
         return ["the configuration must be a JSON object"]
     errors: list[str] = []
-    known = {"version", "color", "typography", "spacing", "layout", "custom", "variations"}
+    known = {
+        "version",
+        "meta",
+        "color",
+        "typography",
+        "spacing",
+        "layout",
+        "custom",
+        "variations",
+    }
     for key in data:
         if key not in known:
             errors.append(f"unknown key {key!r} (have: {', '.join(sorted(known))})")
     if data.get("version") != 1:
         errors.append("'version' must be 1")
+
+    # The author, the author URI and the year are design facts like the
+    # colours (ADR 0045): the generator renders them, it does not know them.
+    # The year is a token and not the clock -- a date taken at scaffold time
+    # would break the byte-identity contract every January.
+    meta = data.get("meta")
+    if not isinstance(meta, dict):
+        errors.append("'meta' must be an object with author, authorUri and year")
+        meta = {}
+    if not isinstance(meta.get("author"), str) or not meta["author"]:
+        errors.append("'meta.author' must be a non-empty string")
+    if not isinstance(meta.get("authorUri"), str) or not meta["authorUri"]:
+        errors.append("'meta.authorUri' must be a non-empty string")
+    if not isinstance(meta.get("year"), int) or isinstance(meta.get("year"), bool):
+        errors.append("'meta.year' must be an integer")
 
     color = data.get("color")
     if not isinstance(color, dict):
@@ -251,6 +282,12 @@ def scaffold_facts(slug: str, tokens: dict) -> dict[str, str]:
         # The function prefix is the slug with hyphens as underscores.
         "PROJECT_FUNCTION_PREFIX": slug.replace("-", "_"),
         "PROJECT_NAME": name,
+        # The theme's identity, from the tokens (ADR 0045): the header's
+        # Author and Author URI and the GPL notice line the copyright check
+        # reads. The templates carry no author of their own.
+        "PROJECT_AUTHOR": tokens["meta"]["author"],
+        "PROJECT_AUTHOR_URI": tokens["meta"]["authorUri"],
+        "PROJECT_YEAR": str(tokens["meta"]["year"]),
         "PROJECT_TEXT_DOMAIN": slug,
         "PROJECT_VERSION": "0.1.0",
         "PROJECT_WP_MIN": "7.0",
@@ -340,7 +377,9 @@ def render_set(slug: str, tokens: dict) -> dict[str, str]:
     Text templates render with the scaffold facts; generated files come from
     the tokens. Fonts are copied as bytes and are not part of this map — they
     are the one asset class the generator cannot synthesize, and the tokens
-    name the files it embeds (ADR 0043).
+    name the files it embeds (ADR 0043). The screenshot placeholder is bytes
+    too and rides beside them, but unlike a font it is the generator's own
+    synthesis, so the ledger tracks it like any generated file.
     """
     facts = scaffold_facts(slug, tokens)
     files: dict[str, str] = {}
@@ -354,6 +393,104 @@ def render_set(slug: str, tokens: dict) -> dict[str, str]:
     for dest, content in _style_variations(tokens):
         files[dest] = content
     return files
+
+
+# --- the screenshot placeholder (ADR 0045) ----------------------------------
+
+_SCREENSHOT_WIDTH = 1200
+_SCREENSHOT_HEIGHT = 900
+
+
+def _hex_to_rgb(value: str) -> tuple[int, int, int]:
+    digits = value.lstrip("#")
+    if len(digits) == 3:
+        digits = "".join(char * 2 for char in digits)
+    return (
+        int(digits[0:2], 16),
+        int(digits[2:4], 16),
+        int(digits[4:6], 16),
+    )
+
+
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    return (
+        struct.pack(">I", len(data))
+        + tag
+        + data
+        + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    )
+
+
+def _screenshot_png(tokens: dict) -> bytes:
+    """A 1200×900 RGBA PNG, drawn from the tokens' own palette.
+
+    The layout is the theme's schematic — a header band, a hero, three
+    reassurance columns, a footer — in the palette's colours, so the
+    placeholder reads as "this theme, unbuilt" rather than as a grey box
+    from a generator. Pure stdlib: zlib compresses the scanlines, struct
+    frames the chunks, zlib.crc32 checksums them. Deterministic by the same
+    contract as every other generated file: the same tokens, the same bytes.
+    """
+    palette: dict[str, tuple[int, int, int]] = {}
+    fallback = (255, 255, 255)
+    for index, entry in enumerate(tokens["color"]["palette"]):
+        rgb = _hex_to_rgb(str(entry["color"]))
+        palette.setdefault(str(entry["slug"]), rgb)
+        if index == 0:
+            fallback = rgb
+
+    def color(slug: str) -> tuple[int, int, int]:
+        return palette.get(slug, fallback)
+
+    background = color("background")
+    surface = color("surface")
+    primary = color("primary")
+    secondary = color("secondary")
+
+    # (top, bottom, colour); None is the reassurance band — three columns of
+    # surface on the background, the pattern the theme ships.
+    bands = (
+        (0, 120, surface),
+        (120, 140, background),
+        (140, 520, primary),
+        (520, 545, background),
+        (545, 745, None),
+        (745, 775, background),
+        (775, 900, surface),
+    )
+    margin = 24
+    column_width = (_SCREENSHOT_WIDTH - 4 * margin) // 3
+
+    def band_color(y: int) -> tuple[int, int, int] | None:
+        for top, bottom, band in bands:
+            if top <= y < bottom:
+                return band
+        return background
+
+    background_rgba = bytes(background) + b"\xff"
+    surface_rgba = bytes(surface) + b"\xff"
+    rows = bytearray()
+    for y in range(_SCREENSHOT_HEIGHT):
+        rows.append(0)  # filter type: None
+        band = band_color(y)
+        if band is not None:
+            rows += (bytes(band) + b"\xff") * _SCREENSHOT_WIDTH
+        else:
+            row = bytearray(background_rgba * _SCREENSHOT_WIDTH)
+            for column in range(3):
+                start = margin + column * (column_width + margin)
+                row[start * 4 : (start + column_width) * 4] = surface_rgba * column_width
+            rows += row
+
+    header = struct.pack(">IIBBBBB", _SCREENSHOT_WIDTH, _SCREENSHOT_HEIGHT, 8, 6, 0, 0, 0)
+    return b"".join(
+        (
+            b"\x89PNG\r\n\x1a\n",
+            _png_chunk(b"IHDR", header),
+            _png_chunk(b"IDAT", zlib.compress(bytes(rows), 9)),
+            _png_chunk(b"IEND", b""),
+        )
+    )
 
 
 def _font_files(tokens: dict) -> list[tuple[str, Path]]:
@@ -473,6 +610,34 @@ def scaffold(
         for dest, source in fonts:
             report.append(f"= {dest} (font bytes are never rewritten)")
             written[dest] = recorded.get(dest, "")
+        # The screenshot is generated bytes, but unlike a font it is the
+        # generator's own synthesis: the ledger tracks it, regeneration
+        # rewrites it while it still matches, and a real screenshot
+        # committed over it is a hand edit the ledger leaves alone.
+        shot_path = _resolve_within(root, "screenshot.png")
+        shot_previous = recorded.get("screenshot.png")
+        if shot_previous is None:
+            report.append("= screenshot.png (not in the ledger — left alone)")
+            written["screenshot.png"] = ""
+        elif not shot_path.is_file():
+            shot = _screenshot_png(tokens)
+            if apply:
+                _write(shot_path, shot)
+            written["screenshot.png"] = _sha(shot)
+            report.append("+ screenshot.png (restored)")
+        elif _sha(shot_path.read_bytes()) != shot_previous:
+            written["screenshot.png"] = shot_previous
+            report.append("~ screenshot.png (hand-edited — left alone)")
+        else:
+            shot = _screenshot_png(tokens)
+            if _sha(shot) != shot_previous:
+                if apply:
+                    _write(shot_path, shot)
+                written["screenshot.png"] = _sha(shot)
+                report.append("+ screenshot.png (regenerated)")
+            else:
+                written["screenshot.png"] = shot_previous
+                report.append("= screenshot.png")
     else:
         if root.exists():
             raise ScaffoldError(
@@ -486,6 +651,12 @@ def scaffold(
                 _write(path, files[dest])
             written[dest] = _sha(files[dest])
             report.append(f"+ {dest}")
+        shot = _screenshot_png(tokens)
+        shot_path = _resolve_within(root, "screenshot.png")
+        if apply:
+            _write(shot_path, shot)
+        written["screenshot.png"] = _sha(shot)
+        report.append("+ screenshot.png")
         for dest, source in fonts:
             path = _resolve_within(root, dest)
             if apply:

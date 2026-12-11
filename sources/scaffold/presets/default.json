@@ -1,5 +1,10 @@
 {
 	"version": 1,
+	"meta": {
+		"author": "the owner",
+		"authorUri": "https://example.com/",
+		"year": 2026
+	},
 	"color": {
 		"palette": [
 			{ "slug": "background", "name": "Arrière-plan", "color": "#fcfcf9" },
