@@ -1,0 +1,84 @@
+# The design slice and the visual pair — mockup preparation, pixel verification
+
+The gates judge markup that exists (`markup`, `roundtrip`, `validate`).
+This file holds the two commands around that moment: the one that prepares
+the work — the mockup, pre-cut into a correspondence table — and the one
+that verifies the result — a screenshot pair against a baseline.
+
+## `bin/harness slice <mockup>` — the table the integration fills
+
+```bash
+bin/harness slice mockups/            # a directory of mockup files
+bin/harness slice mockups/home.html   # one file
+bin/harness slice --force mockups/    # regenerate; notes are lost
+```
+
+The slice inventories; it does not plan. What it writes:
+
+- `docs/design-slice.md` — one row per section, one row per effect, the
+  `plan` column empty, the `needs` column pre-filled with facts;
+- `.cache/design-slice.json` — the same inventory as a deletable cache.
+
+**Sections** are cut past the wrapper chain (`.page > .inner` packaging is
+never a row) and only through plain containers — descending into a
+semantic element would cut a section into pieces. Each row carries the
+signals an agent plans from: tag counts, the first heading, and the
+strongest pattern signal there is — three or more consecutive siblings
+sharing a class, reported as a repeating unit.
+
+**Effects** are the decision list, pre-filled with what each requires from
+a zero-JS block theme:
+
+| the design declares | the pre-filled `needs` |
+|---|---|
+| `position: sticky` / `fixed` | css class — no block setting sets it |
+| `@keyframes` / `animation` | css — runs without js; interactivity only when state toggles it |
+| `transition` | css |
+| scroll-driven `animation-timeline` | css scroll-driven or js — support is the decision |
+| behaviour class tokens (marquee, carousel, slider, modal, burger, parallax, count-up, lottie…) | js decision (interactivity API) or drop |
+
+The plan column accepts the ladder the skills teach, in preference order:
+native blocks · pattern · synced pattern · pattern+overrides · template
+part · custom block (last resort).
+
+Two protections are built in. A filled table is work the slice never
+throws away: without `--force`, a second run reports the existing file and
+exits 0. And the table is a map, not a gate — it says so in its own
+header: `roundtrip` and `validate` judge the markup this plan produces.
+
+## `bin/harness visual` — the pair the client asks about
+
+```bash
+bin/harness visual --baseline         # capture the reference set
+bin/harness visual                   # capture + diff against the baseline
+bin/harness visual --fail-above=1    # exit 1 past 1% of pixels
+```
+
+URLs come from `.config/visual-urls.txt` — a project-owned file, because
+which pages matter is the owner's question — or from the arguments. Each
+URL is captured at 1440×900 and 390×844 into `.cache/visual/baseline/`
+(`--baseline`) and `.cache/visual/current/`, and each pair is diffed by
+imagemagick's `compare` when it answers, as a percentage of differing
+pixels.
+
+Determinism is applied to both sides of every pair: animations paused,
+transitions disabled, caret hidden — a pair differs only when the page
+does. The report never fails, unless `--fail-above=<pct>` names the
+threshold that makes it one: a screenshot diff that blocks without a
+decision behind it is a flake wearing a gate's name.
+
+The command runs host-side — the one exemption in the dispatch — because
+the browser lives where the user is: the DDEV web image carries no
+chromium, and installing one is a container image decision the harness does
+not make for a site. `HARNESS_CHROMIUM` names an executable explicitly when
+the machine's paths do not.
+
+## What neither command is
+
+Neither is a hook, by test: a slice is written when a mockup arrives, a
+visual pair is compared when a template changed, and the pre-commit budget
+would notice both. Neither is a converter — the slice never writes block
+markup, only the table the plan column fills. And neither replaces the
+`validate` gate: a template can be canonical, valid, and wrong against the
+design — these two commands bracket that fact from both sides instead of
+papering over it.

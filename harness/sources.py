@@ -167,6 +167,22 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__design-slice.php",
+        dest="bin/design-slice.php",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="the mockup pre-cut: sections, effects, the correspondence table skeleton (ADR 0056)",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/bin__visual-check.mjs",
+        dest="bin/visual-check.mjs",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="screenshots against a baseline, two viewports, the host's own chromium (ADR 0056)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-contrast.php",
         dest="bin/check-contrast.php",
         scope=_scopes(THEME),

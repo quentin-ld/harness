@@ -390,6 +390,30 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("bin/blocks-catalog.php", body)
         self.assertIn(".cache/blocks-catalog.json", body)
 
+    def test_the_slice_and_visual_commands_dispatch_on_demand(self) -> None:
+        # The integration's two preparation commands: `slice` pre-cuts the
+        # mockup into the correspondence table the plan column fills, and
+        # `visual` pairs screenshots against a baseline. Both are on
+        # demand, never hooks -- a slice is written when a mockup arrives
+        # and a visual pair is compared when a template changed, and the
+        # pre-commit budget would notice both. `visual` is additionally
+        # host-side (the browser lives where the user is), which the
+        # dedicated shape test in test_visual_gate.py holds.
+        for command, checker in (
+            ("slice", "bin/design-slice.php"),
+            ("visual", "bin/visual-check.mjs"),
+        ):
+            self.assertIn(f"cmd_{command}() {{", self.text)
+            self.assertIn(f"\t{command}) cmd_{command} \"$@\" ;;", self.text)
+            self.assertIn(f"bin/harness {command}", self.text)
+            body = self.text[self.text.index(f"cmd_{command}() {{") :]
+            body = body[: body.index("\n}\n")]
+            self.assertIn(checker, body)
+        for hook in ("pre-commit", "pre-push", "pre-release"):
+            body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            self.assertNotIn("cmd_slice", body, f"{hook} must not run the design slice")
+            self.assertNotIn("cmd_visual", body, f"{hook} must not run the visual gate")
+
 
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy

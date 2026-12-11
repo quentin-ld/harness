@@ -411,6 +411,24 @@ crossing, and acts on none of them: DDEV owns the container's WP-CLI, and a
 runtime that upgrades its own backend broke a fact-and-not-a-project rule it
 cannot repair on the next rebuild.
 
+**The work around the gates has its own two commands** (ADR 0056).
+`bin/harness slice <mockup>` pre-cuts the design into the correspondence
+table the integration fills — one row per section past the wrapper chain,
+one row per effect with the `needs` column pre-filled by what the effect
+requires from a zero-JS block theme (a css class for sticky, a JS decision
+or drop for a marquee), the plan column left to the agent because a
+proposal in a generated column gets copied, not checked. `docs/design-slice.md`
+is project-owned and protected: a second run without `--force` never
+overwrites the filled plan, and the table's own header says what it is —
+a map, not a gate; `roundtrip` and `validate` judge the markup it plans.
+`bin/harness visual` is the other bracket: captures at 1440×900 and
+390×844 against `.cache/visual/baseline/`, diffed by imagemagick, a report
+that fails only when `--fail-above` names the threshold — and the one
+host-side command in the dispatch, because the browser lives where the
+user is (the DDEV web image carries no chromium) the same way `ddev exec`
+itself does. Neither is a hook, by test; both are the on-demand placement
+the round-trip gate set.
+
 **The markup scan answers to files, not to a shape** (ADR 0046, amended). It
 runs for every project that carries `templates/`, `parts/`, `patterns/` or
 `styles/` — a plugin that registers patterns has block markup to gate, and a

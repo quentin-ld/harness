@@ -738,9 +738,50 @@ cmd_validate() {
 	run node bin/check-block-validity.mjs "$@"
 }
 
+# The mockup, pre-cut for integration. The design-slice reads the mockup
+# HTML and writes the correspondence table the integration fills: one row
+# per section, one row per effect, with the `needs` column pre-filled by
+# what the effect requires from a zero-JS block theme (a css class, or a
+# JS decision the interactivity API has to own, or drop). The table is a
+# map for the plan column -- `roundtrip` and `validate` judge the markup
+# the plan produces. It needs no WordPress: static analysis of files, so
+# it stays on demand only because a slice is written when a mockup
+# arrives, not on every push.
+cmd_slice() {
+	step "Design slice: mockup -> docs/design-slice.md"
+	run php bin/design-slice.php "$@"
+}
+
+# Screenshots against a baseline, two viewports. `roundtrip` and
+# `validate` judge markup; this judges pixels -- a template can be
+# canonical, valid, and still wrong against the design, and the one check
+# that catches that is a screenshot pair. The command is the one host-side
+# exemption: the browser lives where the user is (the DDEV web image
+# carries no chromium, and installing one per project is a container image
+# decision the harness does not make for a site), so the runtime stays on
+# the host for it the way `ddev exec` itself does. Captures land in
+# `.cache/visual/{baseline,current}/`, the diff is imagemagick's when it
+# answers, URLs come from `.config/visual-urls.txt` or the arguments, and
+# every missing piece is a skip with a sentence. A report, never a failure,
+# unless `--fail-above=<pct>` names the threshold that makes it one.
+cmd_visual() {
+	step "Visual diff (1440x900, 390x844)"
+	local node_bin
+	node_bin="$(command -v node || true)"
+	if [[ -z "$node_bin" ]]; then
+		node_bin="$(ls -1 "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -1 || true)"
+	fi
+	if [[ -z "$node_bin" ]]; then
+		info "node is absent from this machine; the visual diff reports nothing."
+		return 0
+	fi
+	_host_exec "$node_bin" bin/visual-check.mjs "$@"
+}
+
 # WCAG AA contrast per style variation. A report, never a failure: an advisory
 # budget that blocks is a lint gate wearing a budget's name.
 cmd_contrast() {
+
 	step "WCAG AA contrast (report)"
 	if [[ "$PROJECT_SHAPE" != "theme-block" ]]; then
 		info "The contrast report applies to block themes; this project is ${PROJECT_SHAPE}."
@@ -4847,6 +4888,18 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                it. 0 = no invalid block. On demand, never a
                                hook -- it needs node and a site above the
                                project, and skips with a sentence otherwise
+  bin/harness slice <mockup> [--force]
+                               the mockup, pre-cut: a correspondence table
+                               (docs/design-slice.md) with one row per section
+                               and one row per effect, the `needs` column
+                               pre-filled, the `plan` column for the
+                               integration to fill. On demand; --force is the
+                               explicit way to regenerate a filled table
+  bin/harness visual [--baseline] [--fail-above=N] [urls…]
+                               screenshots against .cache/visual/baseline,
+                               1440x900 and 390x844, the host's own chromium;
+                               urls or .config/visual-urls.txt. A report,
+                               never a failure, unless --fail-above says so
   bin/harness contrast          WCAG AA contrast per style variation; a report
   bin/harness themecheck        Theme Check, soft -- findings print, never blocks
   bin/harness prose [--base=<ref>]
@@ -4885,9 +4938,16 @@ main() {
 	_init
 	local command="${1:-}"
 	# `help` and an empty command are answered here and cross nothing; every
-	# other command belongs inside the container, and gets there in one crossing.
+	# other command belongs inside the container, and gets there in one
+	# crossing. `visual` is the one host-side exemption, and it is not a
+	# convenience: a browser executable exists only where the user is (the
+	# web image carries no chromium, and a per-project browser is a container
+	# image decision), so the command runs the checker on the host the same
+	# way `ddev exec` itself runs on the host. Every other tool reads the
+	# project through its container; this one renders it through a browser.
 	case "$command" in
 	"" | -h | --help | help) ;;
+	visual) ;;
 	*) _reenter_in_container "$@" ;;
 	esac
 	shift || true
@@ -4909,6 +4969,8 @@ main() {
 	roundtrip) cmd_roundtrip "$@" ;;
 	blocks) cmd_blocks "$@" ;;
 	validate) cmd_validate "$@" ;;
+	slice) cmd_slice "$@" ;;
+	visual) cmd_visual "$@" ;;
 	contrast) cmd_contrast ;;
 	themecheck) cmd_themecheck ;;
 	test:js) cmd_test_js ;;
