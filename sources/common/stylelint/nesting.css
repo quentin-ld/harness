@@ -1,0 +1,24 @@
+/*
+ * The committed nesting fixture (the requirement names one): if a future
+ * stylelint or config revision silently stops parsing native nesting, the
+ * gate fails here rather than passing a theme it no longer reads.
+ */
+
+.fixture {
+	color: var(--wp--preset--color--text);
+
+	& .fixture-child {
+		color: var(--wp--preset--color--muted);
+
+		&:hover,
+		&:focus-visible {
+			color: var(--wp--preset--color--primary);
+		}
+	}
+}
+
+@media (min-width: 600px) {
+	.fixture {
+		padding-inline: var(--wp--preset--spacing--40);
+	}
+}

@@ -143,6 +143,17 @@ class Project:
     # taking these scripts away from the project.
     asset_dirs: tuple[str, ...] = ()
 
+    # Stylesheet roots, wider than the JavaScript roots: a zero-JS block theme
+    # keeps its CSS under `assets/css` and `assets/blocks`, where no script
+    # lives, and the style lint and the CSS build key on this instead (ADR
+    # 0042). For every other project it equals `asset_dirs`.
+    style_dirs: tuple[str, ...] = ()
+
+    # True when the project has stylesheet roots and no JavaScript bundle to
+    # build: the build is postcss + cssnano rather than `wp-scripts build`
+    # (ADR 0042), derived from the tree the way `build_targets` is.
+    css_build: bool = False
+
     # The release archive's file name and the directory inside it, which are one
     # string because `wp dist-archive` makes them one: it names the archive's
     # root after `basename(realpath($path))` -- the project directory -- and
@@ -262,6 +273,8 @@ class Project:
             phpunit_dir=detect_phpunit_dir(root),
             shape=detect_shape(root, kind),
             asset_dirs=detect_asset_dirs(root),
+            style_dirs=detect_style_dirs(root),
+            css_build=detect_css_build(root),
             build_targets=detect_build_targets(root),
         )
 
@@ -363,6 +376,15 @@ class Project:
             # hand-written per project: a hand-written one is free to point at a
             # private ESLint config, and five of them did.
             "PROJECT_ASSET_DIRS": " ".join(self.asset_dirs),
+            "PROJECT_STYLE_DIRS": " ".join(self.style_dirs),
+            # The JavaScript commands are whole facts rather than bare globs,
+            # so a project with no JavaScript -- the zero-JS block theme, by
+            # design -- gets a script that says so instead of a linter handed
+            # an empty pattern, which reads as a broken project. For every
+            # project with assets the facts render byte-identically to the
+            # template text they replace.
+            "PROJECT_LINT_JS": _lint_js_cmd(self.asset_dirs),
+            "PROJECT_LINT_JS_FIX": _lint_js_cmd(self.asset_dirs, fix=True),
             # JavaScript only. Prettier and Stylelint hold opposite opinions on
             # SCSS: `@wordpress/prettier-config` removes the blank line before a
             # nested rule and `@wordpress/stylelint-config` requires it, so
@@ -376,8 +398,15 @@ class Project:
                 self.asset_dirs, "**/*.{js,jsx,ts,tsx}"
             )
             + (" theme.json" if (self.root / "theme.json").is_file() else ""),
+            # Prettier over the JavaScript globs above, or the sentence.
+            "PROJECT_FORMAT_JS": (
+                f"wp-scripts format {_glob_list(self.asset_dirs, '**/*.{js,jsx,ts,tsx}')}"
+                + (" theme.json" if (self.root / "theme.json").is_file() else "")
+                if self.asset_dirs
+                else _NO_JS_FORMAT
+            ),
             "PROJECT_STYLE_GLOBS": _glob_list(
-                self.asset_dirs, "**/*.{scss,css}"
+                self.style_dirs, "**/*.{scss,css}"
             ),
             # Tests and gates. A plugin carries a test layer and a theme does
             # not (ADR 0009), and the generated prose has to say which. These
@@ -392,8 +421,8 @@ class Project:
             # which is the exact class of drift this repository keeps finding.
             "PROJECT_TEST_LAYER": _test_layer(self.kind),
             "PROJECT_GATE_ROWS": _gate_rows(self.kind),
-            "PROJECT_BUILD_CMD": build_command(self.build_targets),
-            "PROJECT_START_CMD": start_command(self.build_targets),
+            "PROJECT_BUILD_CMD": build_command(self.build_targets, self.css_build),
+            "PROJECT_START_CMD": start_command(self.build_targets, self.css_build),
         }
 
 
@@ -452,6 +481,42 @@ def detect_shape(root: Path, kind: str) -> str:
         if candidate.is_dir() and any(p.is_file() for p in candidate.glob("*.js")):
             return "plugin-multi-entry"
     return "plugin"
+
+
+def detect_style_dirs(root: Path) -> tuple[str, ...]:
+    """Stylesheet roots, for the style lint and the CSS build.
+
+    The JavaScript roots plus the two directories a zero-JS block theme keeps
+    its stylesheets in (ADR 0042): a project with `assets/css` and
+    `assets/blocks` but no `assets/src` still has styles to lint, and
+    `PROJECT_ASSET_DIRS` -- which the JavaScript lint keys on -- is correctly
+    empty for it. For every existing project the answer equals
+    `detect_asset_dirs`, byte-for-byte.
+    """
+    found = list(detect_asset_dirs(root))
+    for name in ("assets/css", "assets/blocks"):
+        directory = root / name
+        if not directory.is_dir():
+            continue
+        if any(child.is_file() and child.suffix == ".css" for child in directory.iterdir()):
+            found.append(name)
+    return tuple(dict.fromkeys(found))
+
+
+def detect_css_build(root: Path) -> bool:
+    """Whether the build is postcss rather than `wp-scripts build`.
+
+    True for stylesheet roots with no bundle to build -- the zero-JS block
+    theme's shape (ADR 0042). The condition is what the tree holds, never a
+    declaration: the day the project adds `assets/src/index.js`,
+    `detect_build_targets` starts returning a target and the build moves to
+    the standard invocation.
+    """
+    if (root / "assets/src/index.js").is_file():
+        return False
+    return any(
+        (root / name).is_dir() for name in ("assets/css", "assets/blocks")
+    )
 
 
 def detect_phpunit_dir(root: Path) -> str:
@@ -834,7 +899,7 @@ def _invocation(
     return " ".join(parts)
 
 
-def build_command(targets: tuple[BuildTarget, ...]) -> str:
+def build_command(targets: tuple[BuildTarget, ...], css: bool = False) -> str:
     """The `npm run build` body for these targets.
 
     One `wp-scripts build` per target, run in order. For a block with a script
@@ -847,13 +912,19 @@ def build_command(targets: tuple[BuildTarget, ...]) -> str:
     `@wordpress/scripts` takes named `name=path` pairs, so more than one bundle
     needs no config file, and naming them mirrors the source tree into the
     output instead of flattening it.
+
+    With no target and `css`, the build is postcss + cssnano instead: a
+    zero-JS block theme has stylesheets to minify and nothing for a bundler
+    to bundle (ADR 0042). The command is the same one the scaffold writes
+    into the theme's own `package.json`, so the merge that re-declares the
+    orchestration name after adoption rewrites it with identical bytes.
     """
     if not targets:
-        return "wp-scripts build"
+        return CSS_BUILD_COMMAND if css else "wp-scripts build"
     return " && ".join(_invocation("build", target) for target in targets)
 
 
-def start_command(targets: tuple[BuildTarget, ...]) -> str:
+def start_command(targets: tuple[BuildTarget, ...], css: bool = False) -> str:
     """The `npm start` body, which watches every target the build builds.
 
     Same invocations as the build, with `start` in place of `build`: a watch
@@ -865,15 +936,46 @@ def start_command(targets: tuple[BuildTarget, ...]) -> str:
     not to clean: two watchers sharing one `--output-path` clean each other's
     files out from under each other, and the loser stays missing until the
     next edit. `wait` keeps `npm start` in the foreground with both watching.
+
+    The CSS case watches the same inputs the build minifies (ADR 0042).
     """
     if not targets:
-        return "wp-scripts start"
+        return CSS_BUILD_COMMAND + " --watch" if css else "wp-scripts start"
     if len(targets) == 1:
         return _invocation("start", targets[0])
     return (
         " & ".join(_invocation("start", target, no_clean=True) for target in targets)
         + " & wait"
     )
+
+
+# The build for a project with stylesheets and no JavaScript (ADR 0042): plain
+# CSS with native nesting in, `.min.css` out, nothing bundled, no map (the
+# sources ARE the tree). `--base .` keeps the source tree's shape, so
+# `assets/css/global.css` minifies to `assets/css/global.min.css` beside it —
+# the file the theme's enqueue helper looks for, with the theme's own version
+# on the query string.
+CSS_BUILD_COMMAND = (
+    'postcss "assets/css/*.css" "assets/blocks/*.css"'
+    " --base . --no-map --use cssnano --ext .min.css"
+)
+
+
+# A project with no JavaScript gets a script that says so, for the same
+# reason a theme's `bin/harness test` prints a sentence and exits 0: a gate
+# handed an empty pattern reports a broken project rather than an empty one.
+_NO_JS_LINT = "printf 'no JavaScript sources to lint\\n'"
+_NO_JS_FORMAT = "printf 'no JavaScript sources to format\\n'"
+
+
+def _lint_js_cmd(dirs: tuple[str, ...], fix: bool = False) -> str:
+    """The `lint` / `lint:fix` script body for the JavaScript roots."""
+    if not dirs:
+        return _NO_JS_LINT
+    parts = ["wp-scripts", "lint-js", "--max-warnings=0", *dirs]
+    if fix:
+        parts.append("--fix")
+    return " ".join(parts)
 
 
 def _glob_list(dirs: tuple[str, ...], pattern: str) -> str:

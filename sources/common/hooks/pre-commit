@@ -45,7 +45,7 @@ _in_front_end_scope() {
 	case "$file" in
 	tests/*) return 0 ;;
 	esac
-	for dir in {{PROJECT_ASSET_DIRS}}; do
+	for dir in {{PROJECT_ASSET_DIRS}} {{PROJECT_STYLE_DIRS}}; do
 		case "$file" in
 		"$dir"/*) return 0 ;;
 		esac
@@ -80,6 +80,25 @@ for file in "${STAGED[@]}"; do
 done
 
 status=0
+
+# The canonical-markup scan (block themes only): WordPress serializes block
+# markup one exact way, and the scan reads staged templates, parts and
+# patterns for the rules a production defect wrote down. `{{PROJECT_SHAPE}}`
+# is rendered in, the same way `{{PROJECT_KIND}}` is, so the hook never asks
+# the runtime at run time.
+MARKUP_FILES=()
+if [[ "{{PROJECT_SHAPE}}" == "theme-block" ]]; then
+	for file in "${STAGED[@]}"; do
+		case "$file" in
+		templates/* | parts/* | patterns/*)
+			[[ -f "$file" ]] && MARKUP_FILES+=("$file")
+			;;
+		esac
+	done
+	if [[ ${#MARKUP_FILES[@]} -gt 0 ]]; then
+		"$ROOT/bin/harness" markup "${MARKUP_FILES[@]}" || status=1
+	fi
+fi
 
 # A plugin carries a test layer; a theme does not. The anti-pattern
 # scan is part of that layer, so a theme does not run it. The kind is baked into

@@ -911,7 +911,7 @@ class SourceShipsSomewhereTest(unittest.TestCase):
             f"{source.src} -> {source.dest}"
             for source in SOURCES
             if source.dest not in reached
-            and set(source.scope) - kinds
+            and not (set(source.scope) - kinds)
         )
         self.assertEqual(
             missing,
@@ -936,7 +936,7 @@ class SourceShipsSomewhereTest(unittest.TestCase):
             f"{source.src} -> {source.dest}"
             for source in SOURCES
             if not any(source.dest in manifest for manifest in manifests)
-            and set(source.scope) - kinds
+            and not (set(source.scope) - kinds)
         )
         self.assertEqual(
             missing,

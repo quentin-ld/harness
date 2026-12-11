@@ -52,7 +52,7 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Thirty sources, plus every skill under `sources/skills/` (seventeen today). The
+Thirty-four sources, plus every skill under `sources/skills/` (seventeen today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
 

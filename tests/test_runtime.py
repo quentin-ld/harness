@@ -724,8 +724,14 @@ class RuntimeTemplateTest(unittest.TestCase):
         # `assets/fonts/`, or the theme `style.css` is never linted by the
         # project's own gate. The hook linted whatever was staged, so a
         # reformatted vendor file passed `lint:css` and failed the commit.
+        #
+        # The style roots ride beside the JavaScript ones: a zero-JS block
+        # theme keeps its stylesheets where no script lives, and
+        # `PROJECT_ASSET_DIRS` is deliberately empty for it.
         hook = (SOURCES_DIR / "common/hooks/pre-commit").read_text(encoding="utf-8")
-        self.assertIn('for dir in {{PROJECT_ASSET_DIRS}}; do', hook)
+        self.assertIn(
+            "for dir in {{PROJECT_ASSET_DIRS}} {{PROJECT_STYLE_DIRS}}; do", hook
+        )
         # The scope test gates both front-end types...
         self.assertIn(
             'if _in_front_end_scope "$file"; then JS_FILES+=("$file"); fi', hook

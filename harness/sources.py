@@ -126,6 +126,47 @@ SOURCES: tuple[SourceFile, ...] = (
         scope=_scopes(ALL),
         note="the user guide's links, image alt text and heading hierarchy",
     ),
+    # --- the block-theme gates (ADR 0041) ------------------------------------
+    #
+    # Scoped to `theme` and conditioned on `shape == "theme-block"`, the one
+    # branch on shape the sources carry: a classic theme has no block markup to
+    # scan, and a plugin has none either. Until the scaffolded theme exists no
+    # project satisfies the condition, which is the parked case the
+    # ships-somewhere guard exempts for a kind the fleet holds none of.
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/bin__check-block-markup.php",
+        dest="bin/check-block-markup.php",
+        scope=_scopes(THEME),
+        condition=lambda project: project.shape == "theme-block",
+        mode=0o644,
+        note="canonical block markup, scanned at commit and push",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="common/runtime/bin__check-contrast.php",
+        dest="bin/check-contrast.php",
+        scope=_scopes(THEME),
+        condition=lambda project: project.shape == "theme-block",
+        mode=0o644,
+        note="WCAG AA contrast per style variation; a report, never a failure",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="common/stylelint/stylelintrc.json",
+        dest=".stylelintrc.json",
+        scope=_scopes(THEME),
+        condition=lambda project: project.shape == "theme-block",
+        note="extends @wordpress/stylelint-config; lint-style reads it",
+    ),
+    SourceFile(
+        klass=OWNED,
+        src="common/stylelint/nesting.css",
+        dest=".config/stylelint/nesting.css",
+        scope=_scopes(THEME),
+        condition=lambda project: project.shape == "theme-block",
+        note="the committed native-nesting fixture the lint includes",
+    ),
     # `.config/zip.js` stood here: a hand-written packager that existed only
     # because `wp dist-archive` was believed uninstallable. It was not — v3
     # needs WP-CLI 3.0 and v2.0.1 does not — so packaging went back to the
