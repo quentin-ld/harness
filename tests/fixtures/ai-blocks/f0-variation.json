@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/theme.json",
+  "version": 3,
+  "title": "Solarized",
+  "settings": {
+    "color": {
+      "palette": [
+        { "slug": "base03", "color": "#002b36", "name": "Base 03" },
+        { "slug": "base0", "color": "#839496", "name": "Base 0" }
+      ]
+    }
+  }
+}

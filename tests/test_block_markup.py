@@ -34,7 +34,7 @@ FACTS = {
 PHP = shutil.which("php")
 
 
-def _run(source: str) -> subprocess.CompletedProcess[str]:
+def _run(source: str, name: str = "pattern.php") -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         checker = root / "check.php"
@@ -42,7 +42,7 @@ def _run(source: str) -> subprocess.CompletedProcess[str]:
             R.render_tokens(CHECKER.read_text(encoding="utf-8"), FACTS),
             encoding="utf-8",
         )
-        target = root / "pattern.php"
+        target = root / name
         target.write_text(source, encoding="utf-8")
         return subprocess.run(
             [PHP, str(checker), str(target)],
@@ -138,3 +138,90 @@ class BlockMarkupScannerTest(unittest.TestCase):
             "<div class=\"wp-block-group\"></div>\n<!-- /wp:group -->\n",
             "percentage-width-attr",
         )
+
+
+class StructuralRuleTest(unittest.TestCase):
+    """The eight failure modes of ``docs/ai-blocks/02-markup-failure-modes.md``.
+
+    Each case is a committed fixture — the exact bytes that were posted to the
+    7.1.5 site and parsed there — so this class pins the scanner to observed
+    behaviour rather than to a description of it. A rule that cannot see its
+    own fixture is a rule that reports coverage.
+    """
+
+    FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ai-blocks"
+
+    def run_fixture(self, name: str) -> subprocess.CompletedProcess[str]:
+        source = (self.FIXTURES / name).read_text(encoding="utf-8")
+        # The scanner keys its rules on the extension, so the fixture keeps
+        # its own: a styles/*.json variation is judged for shape only.
+        suffix = Path(name).suffix or ".html"
+        return _run(source, name="pattern" + suffix)
+
+    def assert_flagged(self, name: str, needle: str) -> None:
+        result = self.run_fixture(name)
+        self.assertEqual(
+            result.returncode, 1, f"{name}: expected a finding, got clean:\n{result.stdout}"
+        )
+        self.assertIn(needle, result.stderr)
+
+    def assert_clean(self, name: str) -> None:
+        result = self.run_fixture(name)
+        self.assertEqual(
+            result.returncode, 0, f"{name}: expected clean, got:\n{result.stderr}"
+        )
+
+    # f1 -- the opener's attributes are not a JSON object. parse_blocks() drops
+    # them silently and the attribute is lost on the next write.
+    def test_non_json_attribute_object_is_a_finding(self) -> None:
+        self.assert_flagged("f1-non-json-attrs.html", "invalid-block-attributes")
+
+    # f2 -- className in the attributes, absent from the markup. The front end
+    # omits the class and the editor calls the block invalid.
+    def test_classname_must_appear_in_the_markup(self) -> None:
+        self.assert_flagged("f2-classname-not-reflected.html", "classname-not-reflected")
+
+    # f3 -- width/height on an <img> inside wp:image, which core's save() does
+    # not emit.
+    def test_image_dimensions_are_not_saved_in_markup(self) -> None:
+        self.assert_flagged("f3-img-width-height.html", "image-dimensions-in-markup")
+
+    # f4 -- freeform HTML between two top-level blocks becomes a Classic block
+    # and is invisible to every block tool.
+    def test_freeform_html_between_blocks_is_a_finding(self) -> None:
+        self.assert_flagged("f4-freeform-between.html", "freeform-html")
+
+    # f5 -- a block namespace the theme does not declare. The scan cannot know a
+    # site's plugin blocks, so this reports rather than fails (exit 0); the
+    # finding still names the block.
+    def test_unknown_block_namespace_reports_without_failing(self) -> None:
+        result = self.run_fixture("f5-unknown-block.html")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unknown-block-namespace", result.stderr or result.stdout)
+
+    # f6 -- an unbalanced delimiter is silently repaired by the parser: the open
+    # paragraph is auto-closed at the next closer it meets.
+    def test_unbalanced_delimiters_are_a_finding(self) -> None:
+        self.assert_flagged("f6-unbalanced.html", "unbalanced-delimiters")
+
+    # f7 -- Markdown in a markup file: one Classic block, characters shown
+    # literally on the front end.
+    def test_markdown_instead_of_blocks_is_a_finding(self) -> None:
+        result = self.run_fixture("f7-markdown.md")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("markdown-instead-of-blocks", result.stderr)
+
+    # f8 -- a PHP tag inside the attribute JSON. Inert in the database, included
+    # and executed in a pattern file.
+    def test_php_inside_a_delimiter_is_a_finding(self) -> None:
+        self.assert_flagged("f8-php-in-attrs.html", "php-in-delimiter")
+
+    # The canonical join is a clean file: rules 1-9 must not fire on it.
+    def test_a_canonical_pattern_is_clean(self) -> None:
+        self.assert_clean("f0-canonical.html")
+
+    # A style variation is a design-value file: hex colours there are the
+    # point, so the design-value rules must not read it. Only its JSON shape
+    # and the absence of a PHP tag are judged.
+    def test_a_style_variation_is_judged_for_shape_only(self) -> None:
+        self.assert_clean("f0-variation.json")

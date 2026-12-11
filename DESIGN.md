@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0023, 0033 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020 |
@@ -337,6 +337,22 @@ because they are generator-side: `theme.json` against the vendored trunk schema
 stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
 fallback to external files, and accepting that trade is an owner's decision,
 not a push's verdict).
+
+**The markup scan reads structure as well as shape** (ADR 0046). A production
+defect gave it its first six rules; an AI-written `post_content` gave it the
+next nine, because `parse_blocks()` is a tokenizer that never reports an error
+and the editor is the only validator — in the browser, after the write. It
+walks the file once (PHP regions, comments, tags, text) and reports, by rule
+name: an opener whose attributes are not a JSON object, delimiters that do not
+balance or nest, a PHP tag inside a block comment (inert in the database,
+*executed* in a pattern file), a `className` missing from the block's own
+markup, `width`/`height` on an `<img>` inside `wp:image`, HTML outside every
+delimiter, a bare comment between blocks, Markdown where blocks belong. A
+`styles/*.json` variation is judged for shape only — its JSON parses, it
+carries no PHP tag — because design values are what that file is for. One rule
+reports without failing: a block outside `core/`, since no scan can know a
+site's plugin blocks. The eight failure modes and the bytes that fail are
+`docs/ai-blocks/02-markup-failure-modes.md`.
 
 **The README is gated too, and the gate lives in the runtime** (ADR 0033, ADR
 0034). `bin/harness readme check` reads four facts back from the project header —
