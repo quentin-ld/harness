@@ -1,0 +1,32 @@
+# AI-block tooling — the round's documents
+
+What the harness knows about machine-written Gutenberg content, in reading
+order. Decisions live in `docs/adr/` (0046–0049); these files are the evidence
+they were written from.
+
+| file | what it answers |
+|---|---|
+| `01-ai-engine-analysis.md` | how three production implementations write blocks: tool registration, path + hash + dry-run editing, validated generators, Markdown conversion, undo, approvals, and the editor insertion path. Ends with the pattern-to-task table the round was built from. |
+| `02-markup-failure-modes.md` | the eight ways AI-written content fails on a real 7.1.5 install, each measured with `parse_blocks()`, `serialize_blocks()` and `do_blocks()`, plus the gate's proof runs. The fixtures under `tests/fixtures/ai-blocks/` are these bytes. |
+| `03-roundtrip-gate.md` | `bin/harness roundtrip`: what drift means, why it is on demand and never a hook, and the recorded runs — 9 subjects clean on the theme, three catalogue cases reported precisely, one reported as silent. |
+| `04-mcp-contract.md` | the editing contract: convert never paste, read with a hash, write by block, refuse on drift, prove with the gates; and the three write paths (MCP, WP-CLI, editor). |
+| `05-optional-gates.md` | the three heavier checks — `block-runner`, `wp-blockmarkup-mcp`, a Playwright recovery-notice test — specified with trigger, cost and placement, wired nowhere; and the Theme Check airgap proof. |
+
+## The two gates, on one line each
+
+```bash
+bin/harness markup [<files…>]      # structure: JSON attributes, delimiters, className, freeform, Markdown, PHP in a delimiter
+bin/harness roundtrip [<files…>]   # WordPress: does the content survive parse -> serialize, byte for byte?
+```
+
+`markup` runs at commit and push for a block theme and costs about 1.5 s over
+the tree. `roundtrip` runs when a person asks, because it needs WordPress and a
+database. Neither replaces the other: five of the eight catalogue failures are
+invisible to a round trip, and the round trip is the only check for the three
+that lose content silently.
+
+## The skills a project carries
+
+`ai-block-integration` (the contract, as procedure), `gutenberg-content` (the
+serialization grammar and the per-block traps), and the three block-work
+distillates: `wp-block-development`, `wp-block-themes`, `wp-abilities-api`.
