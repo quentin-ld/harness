@@ -490,11 +490,14 @@ def detect_style_dirs(root: Path) -> tuple[str, ...]:
     its stylesheets in (ADR 0042): a project with `assets/css` and
     `assets/blocks` but no `assets/src` still has styles to lint, and
     `PROJECT_ASSET_DIRS` -- which the JavaScript lint keys on -- is correctly
-    empty for it. For every existing project the answer equals
-    `detect_asset_dirs`, byte-for-byte.
+    empty for it. The committed stylelint fixture sits in `.config/stylelint`
+    (ADR 0041), and it is a stylesheet root like any other because
+    `npm run lint:css` globs exactly these: a fixture the detection does not
+    name stops being linted the day the merge rewrites `lint:css`. For every
+    existing project the answer equals `detect_asset_dirs`, byte-for-byte.
     """
     found = list(detect_asset_dirs(root))
-    for name in ("assets/css", "assets/blocks"):
+    for name in ("assets/css", "assets/blocks", ".config/stylelint"):
         directory = root / name
         if not directory.is_dir():
             continue

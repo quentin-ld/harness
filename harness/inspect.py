@@ -702,7 +702,13 @@ def _scripts_name_files_that_exist(project: Project) -> list[Finding]:
             if (name, target) in seen:
                 continue
             seen.add((name, target))
-            if (project.root / ".config" / target).is_file():
+            # A directory resolves as well as a file: the reference the regex
+            # extracts from a glob cuts at the first `*`, which leaves the
+            # directory the glob is rooted in -- the block theme's committed
+            # stylelint fixture under `.config/stylelint/`. The residue this
+            # check exists for was *deleted* paths, and a deleted path is
+            # neither file nor directory.
+            if (project.root / ".config" / target).exists():
                 continue
             found.append(
                 Finding(

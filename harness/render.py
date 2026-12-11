@@ -71,6 +71,27 @@ def render_tokens(template: str, facts: dict[str, Any]) -> str:
     return TOKEN_RE.sub(_sub, template)
 
 
+def render_tokens_json(template: str, facts: dict[str, Any]) -> str:
+    """Substitute placeholders into a template that is parsed as JSON next.
+
+    A merge template is ``json.loads``-ed the moment it is rendered, so a fact
+    rendered raw is JSON source, not a JSON value: a double quote in a
+    shell-quoted command breaks the parse outright, and a backslash -- a
+    ``printf`` sentence carrying ``\\n`` -- is read as an escape the fact never
+    wrote. Escaping each value with ``json.dumps`` and stripping the quotes it
+    adds is the exact inverse of the parse that follows, so what ``json.loads``
+    hands the merge is the fact that was rendered, byte for byte.
+    """
+
+    def _sub(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name not in facts:
+            raise RenderError(f"unknown token {{{{{name}}}}} in template")
+        return json.dumps(str(facts[name]))[1:-1]
+
+    return TOKEN_RE.sub(_sub, template)
+
+
 def region_markers(name: str | None = None) -> tuple[str, str]:
     """The start and end marker of a region. ``None`` is the default region."""
     if name is None:

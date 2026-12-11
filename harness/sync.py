@@ -401,8 +401,14 @@ def _apply_source(
     if source.klass == MIRROR:
         return _apply_mirror(target, source, raw, facts, existing, files, apply=apply)
 
+    # A merge template is parsed as JSON the moment it is rendered, so its
+    # facts travel escaped: a build command's shell quotes are JSON source to
+    # a raw render and a value to an escaped one (render.render_tokens_json).
     try:
-        rendered = R.render_tokens(raw, facts)
+        if source.klass == MERGE:
+            rendered = R.render_tokens_json(raw, facts)
+        else:
+            rendered = R.render_tokens(raw, facts)
     except R.RenderError as exc:
         return Action(source.dest, source.klass, ERROR, str(exc))
 

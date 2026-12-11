@@ -13,7 +13,7 @@
 		"build": "postcss \"assets/css/*.css\" \"assets/blocks/*.css\" --base . --no-map --use cssnano --ext .min.css",
 		"start": "postcss \"assets/css/*.css\" \"assets/blocks/*.css\" --base . --no-map --use cssnano --ext .min.css --watch",
 		"lint": "printf 'no JavaScript sources to lint\\n'",
-		"lint:css": "wp-scripts lint-style --max-warnings=0 \"assets/css/**/*.css\" \"assets/blocks/**/*.css\" \".config/stylelint/**/*.css\"",
+		"lint:css": "wp-scripts lint-style --max-warnings=0 'assets/css/**/*.{scss,css}' 'assets/blocks/**/*.{scss,css}' '.config/stylelint/**/*.{scss,css}'",
 		"format": "printf 'no JavaScript sources to format\\n'"
 	}
 }

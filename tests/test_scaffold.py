@@ -16,6 +16,7 @@ from pathlib import Path
 from harness import scaffold as S
 from harness.project import Project
 from harness.sources import SOURCES_DIR, SOURCES
+from harness.sync import sync_project
 
 
 def make_site(test: unittest.TestCase | None = None) -> Path:
@@ -136,6 +137,32 @@ class ScaffoldTest(unittest.TestCase):
         self.assertEqual(project.shape, "theme-block")
         self.assertTrue(project.has_package_json)
         self.assertTrue(project.has_composer)
+
+    def test_adoption_rewrites_the_scripts_without_breaking_the_manifests(self) -> None:
+        # The first real adoption caught this: the merge template embeds the
+        # build command, whose shell quotes are JSON source to a raw render —
+        # `template is not JSON`, and a theme that could not be adopted until
+        # the renderer learned that merge facts travel escaped. And the values
+        # the merge re-declares must be the ones the scaffold shipped, so the
+        # adoption changes behaviour in nothing it did not come to add.
+        S.scaffold(self.site, "alpha", self.tokens)
+        root = self.site / "wp-content/themes/alpha"
+        before = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        (root / ".config/stylelint").mkdir(parents=True)
+        (root / ".config/stylelint/nesting.css").write_text(
+            "a { &:hover { color: red; } }\n", encoding="utf-8"
+        )
+
+        project = Project.load(root)
+        sync_project(project)
+
+        merged = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(merged["scripts"]["build"], before["scripts"]["build"])
+        self.assertEqual(merged["scripts"]["start"], before["scripts"]["start"])
+        self.assertEqual(merged["scripts"]["lint"], before["scripts"]["lint"])
+        self.assertEqual(merged["scripts"]["format"], before["scripts"]["format"])
+        # The committed nesting fixture stays inside the lint the merge owns.
+        self.assertIn(".config/stylelint/**/*.{scss,css}", merged["scripts"]["lint:css"])
 
     def test_invalid_tokens_are_refused_by_name(self) -> None:
         tmp = tempfile.TemporaryDirectory()

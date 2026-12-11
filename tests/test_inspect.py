@@ -597,6 +597,54 @@ class ToolchainFloorTest(InspectFixture):
         )
         self.assertEqual(self.checks(project, "script-target"), [])
 
+    def test_a_script_naming_a_config_directory_that_exists_is_not_reported(self) -> None:
+        # The block theme's `lint:css` globs the committed stylelint fixture:
+        # `.config/stylelint/**/*.css`. The regex cuts the reference at the
+        # first glob star, so what it extracts is the *directory* -- and the
+        # residue this check exists for was deleted files, not deleted
+        # directories. An existing directory resolves; the fixture is real.
+        project = self.theme()
+        self.write(project, ".config/stylelint/nesting.css", "a { &:hover {} }\n")
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {
+                    "scripts": {
+                        "lint:css": (
+                            "wp-scripts lint-style --max-warnings=0 "
+                            "'.config/stylelint/**/*.css'"
+                        )
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        self.assertEqual(self.checks(project, "script-target"), [])
+
+    def test_a_script_naming_a_config_directory_that_is_gone_is_reported(self) -> None:
+        project = self.theme()
+        self.write(
+            project,
+            "package.json",
+            json.dumps(
+                {
+                    "scripts": {
+                        "lint:css": (
+                            "wp-scripts lint-style --max-warnings=0 "
+                            "'.config/stylelint/**/*.css'"
+                        )
+                    }
+                },
+                indent=2,
+            )
+            + "\n",
+        )
+        found = self.checks(project, "script-target")
+        self.assertEqual(len(found), 1)
+        self.assertIn(".config/stylelint/", found[0].detail)
+
     def test_a_generated_script_is_not_reported(self) -> None:
         project = self.theme()
         self.write(

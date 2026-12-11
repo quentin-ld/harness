@@ -34,6 +34,47 @@ class RenderTokensTest(unittest.TestCase):
         )
 
 
+class RenderTokensJsonTest(unittest.TestCase):
+    """Facts on their way into a JSON merge template, escaped at the boundary.
+
+    A merge template is parsed as JSON the moment it is rendered, so a fact
+    carrying a double quote -- a shell-quoted build command -- breaks the
+    parse outright, and one carrying a backslash -- a printf sentence with
+    `\\n` -- parses into a document that is not the fact that was rendered.
+    The first shipped as `template is not JSON` on the first block theme the
+    scaffold ever adopted; the second is quieter and worse, and only the
+    round-trip tells them apart.
+    """
+
+    def test_a_quoted_command_round_trips(self) -> None:
+        fact = 'postcss "assets/css/*.css" --use cssnano'
+        rendered = R.render_tokens_json(
+            '{"build": "{{PROJECT_BUILD_CMD}}"}', {"PROJECT_BUILD_CMD": fact}
+        )
+        self.assertEqual(json.loads(rendered)["build"], fact)
+
+    def test_a_backslash_in_a_fact_is_not_read_as_an_escape(self) -> None:
+        fact = "printf 'nothing to lint\\n'"
+        rendered = R.render_tokens_json('{"lint": "{{LINT}}"}', {"LINT": fact})
+        # Unescaped, the template's \n parses as a newline and the script the
+        # merge writes is not the sentence the fact states.
+        self.assertEqual(json.loads(rendered)["lint"], fact)
+
+    def test_plain_facts_render_byte_identically(self) -> None:
+        # The manifest's sha256 is over the rendered template, so escaping
+        # must not restyle what never needed it: the three plugins' manifests
+        # are byte-identical before and after this class existed.
+        template = '{"name": "{{PROJECT_SLUG}}"}'
+        facts = {"PROJECT_SLUG": "zenpress"}
+        self.assertEqual(
+            R.render_tokens_json(template, facts), R.render_tokens(template, facts)
+        )
+
+    def test_unknown_token_is_still_an_error(self) -> None:
+        with self.assertRaises(R.RenderError):
+            R.render_tokens_json("{{NOPE}}", {})
+
+
 class ReplaceBlockTest(unittest.TestCase):
     def test_appends_when_absent(self) -> None:
         result = R.replace_block("# Title\n\nBody\n", "payload")

@@ -105,7 +105,7 @@ fleet.
    │   ├── mirrors/                 the upstream documentation mirrors (§8)
    │   ├── docs/adr/                the decision log
    │   └── rollout.toml             the adoption order, enforced (§10)
-   └── wp-content/plugins|themes/   three project repositories
+   └── wp-content/plugins|themes/   four project repositories
        ├── bin/harness              generated runtime, bash, no deps
        ├── .harness/manifest.json   what the generator owns + content hashes
        ├── .agents/                 canonical skills, docs, notes, tasks

@@ -792,3 +792,46 @@ class TestLayerProseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StyleDirsTest(ProjectFixture):
+    """The stylesheet roots: what the lint globs and the build minifies.
+
+    The block theme's committed stylelint fixture is a stylesheet root like
+    any other (ADR 0041): `npm run lint:css` globs `PROJECT_STYLE_GLOBS`, so a
+    fixture the detection does not name stops being linted the day the merge
+    rewrites `lint:css` -- and the fixture is the one file whose whole job is
+    to be linted on every run. The scaffold ships it in its own `lint:css`;
+    the detection must agree with the scaffold or adoption is a regression.
+    """
+
+    def block_theme(self, directory: str = "validation-block") -> Path:
+        path = self.make_theme(directory)
+        (path / "theme.json").write_text("{}\n", encoding="utf-8")
+        (path / "assets/css").mkdir(parents=True)
+        (path / "assets/css/global.css").write_text(":root{}\n", encoding="utf-8")
+        (path / "assets/blocks").mkdir()
+        (path / "assets/blocks/core-button.css").write_text(":root{}\n", encoding="utf-8")
+        return path
+
+    def test_the_stylelint_fixture_is_a_stylesheet_root(self) -> None:
+        path = self.block_theme()
+        (path / ".config/stylelint").mkdir(parents=True)
+        (path / ".config/stylelint/nesting.css").write_text("a{&:hover{}}\n", encoding="utf-8")
+        project = Project.load(path)
+        self.assertEqual(
+            project.style_dirs, ("assets/css", "assets/blocks", ".config/stylelint")
+        )
+        self.assertIn(".config/stylelint/**/*.{scss,css}", project.facts("0")["PROJECT_STYLE_GLOBS"])
+
+    def test_a_theme_without_the_fixture_names_nothing_new(self) -> None:
+        self.assertEqual(
+            Project.load(self.block_theme()).style_dirs, ("assets/css", "assets/blocks")
+        )
+
+    def test_a_plugin_without_css_roots_has_none(self) -> None:
+        # The docstring's promise: for every project without the block theme's
+        # directories the answer equals `detect_asset_dirs`, byte-for-byte.
+        path = self.make_plugin()
+        project = Project.load(path)
+        self.assertEqual(project.style_dirs, project.asset_dirs)
