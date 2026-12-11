@@ -54,8 +54,9 @@ bin/harness visual                   # capture + diff against the baseline
 bin/harness visual --fail-above=1    # exit 1 past 1% of pixels
 ```
 
-URLs come from `.config/visual-urls.txt` — a project-owned file, because
-which pages matter is the owner's question — or from the arguments. Each
+URLs come from `.config/site-urls.txt` — a project-owned file, because
+which pages matter is the owner's question, and the page-weight report
+reads the same list — or from the arguments. Each
 URL is captured at 1440×900 and 390×844 into `.cache/visual/baseline/`
 (`--baseline`) and `.cache/visual/current/`, and each pair is diffed by
 imagemagick's `compare` when it answers, as a percentage of differing

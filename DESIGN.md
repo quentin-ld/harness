@@ -429,6 +429,17 @@ user is (the DDEV web image carries no chromium) the same way `ddev exec`
 itself does. Neither is a hook, by test; both are the on-demand placement
 the round-trip gate set.
 
+**The page budget reads the delivery, too** (ADR 0057). `inline-budget`
+(ADR 0041) reads the build — `assets/blocks/*.css` against the ~40 KB
+line core inlines before it externalizes; `bin/harness perf` reads what
+the URL actually answers with: the HTML bytes, the inline `<style>` bytes
+as a share of the same line, the linked stylesheets fetched and weighed,
+and the script count the zero-JS default answers to. A report, never a
+failure — weight crossing the line triggers the designed fallback, which
+is a trade — and it reads `.config/site-urls.txt`, the page list the
+visual gate owns, renamed from 0056's first printing because the pages
+that matter are one question, asked in pixels and in weight.
+
 **The markup scan answers to files, not to a shape** (ADR 0046, amended). It
 runs for every project that carries `templates/`, `parts/`, `patterns/` or
 `styles/` — a plugin that registers patterns has block markup to gate, and a

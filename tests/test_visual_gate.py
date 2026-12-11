@@ -66,7 +66,7 @@ class VisualGateShapeTest(unittest.TestCase):
 
     def test_the_urls_come_from_the_project_or_the_arguments(self) -> None:
         self.assertIn(".config", self.text)
-        self.assertIn("visual-urls.txt", self.text)
+        self.assertIn("site-urls.txt", self.text)
 
     def test_the_baseline_and_current_pair(self) -> None:
         self.assertIn("baseline", self.text)

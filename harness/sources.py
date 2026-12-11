@@ -183,6 +183,14 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__check-page-weight.php",
+        dest="bin/check-page-weight.php",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="rendered page weight: html, inline css against the 40 KB line, script count; a report (ADR 0057)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-contrast.php",
         dest="bin/check-contrast.php",
         scope=_scopes(THEME),

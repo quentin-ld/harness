@@ -761,7 +761,7 @@ cmd_slice() {
 # decision the harness does not make for a site), so the runtime stays on
 # the host for it the way `ddev exec` itself does. Captures land in
 # `.cache/visual/{baseline,current}/`, the diff is imagemagick's when it
-# answers, URLs come from `.config/visual-urls.txt` or the arguments, and
+# answers, URLs come from `.config/site-urls.txt` or the arguments, and
 # every missing piece is a skip with a sentence. A report, never a failure,
 # unless `--fail-above=<pct>` names the threshold that makes it one.
 cmd_visual() {
@@ -776,6 +776,20 @@ cmd_visual() {
 		return 0
 	fi
 	_host_exec "$node_bin" bin/visual-check.mjs "$@"
+}
+
+# Rendered page weight: what the URL actually delivers. The inline-budget
+# check reads the build (assets/blocks/*.css against the ~40 KB line core
+# inlines before it externalizes); this reads the delivery -- the HTML, the
+# inline <style> bytes, the linked stylesheets fetched and weighed, the
+# script count the zero-JS default answers to. A report, never a failure:
+# a weight that blocks is a lint gate wearing a budget's name, and the
+# visual gate reads the same page list, so one .config/site-urls.txt serves
+# both halves of the same question: does the template match the design, in
+# pixels and in weight.
+cmd_perf() {
+	step "Rendered page weight (report)"
+	run php bin/check-page-weight.php "$@"
 }
 
 # WCAG AA contrast per style variation. A report, never a failure: an advisory
@@ -4898,8 +4912,12 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness visual [--baseline] [--fail-above=N] [urls…]
                                screenshots against .cache/visual/baseline,
                                1440x900 and 390x844, the host's own chromium;
-                               urls or .config/visual-urls.txt. A report,
+                               urls or .config/site-urls.txt. A report,
                                never a failure, unless --fail-above says so
+  bin/harness perf [urls…]     rendered page weight: html, inline css against
+                               the 40 KB line, linked stylesheets fetched and
+                               weighed, script count; a report, never fails.
+                               Reads the same .config/site-urls.txt
   bin/harness contrast          WCAG AA contrast per style variation; a report
   bin/harness themecheck        Theme Check, soft -- findings print, never blocks
   bin/harness prose [--base=<ref>]
@@ -4971,6 +4989,7 @@ main() {
 	validate) cmd_validate "$@" ;;
 	slice) cmd_slice "$@" ;;
 	visual) cmd_visual "$@" ;;
+	perf) cmd_perf "$@" ;;
 	contrast) cmd_contrast ;;
 	themecheck) cmd_themecheck ;;
 	test:js) cmd_test_js ;;

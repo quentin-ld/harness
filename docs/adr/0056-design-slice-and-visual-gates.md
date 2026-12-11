@@ -89,7 +89,7 @@ Two protections the command makes on its own:
 
 Playwright-core — the transitive dependency ADR 0054 already established
 as present, never installed — drives the machine's own chromium over a
-URL list (`.config/visual-urls.txt`, project-owned, or the arguments),
+URL list (`.config/site-urls.txt`, project-owned, or the arguments; the file is named `visual-urls.txt` in the first printing and renamed by ADR 0057, which shares the list with the page-weight report),
 captures each URL at 1440×900 and 390×844 into `.cache/visual/baseline/`
 (`--baseline`) and `.cache/visual/current/`, and diffs each pair with
 imagemagick's `compare` when it is on the machine. Determinism is applied
@@ -121,7 +121,7 @@ fallback for the host's node.
   is the record of what each section of the design became — the artifact
   the "plan drifts from result" failure mode was missing.
 - The URL list is the owner's question, which is why it is a file the
-  harness never writes: `.config/visual-urls.txt`, one full URL per line.
+  harness never writes: `.config/site-urls.txt`, one full URL per line.
   Missing URLs, browser, comparator or playwright-core are each a skip
   with a sentence, never a failure.
 - The effects vocabulary (`DS_JS_BEHAVIOURS`, the `needs` map) lives in the

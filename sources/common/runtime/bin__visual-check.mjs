@@ -12,9 +12,10 @@
  * `baseline/` and `current/` pairs, compared by imagemagick's `compare`
  * when it is on the machine and reported per capture when it is not.
  *
- * URLs come from `.config/visual-urls.txt` (one full URL per line, `#`
+ * URLs come from `.config/site-urls.txt` (one full URL per line, `#`
  * comments) — a project-owned file, because which pages matter is the
- * owner's question — or from the arguments.
+ * owner's question, and the page-weight report reads the same list — or
+ * from the arguments.
  *
  * Usage, through the project's runtime (which runs this on the host, where
  * the browser lives):
@@ -64,7 +65,7 @@ const waitMs = Number.isFinite(flags.wait) ? flags.wait : 1200;
 const projectRoot = process.cwd();
 
 // --- the URLs --------------------------------------------------------------
-const urlFile = path.join(projectRoot, '.config', 'visual-urls.txt');
+const urlFile = path.join(projectRoot, '.config', 'site-urls.txt');
 if (urls.length === 0 && existsSync(urlFile)) {
   for (const line of readFileSync(urlFile, 'utf8').split('\n')) {
     const trimmed = line.trim();
@@ -74,7 +75,7 @@ if (urls.length === 0 && existsSync(urlFile)) {
   }
 }
 if (urls.length === 0) {
-  skip('no URLs — pass them as arguments or write .config/visual-urls.txt (one full URL per line).');
+  skip('no URLs — pass them as arguments or write .config/site-urls.txt (one full URL per line).');
 }
 for (const url of urls) {
   if (!/^https?:\/\//.test(url)) {

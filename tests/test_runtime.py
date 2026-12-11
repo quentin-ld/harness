@@ -402,6 +402,7 @@ class RuntimeTemplateTest(unittest.TestCase):
         for command, checker in (
             ("slice", "bin/design-slice.php"),
             ("visual", "bin/visual-check.mjs"),
+            ("perf", "bin/check-page-weight.php"),
         ):
             self.assertIn(f"cmd_{command}() {{", self.text)
             self.assertIn(f"\t{command}) cmd_{command} \"$@\" ;;", self.text)
@@ -413,6 +414,7 @@ class RuntimeTemplateTest(unittest.TestCase):
             body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
             self.assertNotIn("cmd_slice", body, f"{hook} must not run the design slice")
             self.assertNotIn("cmd_visual", body, f"{hook} must not run the visual gate")
+            self.assertNotIn("cmd_perf", body, f"{hook} must not run the page-weight report")
 
 
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
