@@ -299,8 +299,6 @@ def _theme_json(slug: str, tokens: dict) -> str:
             "color": {
                 "defaultPalette": False,
                 "palette": color["palette"],
-                "text": color.get("text", ""),
-                "background": color.get("background", ""),
             },
             "typography": {
                 "defaultFontSizes": False,

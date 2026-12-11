@@ -1,6 +1,6 @@
 """Declarations that disagree with reality.
 
-Twenty-two checks, each read from files and compared, none of which runs anything.
+Twenty-four checks, each read from files and compared, none of which runs anything.
 They exist because the four migrations this fleet has completed turned up ten
 defects in projects whose WPCS, PHPStan and test suites were all green — and six
 of those ten are the same *kind* of defect: a declaration in one file and its use
@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from harness import themejson
 from harness.project import Project
 # The same hash `sync` records, imported rather than re-implemented: this check
 # compares a file to the manifest's entry, and two spellings of the algorithm
@@ -1558,6 +1559,83 @@ def _graft_rule_is_written_down(project: Project) -> list[Finding]:
     ]
 
 
+# --- 23 · theme.json against the vendored trunk schema ----------------------
+# The schema is the one mirror that is a spec rather than prose: fetched from
+# schemas.wp.org, its sha256 pinned in `mirrors/manifests/theme-json-schema.json`,
+# and validated against by `harness/themejson.py`. Two halves carry the gate:
+# the project's own `$schema` property gives a standalone editor live validation
+# upstream, and this check gives the generator's push the same answer offline.
+#
+# The validator is a deliberate *subset* of JSON Schema draft-07: it implements
+# the keywords the theme.json schema uses and refuses to load the schema at all
+# if upstream ever adopts a keyword it does not implement — an upstream
+# revision must fail a generator commit, not quietly validate less of the
+# document. That refusal, not this check, is the mechanism that keeps the
+# subset honest; this check only reports what the validator says about the
+# project's own bytes.
+#
+# A theme.json that does not parse is one finding, not a traceback: `doctor`
+# walks the whole fleet and none of it may bring the walk down.
+def _theme_json_matches_the_schema(project: Project) -> list[Finding]:
+    path = project.root / "theme.json"
+    if not path.is_file():
+        return []
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [
+            Finding(
+                "theme-json-matches-schema",
+                f"theme.json does not parse: {exc}",
+                "theme.json",
+            )
+        ]
+    errors = themejson.validate_theme_json(document)
+    return [
+        Finding(
+            "theme-json-matches-schema",
+            f"theme.json disagrees with the trunk schema: {error}",
+            "theme.json",
+        )
+        for error in errors[:5]
+    ]
+
+
+# --- 24 · the inline budget of the block stylesheets ------------------------
+# A stylesheet registered with `wp_enqueue_block_style()` and a `path` is
+# *inlined* by core when it is small, and a page's head carries the sum of the
+# sheets the blocks it rendered asked for. The design holds that sum near
+# 40 KB — not because crossing it breaks anything, but because past it the
+# page pays real bytes on every view and core's own fallback (external files,
+# one request each) is the better trade.
+#
+# That is why this check reports and never gates: over budget is a *decision*
+# (split the sheet, drop the block, accept the requests), not a defect in a
+# declaration. It counts the source files, not the `.min.css` artifacts, so it
+# is stable under `SCRIPT_DEBUG` and never depends on a build having run. The
+# static sum is every sheet in `assets/blocks/` — the honest upper bound of
+# what one template shape can pull in, without pretending the generator knows
+# which blocks a page rendered.
+def _block_stylesheet_inline_budget(project: Project) -> list[Finding]:
+    blocks = project.root / "assets/blocks"
+    if not blocks.is_dir():
+        return []
+    sheets = [sheet for sheet in sorted(blocks.glob("*.css")) if not sheet.name.endswith(".min.css")]
+    total = sum(sheet.stat().st_size for sheet in sheets)
+    budget = 40 * 1024
+    if total <= budget:
+        return []
+    return [
+        Finding(
+            "inline-budget",
+            f"{len(sheets)} block stylesheet(s) sum to {total} bytes against the "
+            f"~{budget}-byte page budget — core serves them as external files "
+            "past it, which is the designed fallback, not a defect",
+            "assets/blocks",
+        )
+    ]
+
+
 # The checks that read the toolchain the floor installs, which
 # `docs/TOOLCHAIN.md` lists under "What the checks do with this".
 #
@@ -1607,25 +1685,30 @@ CHECKS = (
     _placeholder_modifiers_have_an_extender,
     _references_name_scripts_that_exist,
     _graft_rule_is_written_down,
+    _theme_json_matches_the_schema,
+    _block_stylesheet_inline_budget,
 )
 
 
 # Which checks the fleet's own gate runs, and which only report — C5.
 #
-# `doctor` reports all twenty-two and fails on none of them, deliberately: a check
+# `doctor` reports all twenty-four and fails on none of them, deliberately: a check
 # that fires wrongly in front of thirteen repositories costs more than it
 # catches. But nothing *ran* those checks either -- `doctor` was typed by hand,
 # the generator's `pre-commit` ran a suite that cannot see a project at all, and
 # that is what A1's twenty-one findings cost. The generator's suite now runs the
-# nineteen below over every project in the registry (`tests/test_fleet_state.py`),
+# gates below over every project in the registry (`tests/test_fleet_state.py`),
 # so a declaration that disagrees with reality is a failing commit rather than a
 # line nobody read.
 #
-# Two are not gates, and for the same reason: they report a *moment* rather than
+# Three are not gates, in two families. Two report a *moment* rather than
 # a state -- a killed run's substitution still in the tree, a run in progress, a
 # lock the next run takes over without a word. Each is repaired by the next
 # `counterfactual` run, and neither is a defect in a file, so a gate over them
-# would fail a fleet that is doing the right thing.
+# would fail a fleet that is doing the right thing. The third, the inline
+# budget, reports an *advisory ceiling*: crossing it triggers core's designed
+# fallback -- external requests instead of inlined bytes -- and whether to
+# accept that trade is an owner's decision, not a push's verdict.
 #
 # `wordpress-shim` was the third and is a gate now. C3 asked for the report and
 # said "do not fail the project's push", because a gate over it would ask the
@@ -1641,6 +1724,7 @@ CHECKS = (
 REPORT_CHECKS = (
     _counterfactual_journal_left_behind,
     _counterfactual_lock_left_behind,
+    _block_stylesheet_inline_budget,
 )
 
 GATE_CHECKS = tuple(check for check in CHECKS if check not in REPORT_CHECKS)

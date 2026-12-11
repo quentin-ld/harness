@@ -326,6 +326,17 @@ lint, and its `pre-release` is the full lint, i18n and packaging. A theme still
 receives all three hooks; each branches on `PROJECT_KIND`, rendered into it,
 rather than asking the runtime.
 
+**A block theme nests a second branch inside the theme's** (ADR 0041). The
+`theme-block` shape adds staged CSS lint and the canonical-markup scan to
+`pre-commit`, the markup scan over the tree to `pre-push`, and two soft
+pre-release reports — WCAG AA contrast per style variation, and Theme Check —
+to `pre-release`. Two further checks never reach the hooks at all because they
+are generator-side: `theme.json` against the vendored trunk schema (a
+`GATE_CHECKS` entry, §8) and the ~40 KB inline budget over the block
+stylesheets (a `REPORT_CHECKS` entry — over budget triggers core's designed
+fallback to external files, and accepting that trade is an owner's decision,
+not a push's verdict).
+
 **The README is gated too, and the gate lives in the runtime** (ADR 0033, ADR
 0034). `bin/harness readme check` reads four facts back from the project header —
 the WordPress floor, the version it was tested against, the PHP floor, and the
@@ -722,6 +733,7 @@ it.** Every project runs exactly this and nothing else:
 | need | tool |
 |---|---|
 | JS/TS build | `@wordpress/scripts` |
+| CSS build, a theme with no JavaScript | `postcss` + `cssnano`, no bundler (ADR 0042) |
 | JS lint/format | `wp-scripts lint-js`, `wp-scripts format` |
 | CSS lint | `wp-scripts lint-style` |
 | PHP standards | WPCS 3.x (`WordPress` ruleset: Core + Extra + Docs) **+ `PHPCompatibilityWP` + `VariableAnalysis`** |
@@ -729,6 +741,12 @@ it.** Every project runs exactly this and nothing else:
 | i18n | `wp i18n make-pot` / `make-mo` / `make-json` / `make-php` |
 | Packaging | `wp dist-archive`, driven by `.distignore` |
 | Plugin compliance | `wp plugin check` |
+
+The CSS row is a scope narrowing for `wp-scripts`, not a widening of the
+toolchain: postcss was already inside the dependency lists `@wordpress/scripts`
+drags in, a zero-JS theme's build is flatten-and-minify with nothing to bundle,
+and the condition is derived from the tree — a project that later adds
+JavaScript moves to the `wp-scripts` row the day the file appears.
 
 This table used to carry a third column naming what each tool *replaced* —
 `custom esbuild*.js`, `custom eslint.js`, `custom zip.js` — and it was read,
@@ -931,15 +949,25 @@ skill, generated into `<site>/.agents/skills/` from `sources/site/agents/`
 ## 8. Documentation mirrors
 
 The large upstream documentation mirrors live **here**, not in the projects
-(ADR 0012):
+(ADR 0012) — and, since the block theme, one upstream *spec* does too (ADR 0041):
 
 ```
 mirrors/
   docs-library.md                                      2.2 MB — the WordPress.org handbook pages
   wordpress-documentation-style-guide-consolidated.md  1.0 MB — the style guide and glossary
+  theme-json-schema.json                               114 KB — the trunk theme.json schema
   manifests/                                           the URL lists the rebuilders consume
   tools/                                               the rebuilders, with tests
 ```
+
+The schema is the mirror that is not prose. The handbooks are a lookup service;
+the schema is what `harness/themejson.py` validates every `theme.json` against,
+so it carries a `sha256` in `mirrors/manifests/theme-json-schema.json` and its
+fetcher refuses bytes that do not match it — an upstream spec the gate depends
+on changes as a deliberate two-step (update the manifest, fetch), never as a
+surprise on someone's network. The validator implements a subset of draft-07 and
+refuses to load the schema at all if upstream adopts a keyword it does not
+implement: the subset cannot quietly stop validating a keyword.
 
 **Access is by lookup, never by load:**
 

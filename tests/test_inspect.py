@@ -1582,3 +1582,83 @@ class ScriptReferenceTest(InspectFixture):
         bare = self.theme(slug="bare")
         self.write(bare, "README.md", "npm run anything\n")
         self.assertEqual(self.checks(bare, "script-reference"), [])
+
+
+class ThemeJsonSchemaTest(InspectFixture):
+    """The trunk-schema gate, on the project side (ADR 0041).
+
+    `tests/test_themejson.py` holds the validator to its subset; this class
+    holds the check to the project it reads. The failure mode being guarded
+    is not a wrong verdict but a silent one: a theme.json nobody compared,
+    which is what a theme without this gate ships.
+    """
+
+    def test_a_theme_json_the_trunk_schema_rejects_is_a_finding(self) -> None:
+        # `version` is the one key the trunk schema pins to a type, and the
+        # shape a hand edit produces: "3" pasted where 3 belongs. Unknown
+        # `settings` keys are *allowed* upstream, so a rejection built on one
+        # would test the validator's strictness rather than the schema's.
+        project = self.theme(slug="validation-block")
+        self.write(
+            project,
+            "theme.json",
+            json.dumps(
+                {
+                    "$schema": "https://schemas.wp.org/trunk/theme.json",
+                    "version": "3",
+                }
+            ),
+        )
+        findings = self.checks(project, "theme-json-matches-schema")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("$.version: expected integer, found str", findings[0].detail)
+
+    def test_a_theme_json_that_does_not_parse_is_one_finding_not_a_crash(self) -> None:
+        project = self.theme(slug="validation-block")
+        self.write(project, "theme.json", "{not json")
+        findings = self.checks(project, "theme-json-matches-schema")
+        self.assertEqual(len(findings), 1)
+        self.assertIn("does not parse", findings[0].detail)
+
+    def test_a_theme_json_the_schema_accepts_says_nothing(self) -> None:
+        project = self.theme(slug="validation-block")
+        self.write(project, "theme.json", json.dumps({"version": 3}))
+        self.assertEqual(self.checks(project, "theme-json-matches-schema"), [])
+
+    def test_a_project_without_a_theme_json_says_nothing(self) -> None:
+        self.assertEqual(self.checks(self.theme(slug="validation-block"), "theme-json-matches-schema"), [])
+
+
+class InlineBudgetTest(InspectFixture):
+    """The advisory ceiling over `assets/blocks/*.css` (ADR 0041).
+
+    The check reports rather than gates, so the negative controls matter more
+    than the positive: a fleet under budget must read as silent, and the
+    `.min.css` artifacts the build writes must not double the sum a second
+    build's output would.
+    """
+
+    def budget(self, project: Project) -> list[I.Finding]:
+        return self.checks(project, "inline-budget")
+
+    def test_under_the_budget_reads_as_silent(self) -> None:
+        project = self.theme(slug="validation-block")
+        self.write(project, "assets/blocks/core-button.css", ":root{--x:1}")
+        self.assertEqual(self.budget(project), [])
+
+    def test_over_the_budget_reports_the_sum_in_bytes(self) -> None:
+        project = self.theme(slug="validation-block")
+        self.write(project, "assets/blocks/core-button.css", "x" * (40 * 1024 + 1))
+        findings = self.budget(project)
+        self.assertEqual(len(findings), 1)
+        self.assertIn(str(40 * 1024 + 1), findings[0].detail)
+        self.assertEqual(findings[0].where, "assets/blocks")
+
+    def test_min_css_artifacts_are_not_part_of_the_sum(self) -> None:
+        project = self.theme(slug="validation-block")
+        self.write(project, "assets/blocks/core-button.css", ":root{--x:1}")
+        self.write(project, "assets/blocks/core-button.min.css", "x" * (40 * 1024 + 1))
+        self.assertEqual(self.budget(project), [])
+
+    def test_a_project_without_block_stylesheets_says_nothing(self) -> None:
+        self.assertEqual(self.budget(self.theme(slug="validation-block")), [])

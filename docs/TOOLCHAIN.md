@@ -232,7 +232,7 @@ a docblock is shaped right and nothing checks that it is true, so these had been
 wrong for releases with every gate green.
 
 **One gate is still missing and it is the one that would have caught them.**
-`harness/inspect.py` has twenty-two checks and none compares a docblock to the code
+`harness/inspect.py` has twenty-four checks and none compares a docblock to the code
 it describes. `bin/harness prose` reports a comment-only diff, which is the other
 half of the same problem. zenpress went from 1 to 0 by correcting two docblocks:
 `array<string>` where the code passes `ZenPress_Autoptimize::class` and hands it
@@ -266,7 +266,7 @@ happened while writing step 3. Nothing is changed on an unmeasured project now.
 ## What the checks do with this
 
 `harness/inspect.py` compares declarations against reality and `doctor` reports.
-Nine of its twenty-two checks are floor-related or become so:
+Nine of its twenty-four checks are floor-related or become so:
 
 - **`phpstan-level`** — a project below the floor. Added with this document.
 - **`package-json`** — `version` that is not a string, or `type: module`, both of
@@ -312,7 +312,7 @@ text domain, tests on disk with no config pointing at them, and — the other
 direction from `script-target` — **`script-reference`**, a file that tells a
 reader to run an `npm` script the project does not declare. ADR 0019 made the
 merge delete the keys it supersedes; this is the reference that outlives the
-script it names, and it is the one of the twenty-two that failed a pipeline.
+script it names, and it is the one of the twenty-four that failed a pipeline.
 
 **`graft-block`** is the same family one step further out: a project whose
 `AGENTS.md` never tells the agent that a code graph exists — or that the command
@@ -320,6 +320,14 @@ which builds one is `bin/harness graft`, not a bare `graft`. `graft init` owns
 that region and the harness only reads it (ADR 0026), because a rule an agent is
 never told about is a rule that is skipped silently, which is what twelve of
 fourteen projects did while every gate was green.
+
+**`theme-json-matches-schema`** and **`inline-budget`** are the block theme's pair
+(ADR 0041): the first validates `theme.json` against the trunk schema vendored
+through `mirrors/` — the project's own `$schema` gives a standalone editor the
+same answer live — and the second sums `assets/blocks/*.css` against the
+~40 KB page budget core inlines before falling back to external files. The
+schema check gates; the budget reports, because crossing it triggers the
+designed fallback rather than a defect.
 
 ---
 

@@ -15,6 +15,12 @@ mirrors/
       — and the page text lives here.
   wordpress-documentation-style-guide-consolidated.md
       The WordPress Documentation Style Guide and glossary, 1.0 MB.
+  theme-json-schema.json
+      The trunk theme.json schema from schemas.wp.org, 114 KB. The one mirror
+      that is a *spec* rather than prose: `harness/themejson.py` validates
+      every scaffolded theme.json against it, so its sha256 is recorded in
+      `manifests/theme-json-schema.json` and the fetcher refuses a bytes
+      change until the manifest is updated by hand.
   manifests/
       The URL lists the two rebuilders consume, one URL per line. This is the
       named input: the style guide's manifest used to live in a project's
@@ -24,6 +30,10 @@ mirrors/
       The two rebuilders, moved out of `updatronix/.agents/scripts/`. They run
       from a checkout and write the files above; `tests/test_docs.py` covers
       their parsing and assembly without a network.
+      `fetch_theme_json_schema.py` is the third: it fetches the trunk
+      theme.json schema and refuses any bytes that do not hash to the
+      manifest's recorded sha256, so the spec the gate validates against
+      changes only as a deliberate two-step.
 ```
 
 ## Look it up, never load it
