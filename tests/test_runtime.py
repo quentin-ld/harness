@@ -201,6 +201,21 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertNotIn("_local_exec", self.text)
         self.assertNotIn("local) _local_exec", self.text)
 
+    def test_the_frontend_gate_covers_a_zero_script_theme(self) -> None:
+        # ADR 0042: a theme with stylesheets and no JavaScript still builds
+        # -- postcss -- and still lints its CSS. The runtime's frontend gate
+        # keyed on `PROJECT_ASSET_DIRS` alone, the *JavaScript* roots, which
+        # are deliberately empty for the theme: `bin/harness build` reported
+        # "no front-end sources; skipping", `verify` never ran the style
+        # lint, and every gate sat green on a theme whose CSS nobody had
+        # built or linted. The gate takes either root set, and the npm
+        # scripts the theme carries say the honest sentence for the half it
+        # does not have.
+        self.assertIn('PROJECT_STYLE_DIRS="{{PROJECT_STYLE_DIRS}}"', self.text)
+        self.assertIn(
+            '[[ -z "$PROJECT_ASSET_DIRS" && -z "$PROJECT_STYLE_DIRS" ]]', self.text
+        )
+
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
         # the guard with its integration tests while its unit config pointed at
