@@ -251,6 +251,26 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn('run wp theme-check run "$PROJECT_SLUG"', self.text)
         self.assertNotIn("wp package install \"$THEME_CHECK_PACKAGE\"", self.text)
 
+    def test_theme_check_judges_what_ships_not_the_development_tree(self) -> None:
+        # Theme Check walks the directory it is given, and the gate's
+        # question is about what *ships*: `.distignore` is the project's own
+        # declaration of that, and the fleet's never-ship list is its
+        # rendering. Unpruned, the report spent its REQUIRED findings on
+        # `exec` and `fwrite` inside the toolchain's own `bin/` and on the
+        # release zip the packaging step had built moments earlier -- the
+        # gate's first real run drowned its signal in its own artifacts.
+        # The prune is the archive walk's machinery, with the restore by
+        # the same trap; `.git` is the one entry left in place, because
+        # nothing inside it is a theme file and a gate that moves a
+        # repository's own directory is a gate one failed restore turns
+        # into a disaster.
+        self.assertIn("_prune_before_themecheck", self.text)
+        body = self.text[self.text.index("_prune_before_themecheck") :]
+        self.assertIn('_ARCHIVE_NEVER_AT_ROOT[@]', body)
+        self.assertIn('_ARCHIVE_NEVER_ANYWHERE[@]', body)
+        self.assertIn('== ".git" ]', body)
+        self.assertIn("trap '_restore_after_packaging' EXIT INT TERM", body)
+
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
         # the guard with its integration tests while its unit config pointed at
