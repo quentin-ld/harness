@@ -956,12 +956,16 @@ def start_command(targets: tuple[BuildTarget, ...], css: bool = False) -> str:
 # CSS with native nesting in, `.min.css` out, nothing bundled, no map (the
 # sources ARE the tree). `--base .` with `--dir .` keeps the source tree's
 # shape — both flags imply `--dir`, and postcss-cli refuses the command
-# without it (the one fact the first real run taught) — so
-# `assets/css/global.css` minifies to `assets/css/global.min.css` beside it:
-# the file the theme's enqueue helper looks for, with the theme's own version
-# on the query string.
+# without it — so `assets/css/global.css` minifies to
+# `assets/css/global.min.css` beside it: the file the theme's enqueue helper
+# looks for, with the theme's own version on the query string. The negated
+# glob is what makes the build idempotent: the input glob `assets/**/*.css`
+# matches the previous run's output too, and without the negation every build
+# minifies its own artifacts into `global.min.min.min.css` — the cascade the
+# first validation theme shipped into its own release archive.
 CSS_BUILD_COMMAND = (
     'postcss "assets/css/*.css" "assets/blocks/*.css"'
+    ' "!assets/**/*.min.css"'
     " --base . --dir . --no-map --use cssnano --ext .min.css"
 )
 

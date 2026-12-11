@@ -853,6 +853,7 @@ class CssBuildTest(ProjectFixture):
         self.assertEqual(
             build_command((), css=True),
             'postcss "assets/css/*.css" "assets/blocks/*.css"'
+            ' "!assets/**/*.min.css"'
             " --base . --dir . --no-map --use cssnano --ext .min.css",
         )
 
@@ -860,6 +861,7 @@ class CssBuildTest(ProjectFixture):
         self.assertEqual(
             start_command((), css=True),
             'postcss "assets/css/*.css" "assets/blocks/*.css"'
+            ' "!assets/**/*.min.css"'
             " --base . --dir . --no-map --use cssnano --ext .min.css --watch",
         )
 
