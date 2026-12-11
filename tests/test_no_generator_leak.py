@@ -445,6 +445,36 @@ class FleetLeakTest(unittest.TestCase):
     # it in would make one failure mean two things.
 
 
+class ScaffoldLeakTest(unittest.TestCase):
+    """The scaffold half: its output is project content, and names no generator.
+
+    The scaffold is the widest surface this rule has gained (ADR 0040): its
+    files are the product a standalone clone ships forever, and nothing
+    re-renders them to repair a leak later — the seed class forgets its
+    origin by design, and the regen path skips hand-edited files. The scan
+    is over `render_set`, the exact map the command writes, with the same
+    markers the two halves above use, the code half included because
+    functions.php and the patterns are code a project runs.
+    """
+
+    def test_no_scaffold_output_names_the_generator_or_a_sibling(self) -> None:
+        from harness import scaffold as S
+
+        tokens = S.load_preset("default")
+        slugs = project_slugs()
+        shared = ((SHARED_MARKER, slug_pattern(slugs)),) if slugs else ()
+        for dest, content in sorted(S.render_set("alpha", tokens).items()):
+            extra = tuple(shared) + (
+                tuple(CODE_MARKERS) if not dest.endswith(DOCUMENT_SUFFIX) else ()
+            )
+            with self.subTest(dest=dest):
+                self.assertEqual(
+                    leaks(content, dest, extra),
+                    [],
+                    f"{dest} is project content and carries a generator reference",
+                )
+
+
 class MarkerTableTest(unittest.TestCase):
     """The table fires on what it names, and not on what only looks like it.
 

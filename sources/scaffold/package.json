@@ -1,0 +1,19 @@
+{
+	"name": "{{PROJECT_SLUG}}",
+	"version": "{{PROJECT_VERSION}}",
+	"private": true,
+	"description": "Toolchain for the {{PROJECT_NAME}} block theme. No bundler: the build is postcss + cssnano, the lint is wp-scripts.",
+	"devDependencies": {
+		"@wordpress/scripts": "^30.11.0",
+		"cssnano": "^7.0.6",
+		"postcss": "^8.4.49",
+		"postcss-cli": "^11.0.0"
+	},
+	"scripts": {
+		"build": "postcss \"assets/css/*.css\" \"assets/blocks/*.css\" --base . --no-map --use cssnano --ext .min.css",
+		"start": "postcss \"assets/css/*.css\" \"assets/blocks/*.css\" --base . --no-map --use cssnano --ext .min.css --watch",
+		"lint": "printf 'no JavaScript sources to lint\\n'",
+		"lint:css": "wp-scripts lint-style --max-warnings=0 \"assets/css/**/*.css\" \"assets/blocks/**/*.css\" \".config/stylelint/**/*.css\"",
+		"format": "printf 'no JavaScript sources to format\\n'"
+	}
+}

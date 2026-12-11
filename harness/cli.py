@@ -12,6 +12,7 @@ from pathlib import Path
 from harness import HARNESS_VERSION
 from harness import docs as docs_pkg
 from harness import readme as readme_pkg
+from harness import scaffold as scaffold_pkg
 from harness.project import Project, ProjectError
 from harness.registry import (
     DEFAULT_SITE,
@@ -158,6 +159,41 @@ def cmd_readme_check(args: argparse.Namespace) -> int:
         return EXIT_OK
     print(f"\n{total} finding(s).")
     return EXIT_DRIFT if args.gate else EXIT_OK
+
+
+def cmd_scaffold(args: argparse.Namespace) -> int:
+    """Write a block theme's first files, once (ADR 0040).
+
+    The disposable-validation workflow is: scaffold, inspect, `git init`,
+    first commit, then `sync --project <slug>` adopts it like any other
+    theme. The scaffold itself creates no repository and commits nothing —
+    VCS stays with the human.
+    """
+    site = Path(args.site)
+    try:
+        if args.regen:
+            report = scaffold_pkg.scaffold(
+                site, args.slug, None, apply=not args.check, regen=True
+            )
+        else:
+            tokens = scaffold_pkg.load_preset(args.preset)
+            report = scaffold_pkg.scaffold(
+                site, args.slug, tokens, apply=not args.check, regen=False
+            )
+    except scaffold_pkg.ScaffoldError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    verb = "would write" if args.check else ("regenerated" if args.regen else "wrote")
+    print(f"scaffold {args.slug} — {verb} {len(report)} file(s)")
+    for line in report:
+        print(f"  {line}")
+    print(
+        "\nnext: cd into the theme, inspect the tree, `git init` and commit;\n"
+        "then `harness sync --project "
+        f"{args.slug}` adopts it like any other theme."
+    )
+    return EXIT_OK
 
 
 def cmd_projects(args: argparse.Namespace) -> int:
@@ -572,6 +608,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_projects.add_argument("--json", action="store_true")
     p_projects.set_defaults(func=cmd_projects)
 
+    p_scaffold = sub.add_parser(
+        "scaffold", help="write a block theme's first files, once"
+    )
+    p_scaffold.add_argument("slug", help="the theme's slug and text domain")
+    p_scaffold.add_argument(
+        "--preset",
+        default="default",
+        help="token preset to scaffold from (default: default)",
+    )
+    p_scaffold.add_argument(
+        "--regen",
+        action="store_true",
+        help="re-render from the project's tokens, rewriting only files the "
+        "project has not edited since (the ledger decides)",
+    )
+    p_scaffold.add_argument(
+        "--check", action="store_true", help="report, write nothing"
+    )
+    p_scaffold.set_defaults(func=cmd_scaffold)
+
     p_sync = sub.add_parser("sync", help="render the harness into projects")
     p_sync.add_argument("--project", nargs="*", help="restrict to these slugs")
     p_sync.add_argument("--only", help="restrict to these destination paths")
@@ -672,6 +728,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return int(args.func(args))
     except (SyncError, ProjectError, RenderError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except scaffold_pkg.ScaffoldError as exc:
+        # The scaffold's own failure mode: an invalid config, an existing
+        # directory, a missing font. One sentence, the same as the others.
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except RolloutError as exc:

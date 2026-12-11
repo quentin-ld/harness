@@ -1,0 +1,16 @@
+/*
+ * Per-block stylesheet for core/navigation, registered with path so small
+ * files inline.
+ */
+
+:root :where(.wp-block-navigation) {
+	& :where(.wp-block-navigation-item__content) {
+		text-decoration: none;
+
+		&:hover,
+		&:focus-visible {
+			text-decoration: underline;
+			text-decoration-thickness: from-font;
+		}
+	}
+}

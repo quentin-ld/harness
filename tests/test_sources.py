@@ -948,5 +948,84 @@ class SourceShipsSomewhereTest(unittest.TestCase):
         )
 
 
+class ScaffoldSourceIntegrityTest(unittest.TestCase):
+    """The third channel's coverage contract (ADR 0040).
+
+    The sync contract renders every declared source for a plugin's facts and
+    a theme's facts; a scaffold template renders from different facts — a
+    slug and a token configuration — and ships once, into a project that
+    does not exist yet. Forcing it into the plugin/theme halves would be the
+    wrong contract rather than a wider one, so the channel gets its own: the
+    same guarantees (the template exists, renders, leaves no `{{`), asserted
+    against the scaffold's own fixture.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        from harness import scaffold as S
+
+        cls.scaffold = S
+        cls.tokens = S.load_preset("default")
+        cls.facts = S.scaffold_facts("alpha", cls.tokens)
+
+    def test_every_template_exists(self) -> None:
+        for entry in self.scaffold.TEMPLATES:
+            with self.subTest(template=entry.src):
+                self.assertTrue(
+                    (SOURCES_DIR / "scaffold" / entry.src).is_file(),
+                    f"missing scaffold template: {entry.src}",
+                )
+
+    def test_every_template_renders_for_a_scaffold_fixture(self) -> None:
+        for entry in self.scaffold.TEMPLATES:
+            with self.subTest(template=entry.src):
+                R.render_tokens(
+                    (SOURCES_DIR / "scaffold" / entry.src).read_text(encoding="utf-8"),
+                    self.facts,
+                )
+
+    def test_no_template_leaves_an_unrendered_placeholder(self) -> None:
+        for entry in self.scaffold.TEMPLATES:
+            rendered = R.render_tokens(
+                (SOURCES_DIR / "scaffold" / entry.src).read_text(encoding="utf-8"),
+                self.facts,
+            )
+            with self.subTest(template=entry.src):
+                self.assertNotIn("{{", rendered)
+
+    def test_no_template_is_declared_for_sync(self) -> None:
+        # The disjointness that keeps the channels honest. Destinations may
+        # overlap on purpose (the merges need files to merge into); the
+        # *declarations* never may.
+        sync_srcs = {source.src for source in SOURCES}
+        self.assertEqual(
+            [entry.src for entry in self.scaffold.TEMPLATES if entry.src in sync_srcs],
+            [],
+        )
+
+    def test_no_destination_is_claimed_twice(self) -> None:
+        dests = [entry.dest for entry in self.scaffold.TEMPLATES]
+        self.assertEqual(len(dests), len(set(dests)))
+
+    def test_the_file_set_satisfies_the_adoption_contract(self) -> None:
+        # What sync expects to find: the merges' two targets, the identity
+        # files detection reads, and the lines files it appends to. A file
+        # missing here is a first `sync --project` that errors instead of
+        # adopting.
+        dests = set(self.scaffold.render_set("alpha", self.tokens))
+        for dest in (
+            "style.css",
+            "theme.json",
+            "templates/index.html",
+            "package.json",
+            "composer.json",
+            ".gitignore",
+            ".distignore",
+            ".config/tokens.json",
+        ):
+            with self.subTest(dest=dest):
+                self.assertIn(dest, dests)
+
+
 if __name__ == "__main__":
     unittest.main()

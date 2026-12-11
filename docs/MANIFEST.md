@@ -126,6 +126,31 @@ ruleset, and a hand-written one could — and in two projects did.
 
 ---
 
+### The scaffold: project content, written once
+
+`harness scaffold <slug>` (ADR 0040) writes a block theme's first files from a
+token configuration (ADR 0043), before anything on this page applies. It is a
+third channel beside the sources table and the site control plane:
+
+- the templates live under `sources/scaffold/` and are declared in
+  `harness/scaffold.py`, never in the table above — a sync source ships on
+  every run, a scaffold file ships once, and a test asserts the two
+  declaration lists are disjoint;
+- the output is content, not toolchain: `style.css`, `theme.json`, templates,
+  parts, the five starter patterns (header, footer, hero, reassurance with
+  pattern overrides, CTA), per-block stylesheets, `functions.php` with the
+  cache-busting enqueue rule, and the `package.json` / `composer.json` the
+  merges above need to find;
+- every design value comes from `.config/tokens.json`, committed in the
+  project; two scaffolds from the same tokens are byte-identical;
+- the project carries `.harness/scaffold.json` — the tokens' hash and a hash
+  per file — which only `scaffold --regen` reads: regeneration re-renders the
+  files the project has not edited since and names the ones it has;
+- the command creates no repository and commits nothing. Adoption is the
+  owner's `git init`, first commit, then `harness sync --project <slug>` —
+  detection reads the header, the shape is `theme-block`, and everything in
+  the table above applies from there.
+
 ## 3. The migration, in order
 
 Do these in sequence. Each one has a check next to it.

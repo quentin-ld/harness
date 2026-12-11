@@ -1,0 +1,17 @@
+/*
+ * Per-block stylesheet for core/button, registered with path so small files
+ * inline: the budget check sums this file.
+ *
+ * Custom block styles are written `:root :where(...)` so Global Styles can
+ * still override them (WP 6.6+ specificity rules), and every value is a
+ * preset or a settings.custom property.
+ */
+
+:root :where(.wp-block-button.is-style-pill .wp-block-button__link) {
+	border-radius: var(--wp--custom--radius-pill);
+
+	&:hover,
+	&:focus-visible {
+		text-decoration-thickness: from-font;
+	}
+}

@@ -1,0 +1,173 @@
+"""The scaffold, held to its own contract (ADR 0040, ADR 0043).
+
+What these tests protect is the acceptance the owner stated: two scaffolds
+from the same configuration are byte-identical, the command refuses what
+exists, and regeneration rewrites only what the project has not edited —
+the same licence `sync.prune_decision` grants before it deletes.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from harness import scaffold as S
+from harness.project import Project
+from harness.sources import SOURCES_DIR, SOURCES
+
+
+def make_site(test: unittest.TestCase | None = None) -> Path:
+    tmp = tempfile.TemporaryDirectory()
+    if test is not None:
+        test.addCleanup(tmp.cleanup)
+    root = Path(tmp.name)
+    (root / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+    return root
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+class ScaffoldTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.site = Path(tmp.name)
+        (self.site / "wp-load.php").write_text("<?php\n", encoding="utf-8")
+        self.tokens = S.load_preset("default")
+
+    def test_two_scaffolds_from_the_same_config_are_byte_identical(self) -> None:
+        # The acceptance, stated by the owner. Determinism covers the bytes;
+        # anything less is a theme that renders differently depending on
+        # which machine wrote it.
+        S.scaffold(self.site, "alpha", self.tokens)
+        other = make_site(self)
+        S.scaffold(other, "alpha", self.tokens)
+        self.assertEqual(
+            tree(self.site / "wp-content/themes/alpha"),
+            tree(other / "wp-content/themes/alpha"),
+        )
+
+    def test_the_command_refuses_an_existing_directory(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        with self.assertRaises(S.ScaffoldError):
+            S.scaffold(self.site, "alpha", self.tokens)
+
+    def test_a_report_run_writes_nothing(self) -> None:
+        report = S.scaffold(self.site, "alpha", self.tokens, apply=False)
+        self.assertTrue(report)
+        self.assertFalse((self.site / "wp-content/themes/alpha").exists())
+
+    def test_regeneration_rewrites_only_what_the_project_did_not_edit(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        root = self.site / "wp-content/themes/alpha"
+        # A hand edit: the ledger no longer matches the tree.
+        (root / "assets/css/global.css").write_text("/* hand edit */\n", encoding="utf-8")
+        (root / ".config/tokens.json").write_text(
+            (root / ".config/tokens.json").read_text(encoding="utf-8").replace(
+                "42rem", "44rem"
+            ),
+            encoding="utf-8",
+        )
+        report = S.scaffold(self.site, "alpha", None, regen=True)
+        joined = "\n".join(report)
+        self.assertIn("~ assets/css/global.css (hand-edited — left alone)", joined)
+        # The layout change reached every file the tokens drive.
+        self.assertIn("+ theme.json (regenerated)", joined)
+        theme = json.loads((root / "theme.json").read_text(encoding="utf-8"))
+        self.assertEqual(theme["settings"]["layout"]["contentSize"], "44rem")
+        # The hand edit survives.
+        self.assertEqual(
+            (root / "assets/css/global.css").read_text(encoding="utf-8"),
+            "/* hand edit */\n",
+        )
+
+    def test_regen_without_a_ledger_is_an_error(self) -> None:
+        with self.assertRaises(S.ScaffoldError):
+            S.scaffold(self.site, "never-scaffolded", None, regen=True)
+
+    def test_the_ledger_records_the_tokens_and_every_file(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        ledger = json.loads(
+            (self.site / "wp-content/themes/alpha/.harness/scaffold.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(ledger["version"], 1)
+        self.assertTrue(ledger["config_sha256"])
+        self.assertIn("theme.json", ledger["files"])
+        self.assertIn("assets/fonts/Jost-VariableFont_wght.woff2", ledger["files"])
+
+    def test_the_font_lands_with_its_licence(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        root = self.site / "wp-content/themes/alpha"
+        self.assertTrue((root / "assets/fonts/Jost-VariableFont_wght.woff2").is_file())
+        self.assertTrue((root / "assets/fonts/OFL.txt").is_file())
+
+    def test_theme_json_declares_v3_the_trunk_schema_and_no_defaults(self) -> None:
+        S.scaffold(self.site, "alpha", self.tokens)
+        theme = json.loads(
+            (self.site / "wp-content/themes/alpha/theme.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(theme["$schema"], "https://schemas.wp.org/trunk/theme.json")
+        self.assertEqual(theme["version"], 3)
+        self.assertFalse(theme["settings"]["typography"]["defaultFontSizes"])
+        self.assertFalse(theme["settings"]["spacing"]["defaultSpacingSizes"])
+        self.assertTrue(theme["settings"]["typography"]["fontFamilies"][0]["fontFace"])
+
+    def test_the_scaffolded_directory_is_a_project_the_registry_understands(self) -> None:
+        # The adoption precondition: after the owner's `git init`, discovery
+        # must find a theme whose shape is theme-block — nothing in the
+        # scaffold may need a hand-written file sync expects to read.
+        S.scaffold(self.site, "alpha", self.tokens)
+        root = self.site / "wp-content/themes/alpha"
+        (root / ".git").mkdir()
+        project = Project.load(root)
+        self.assertEqual(project.kind, "theme")
+        self.assertEqual(project.shape, "theme-block")
+        self.assertTrue(project.has_package_json)
+        self.assertTrue(project.has_composer)
+
+    def test_invalid_tokens_are_refused_by_name(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name) / "tokens.json"
+        path.write_text(
+            json.dumps({"version": 2, "colour": [], "layout": {}}), encoding="utf-8"
+        )
+        with self.assertRaises(S.ScaffoldError) as caught:
+            S.load_tokens(path)
+        message = str(caught.exception)
+        self.assertIn("unknown key 'colour'", message)
+        self.assertIn("'version' must be 1", message)
+        self.assertIn("'color.palette'", message)
+
+    def test_both_shipped_presets_are_valid(self) -> None:
+        for name in ("default", "solarized"):
+            with self.subTest(preset=name):
+                self.assertTrue(S.validate_tokens(S.load_preset(name)) == [])
+
+    def test_scaffold_sources_are_disjoint_from_sync(self) -> None:
+        # The two channels must never share a *declaration*: a scaffold
+        # template declared in SOURCES would ship on every sync, the exact
+        # opposite of the boundary. Destinations may overlap on purpose —
+        # the scaffold writes composer.json and package.json precisely so
+        # the merges have a file to merge into (ADR 0040).
+        sync_srcs = {source.src for source in SOURCES}
+        self.assertEqual(
+            sorted(
+                f"{entry.src} (also declared for sync)"
+                for entry in S.TEMPLATES
+                if entry.src in sync_srcs
+            ),
+            [],
+        )

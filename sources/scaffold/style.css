@@ -1,0 +1,19 @@
+/*
+Theme Name: {{PROJECT_NAME}}
+Theme URI: https://example.com/
+Author: the owner
+Description: A standalone block theme, scaffolded from a token configuration and styled entirely by theme.json presets. French-first: every pattern string is translatable from day one.
+Version: {{PROJECT_VERSION}}
+Requires at least: {{PROJECT_WP_MIN}}
+Tested up to: {{PROJECT_WP_MIN}}
+Requires PHP: {{PROJECT_PHP_MIN}}
+License: GNU General Public License v2 or later
+License URI: http://www.gnu.org/licenses/gpl-2.0.html
+Text Domain: {{PROJECT_TEXT_DOMAIN}}
+Tags: block-patterns, full-site-editing, translation-ready
+*/
+
+/* Design values live in theme.json as presets and settings.custom — never a
+   raw value here. This sheet is intentionally almost empty: the CSS WordPress
+   inlines from theme.json carries the design; this file exists for the few
+   rules that need a selector theme.json cannot name. */

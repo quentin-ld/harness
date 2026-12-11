@@ -1,0 +1,9 @@
+# Minified styles are built in the container and never committed
+*.min.css
+
+# The toolchain's own artifacts.
+node_modules/
+vendor/
+.cache/
+languages/*.pot
+languages/*.mo

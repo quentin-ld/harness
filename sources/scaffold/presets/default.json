@@ -1,0 +1,78 @@
+{
+	"version": 1,
+	"color": {
+		"palette": [
+			{ "slug": "background", "name": "Arrière-plan", "color": "#fcfcf9" },
+			{ "slug": "surface", "name": "Surface", "color": "#f2f0eb" },
+			{ "slug": "text", "name": "Texte", "color": "#1f2933" },
+			{ "slug": "muted", "name": "Atténué", "color": "#5f6b76" },
+			{ "slug": "border", "name": "Bordure", "color": "#e3e0d7" },
+			{ "slug": "primary", "name": "Primaire", "color": "#20567d" },
+			{ "slug": "secondary", "name": "Secondaire", "color": "#3e5c50" },
+			{ "slug": "accent", "name": "Accent", "color": "#8a5a00" }
+		],
+		"text": "text",
+		"background": "background"
+	},
+	"typography": {
+		"fontFamilies": [
+			{
+				"slug": "jost",
+				"name": "Jost",
+				"fontFamily": "Jost, system-ui, -apple-system, sans-serif",
+				"fontFace": [
+					{
+						"fontFamily": "Jost",
+						"fontWeight": "100 900",
+						"fontStyle": "normal",
+						"src": [ "assets/fonts/Jost-VariableFont_wght.woff2" ]
+					}
+				]
+			}
+		],
+		"fontSizes": [
+			{ "slug": "small", "name": "Petit", "size": "0.875rem" },
+			{ "slug": "medium", "name": "Moyen", "size": "1rem" },
+			{ "slug": "large", "name": "Grand", "size": "1.25rem" },
+			{ "slug": "x-large", "name": "Très grand", "size": "1.75rem" },
+			{ "slug": "xx-large", "name": "Énorme", "size": "2.5rem" }
+		]
+	},
+	"spacing": {
+		"spacingSizes": [
+			{ "slug": "20", "name": "1", "size": "0.5rem" },
+			{ "slug": "30", "name": "2", "size": "1rem" },
+			{ "slug": "40", "name": "3", "size": "1.5rem" },
+			{ "slug": "50", "name": "4", "size": "2rem" },
+			{ "slug": "60", "name": "5", "size": "3rem" },
+			{ "slug": "70", "name": "6", "size": "4rem" },
+			{ "slug": "80", "name": "7", "size": "5rem" }
+		]
+	},
+	"layout": {
+		"contentSize": "42rem",
+		"wideSize": "72rem"
+	},
+	"custom": {
+		"radius": "0.375rem",
+		"radius-pill": "9999px"
+	},
+	"variations": [
+		{
+			"slug": "button-pill",
+			"blockTypes": [ "core/button" ],
+			"styles": {
+				"border": { "radius": "9999px" },
+				"spacing": { "padding": { "inline": "var:preset|spacing|40", "block": "var:preset|spacing|30" } }
+			}
+		},
+		{
+			"slug": "button-quiet",
+			"blockTypes": [ "core/button" ],
+			"styles": {
+				"color": { "background": "var:preset|color|surface", "text": "var:preset|color|text" },
+				"border": { "radius": "var(--wp--custom--radius)" }
+			}
+		}
+	]
+}

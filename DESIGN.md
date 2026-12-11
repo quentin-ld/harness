@@ -46,7 +46,7 @@ Consequences, and they are non-negotiable:
   path survived was a `fail` string in the generated `bin/harness`, which is how
   a rule gets quietly relaxed.
 - Everything a project needs is **materialised** into it and committed.
-- This repo is a **generator + registry + distillery** for the owner. It is never
+- This repo is a **generator + scaffold + registry + distillery** for the owner. It is never
   a runtime dependency of a project.
 
 `updatronix-pro`'s `../updatronix/AGENTS.md` inheritance was a **bug**, not a
@@ -99,7 +99,7 @@ fleet.
 ~/_DDEV/_harness/                   the WordPress site (DDEV) — the workspace
    ├── .agents/skills/              the site control plane, generated (ADR 0001, ADR 0038)
    ├── harness/                     the generator, a git repository
-   │   ├── harness/                 fifteen Python modules, all of them modules
+   │   ├── harness/                 sixteen Python modules, all of them modules
    │   ├── sources/                 the source of truth for everything generated
    │   ├── tests/                   the unittest suite
    │   ├── mirrors/                 the upstream documentation mirrors (§8)
@@ -207,6 +207,22 @@ A **named** region is never inserted. Where a requirements table belongs is a
 decision about the document that the payload cannot make, so a document without
 the markers is reported rather than guessed at, and the markers are placed once,
 by hand, from `docs/README-CONTRACT.md`.
+
+**The scaffold is a third channel, and its content behaves like a seed with a
+ledger (ADR 0040).** `harness scaffold <slug>` writes a block theme's first
+files — `style.css`, `theme.json`, templates, parts, patterns, per-block
+stylesheets, `functions.php`, the two manifests the merges need — from a token
+configuration committed in the project (ADR 0043), once, into a directory that
+does not exist yet. The files are declared in `harness/scaffold.py`, never in
+`SOURCES`: a sync source ships on every run, a scaffold file ships once, and
+the two lists are asserted disjoint. Nothing re-renders scaffold content after
+the first write — no drift gate reads it, and the sync manifest records none
+of it — but the project carries `.harness/scaffold.json`, a ledger of the
+tokens' hash and a hash per file, so `scaffold --regen` can re-render a design
+change while refusing every file the project has edited since. The command is a
+pure function of (slug, tokens): two scaffolds from the same configuration are
+byte-identical, which the suite asserts. It creates no repository and commits
+nothing; adoption follows the owner's `git init` and first commit unchanged.
 
 ---
 

@@ -1,0 +1,40 @@
+/*
+ * Global styles, the few theme.json cannot name.
+ *
+ * Every value is a preset or a settings.custom property; no raw values. The
+ * build minifies this into global.min.css (never committed); functions.php
+ * serves the minified file unless SCRIPT_DEBUG is on.
+ */
+
+:root {
+	/* Smooth scrolling for anchor navigation. */
+	scroll-behavior: smooth;
+}
+
+body {
+	margin: 0;
+}
+
+a {
+	text-decoration-thickness: from-font;
+	text-underline-offset: 0.2em;
+}
+
+/* Focus visibility without the outline-inset older resets removed. */
+:focus-visible {
+	outline: 2px solid var(--wp--preset--color--primary);
+	outline-offset: 2px;
+}
+
+/* Screen-reader text, for the few anchors that need it. */
+.screen-reader-text {
+	border: 0;
+	clip-path: inset(50%);
+	height: 1px;
+	margin: -1px;
+	overflow: hidden;
+	padding: 0;
+	position: absolute !important;
+	width: 1px;
+	word-wrap: normal !important;
+}

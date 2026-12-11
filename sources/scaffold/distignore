@@ -1,0 +1,17 @@
+# Never ship the toolchain.
+.git
+.harness
+.agents
+.githooks
+.config
+node_modules
+vendor
+.cache
+docs
+composer.json
+composer.lock
+package.json
+package-lock.json
+phpcs.xml
+phpstan.neon
+readme.txt

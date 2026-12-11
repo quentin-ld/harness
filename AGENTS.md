@@ -34,8 +34,9 @@ at run time, the change is wrong.
 
 | Path | Role |
 |---|---|
-| `harness/` | the generator: `project`, `sources`, `render`, `sync`, `skills`, `cli` |
+| `harness/` | the generator: `project`, `sources`, `render`, `sync`, `scaffold`, `skills`, `cli` |
 | `sources/` | the **source of truth** for everything generated into projects |
+| `sources/scaffold/` | the block-theme templates, presets and fonts the scaffold writes once |
 | `tests/` | unittest suite; no network except the explicit skills tests |
 | `mirrors/` | upstream documentation mirrors, out of the projects (DESIGN 8); `./bin/harness docs find "<query>"` looks them up by line |
 | `vendor/skills-cache/` | quarantine for third-party skills; gitignored, untrusted |
