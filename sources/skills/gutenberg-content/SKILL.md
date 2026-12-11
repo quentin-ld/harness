@@ -65,22 +65,28 @@ unexpected or invalid content". The grammar below is the whole defence.
 1. **Never type markup into a post if you can convert instead.** Write Markdown
    or HTML and convert server-side; a conversion is a function, a paste is a
    guess.
-2. **Never paste a string into the editor.** Insert parsed block objects:
+2. **Ask the registry, not the model.** `bin/harness blocks` dumps the
+   installed block catalog — names, attribute types, supports, dynamic or not
+   — to `.cache/blocks-catalog.json`. A block's schema is a fact of the
+   installed WordPress and plugins, not of anyone's memory.
+3. **Never paste a string into the editor.** Insert parsed block objects:
    `wp.blocks.rawHandler({ HTML })` then
    `wp.data.dispatch('core/block-editor').insertBlocks(blocks)` — the editor
    then owns serialization.
-3. **Read before writing.** On an existing post, read the outline and the
+4. **Read before writing.** On an existing post, read the outline and the
    content hash, edit block by block, and refuse your own write if the hash
    moved.
-4. **Gate the file, verify the content.** `bin/harness markup` scans
+5. **Gate the file, verify the content.** `bin/harness markup` scans
    `patterns/`, `templates/`, `parts/` and `styles/` for the structural rules;
    `bin/harness roundtrip` asks WordPress whether the content survives a parse
-   and a re-serialize. Run both after writing.
-5. **Check one page in the editor before calling it done.** A block that saves
+   and a re-serialize; `bin/harness validate` runs the editor's own save()
+   comparison over every template and pattern — the one gate that can say a
+   block would open with a recovery notice. Run all three after writing.
+6. **Check one page in the editor before calling it done.** A block that saves
    and renders is the only evidence that counts.
 
 ## Verification
 
-`bin/harness markup` clean; `bin/harness roundtrip` reports no drift for what you
-wrote; the block opens in the editor without a recovery notice; and the front
-end shows what the preview showed.
+`bin/harness markup` clean; `bin/harness roundtrip` reports no drift;
+`bin/harness validate` reports no invalid block; the block opens in the editor
+without a recovery notice; and the front end shows what the preview showed.

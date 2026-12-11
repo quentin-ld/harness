@@ -48,9 +48,13 @@ database, with a revision per save.
 
 ### 2. Produce markup the way WordPress does
 
-For **files** (patterns, templates, parts), write the block spec and let a
-function render it — or write markup by hand against `gutenberg-content`'s
-grammar and verify immediately:
+For **files** (patterns, templates, parts), ask the registry what the block
+actually takes — `bin/harness blocks` dumps the installed catalog (names,
+attribute types, supports, dynamic or not) to `.cache/blocks-catalog.json`,
+because a block's schema is a fact of the installed WordPress and plugins,
+not of a model's memory. Then write the block spec and let a function render
+it — or write markup by hand against `gutenberg-content`'s grammar and
+verify immediately:
 
 ```bash
 bin/harness markup patterns/<name>.php     # structural rules, named findings
@@ -75,8 +79,25 @@ If the project has no converter, writing one is the task — not pasting markup.
 (`wp.blocks.rawHandler` then `insertBlocks`) is the same conversion where a
 browser is available.
 
-If the project runs an MCP server, call its conversion or block-editing tool —
-`wp_alter_post`, `wp_edit_blocks`, or an equivalent — not its raw-content tool.
+The write path is served by the site itself, as abilities — the registry
+speaks REST, WP-CLI 3 (`wp ability run`), and the MCP Adapter plugin, so any
+client the agents run reaches the same contract:
+
+- `harness/read-post-structure` — the outline, the content hash, the revision
+  list: what an edit addresses, and the hash it must hold;
+- `harness/commit-write` — the contract write: `markup`, the `expected_hash`
+  of your read, a fresh `operation_id`, and a `dry_run` flag that answers with
+  the would-write report and touches nothing. A stale hash is refused, never
+  forced; a landed operation replayed on unchanged content answers with its
+  recorded result instead of a second revision; a commit verifies exactly one
+  revision appeared and returns its id with the rollback target's;
+- `harness/restore-revision` — the rollback half, verified to belong to the
+  post.
+
+The write abilities are not public: they answer to an authenticated session
+and check `edit_post` on the target's id — the exposure model is the
+security model. If a project runs its own MCP server instead, call its
+conversion or block-editing tool — not its raw-content tool.
 
 ### 3. Write with a revertible path
 
@@ -99,6 +120,7 @@ bin/harness roundtrip <post-id>            # after the write: did anything drift
 ```bash
 bin/harness markup            # the theme's files are structurally clean
 bin/harness roundtrip         # the theme's files survive a parse and a re-serialize
+bin/harness validate          # the editor's own save() comparison: the one gate that can say a block would open with a recovery notice
 bin/harness contrast          # WCAG AA per style variation, a report
 bin/harness verify            # the project's own stage: lint, build, tests
 ```
@@ -112,6 +134,19 @@ end.
 Name the files or post IDs, the hash you held, the gates you ran and their exit
 codes, and anything you chose not to change. An assistant that says "done"
 without the gate output has not proven anything.
+
+## Before the markup, after the write
+
+The work has a bracket around it. Before any markup exists, `bin/harness
+slice <mockup>` pre-cuts the design into the correspondence table
+(`docs/design-slice.md`) — one row per section, one row per effect with the
+`needs` column pre-filled — and the plan column is your work, never a
+generated proposal. After the write, two on-demand reports close the other
+end: `bin/harness visual` pairs screenshots against `.cache/visual/baseline/`
+at 1440×900 and 390×844 (identical is the answer a matched template gives),
+and `bin/harness perf` reports what the page actually delivers — html, inline
+css against the ~40 KB line, script count. Both read `.config/site-urls.txt`,
+the project-owned page list.
 
 ## The failure modes this prevents
 
