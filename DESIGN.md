@@ -1051,18 +1051,21 @@ projects of the pre-retirement fleet.
 | 1 | this repo: generator, runtime, tests, own harness |
 | 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, retire LocalWP) |
 | 3 | `zenpress` |
+| 4 | `validation-block` — the scaffold's disposable proof (ADR 0040) |
 
-Stages 4 and 5 — the theme pilot and the themes plus
-`peashup-ai-product-manager` it had not reached — are **retired, not pending**
-(ADR 0039). Their slugs live in the same file's `[retired]` table, their
+Stage 5 — the theme pilot's remaining themes plus
+`peashup-ai-product-manager` it had not reached — is **retired, not pending**
+(ADR 0039). Those slugs live in the same file's `[retired]` table, their
 repositories stay untouched where they stand — `holdmywp-theme` above all, the
 live theme of holdmywp.com — and the generator neither discovers, writes, gates
 nor reports on them. `peashup-maintenance-mode`, which never existed, is
-deleted rather than retired. The next adoption is the scaffolded block theme
-(ADR 0040), which joins a new stage once the scaffold has written it.
+deleted rather than retired. Stage 4 returned as what retirement emptied it
+for: the scaffolded block theme (ADR 0040), whose first project is a
+disposable validation theme — every gate green on a real install before any
+real theme exists — replaced by the real theme once the pattern is proved.
 
 ```bash
-$ head -8 rollout.toml               # current = 3
+$ head -8 rollout.toml               # current = 4
 $ ./bin/harness sync                 # defers anything past `current`, and says how many
 ```
 

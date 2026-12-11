@@ -1,6 +1,6 @@
 # ADR 0043 — the tokens file is the theme's design source
 
-Status: proposed
+Status: accepted
 Relates to: DESIGN.md sections 0, 2 and 6; `harness/scaffold.py` (ADR 0040); `sources/scaffold/**`; `docs/MANIFEST.md` section 2; ADR 0041, ADR 0042
 
 ## Context
@@ -137,3 +137,18 @@ and JSON diffs are the reviewable ones.
 emits `settings.custom` as `--wp--custom--*` variables on its own; emitting
 them twice is the drift the requirement's "presets or settings.custom, never
 a raw value" exists to prevent.
+
+## Proof
+
+The tokens file is committed in the project it styles —
+`.config/tokens.json` in the validation theme, version 1, the schema the
+loader refuses to widen — and the theme.json assembled from it validates clean
+against the vendored trunk schema, both presets, pinned by
+`test_both_presets_validate_clean`.
+
+The determinism the decision rests on is the owner's own acceptance criterion,
+proved live: two scaffolds from the same tokens into two clean site roots are
+byte-identical, and the live theme differs from a fresh scaffold only by its
+build artifacts. The Solarized preset ships as the second input
+(`--preset solarized`) and is held to the same validation as the default; the
+live validation theme runs the default, which is where every gate was proved.

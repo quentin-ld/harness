@@ -1,6 +1,6 @@
 # ADR 0041 — block-theme gates and where they live
 
-Status: proposed
+Status: accepted
 Relates to: DESIGN.md sections 4, 6 and 8; `sources/common/hooks/*`; `sources/common/runtime/bin__harness`; `harness/inspect.py`; `harness/site.py`; ADR 0009, ADR 0010, ADR 0021, ADR 0023, ADR 0026, ADR 0027, ADR 0037
 
 ## Context
@@ -169,3 +169,42 @@ which is a correct outcome rather than a defect.
 against was authored by an edit in a project and shipped from it; a scan that
 cannot run on a standalone clone's commit guards the owner's commits and
 nobody else's. It follows `bin/check-test-antipatterns.php` into the runtime.
+
+## Proof
+
+Every gate ran green on the first scaffolded theme, on a real WordPress 7.1.5
+install — and the gate layer caught its own defects on the way, which is the
+part worth recording.
+
+The stage table, as the live theme runs it: `verify` (pre-push) is WPCS clean,
+PHPStan clean, the zero-JS `lint` sentence, stylelint clean on native nesting,
+and the postcss build; `markup` reports `canonical block markup: clean.` over
+the real templates, parts and patterns; `contrast` reports the two style
+variations at 14.36:1 and 12.96:1 against WCAG AA's 4.5:1; and `themecheck`
+installs its plugin on demand and prints real findings, exit 0.
+
+Two of the five checks shipped dead and the behavioural tests caught them,
+exactly as this ADR promised the tests would: the blank-line rule's pattern
+(`\n\{3,}`) matched a newline followed by the literal text `{3,}` and had never
+once fired, and the parent-glue rule read the PHP tags and the closing block
+comments as parent HTML, flagging every canonical sibling join. A parent is an
+opening tag that starts with a letter or a slash. The committed nesting fixture
+kept its place in the lint only because `detect_style_dirs` learned the
+`.config/stylelint` root — the merge rewrites `lint:css`, and a fixture the
+detection does not name stops being linted the day it does.
+
+The `theme.json` gate is generator-side and the schema is vendored, as decided:
+`mirrors/theme-json-schema.json` (114 KB) with its sha256 pinned in
+`mirrors/manifests/`, fetched by a stdlib tool that refuses bytes that do not
+match the pin. Writing it caught its first real defect before anything shipped
+— the scaffold emitted text and background colours under `settings.color`,
+where the schema allows only the boolean flags of those names — and both
+presets validate clean since.
+
+The pre-release pair lives in the runtime and both stay soft, as decided.
+Theme Check's own package moved upstream between the ADR and its proof:
+`wp-cli/theme-check` is gone (its repository answers 404) and the command lives
+in the WordPress.org Theme Check *plugin*, installed and activated on demand,
+invoked as `wp theme-check run <slug>`. The soft gate degraded honestly through
+every failed install — printed, exit 0 — and the runtime now names the
+successor.

@@ -21,13 +21,13 @@ python3 tools/run-tests.py || status=1
 # managed fleet and nothing else: the nine retired slugs (ADR 0039) are
 # refused by name, so a stale list here fails loudly instead of checking a
 # repository nobody may write.
-FLEET="updatronix updatronix-pro zenpress"
+FLEET="updatronix updatronix-pro zenpress validation-block"
 if ! ./bin/harness sync --check --site-only; then
 	printf 'pre-commit: the site control plane is stale — run `./bin/harness sync --site-only`.\n' >&2
 	status=1
 fi
 if ! ./bin/harness sync --check --project $FLEET; then
-	printf 'pre-commit: generated output is stale — run `./bin/harness sync --prune --project updatronix updatronix-pro zenpress`.\n' >&2
+	printf 'pre-commit: generated output is stale — run `./bin/harness sync --prune --project $FLEET`.\n' >&2
 	status=1
 fi
 

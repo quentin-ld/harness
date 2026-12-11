@@ -1,6 +1,6 @@
 # ADR 0040 — the scaffold writes once and keeps a ledger
 
-Status: proposed
+Status: accepted
 Relates to: DESIGN.md sections 0, 1, 2 and 10; `docs/MANIFEST.md` section 2; `harness/sources.py`; `harness/sync.py` (`prune_decision`); `tests/test_sources.py`; `tests/test_no_generator_leak.py`; ADR 0013, ADR 0039
 
 ## Context
@@ -157,3 +157,36 @@ what exists.
 **`git init` inside the scaffold.** It couples the generator to VCS state it
 cannot verify, races a human's own `git init`, and buys nothing: discovery
 needs one `.git` the owner creates once.
+
+## Proof
+
+The first scaffold wrote a real project, and its adoption is the record.
+
+```bash
+$ ./bin/harness scaffold validation-block
+scaffold validation-block — wrote 24 file(s)
+```
+
+`git init` stayed with the owner, as decided: the theme's first commit is the
+raw scaffold, the second is the adopted toolchain, and the ledger
+(`.harness/scaffold.json`) rides between them untouched. The regen path is
+proved the same day, rewriting the scaffold's own files after the generator
+fixed the function-prefix defect — and reporting the adoption's edits as
+exactly what the licence grants:
+
+```bash
+  ~ .distignore (hand-edited — left alone)
+  ~ package.json (hand-edited — left alone)
+  = functions.php
+```
+
+The acceptance criterion the owner named, proved live: two scaffolds from the
+same tokens, into two clean site roots, are byte-identical (`diff -r` empty);
+the live theme differs from a fresh scaffold only by its built `.min.css`
+artifacts, which are git-ignored by design.
+
+The boundary held where it was most at risk: adoption's `package.json` merge
+lands the orchestration keys beside the scaffold's own without changing one
+value both declare — `build`, `start`, `lint`, `format` and `lint:css` are
+byte-equal before and after the merge, pinned by
+`test_adoption_rewrites_the_scripts_without_breaking_the_manifests`.

@@ -10,7 +10,7 @@
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 3
+current = 4
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
@@ -22,15 +22,25 @@ current = 3
 # measured against.
 3 = ["zenpress"]
 
-# Stages 4 and 5 are gone. The ten themes the pilot surveyed (eight surviving
+# The scaffolded block theme's first project is a disposable validation theme
+# (ADR 0040): its only job is to prove every gate green before any real theme
+# exists. It closed stage 4 with all of them green on a real WordPress 7.1.5
+# install — WPCS and PHPStan clean, stylelint clean on native nesting,
+# `markup` clean, `contrast` WCAG AA, Theme Check soft with real findings
+# printed, the release archive verified against `.distignore` — plus the two
+# proofs that are the theme's alone: a clone with no access to this
+# repository builds, lints and packages, and two scaffolds from the same
+# tokens are byte-identical. It is replaced by the real theme once the
+# pattern is proved.
+4 = ["validation-block"]
+
+# Stage 5 is gone. The ten themes the pilot surveyed (eight surviving
 # checkouts) and `peashup-ai-product-manager` are retired from management
 # (ADR 0039): their repositories are untouched where they stand, and the
 # generator no longer discovers, syncs, gates or reports on them.
 # `peashup-maintenance-mode` is deleted rather than retired — it never existed.
-#
-# The next adoption is the scaffolded block theme (ADR 0040), which joins a new
-# stage below once the scaffold exists. Until then the fleet is the three
-# projects above.
+# The next adoption after validation-block is the real theme the scaffold
+# exists to write.
 
 [retired]
 # ADR 0039. Removing a slug from this list un-retires it: discovery picks the

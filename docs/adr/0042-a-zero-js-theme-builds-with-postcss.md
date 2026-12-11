@@ -1,6 +1,6 @@
 # ADR 0042 — a zero-JS theme builds with postcss
 
-Status: proposed
+Status: accepted
 Relates to: DESIGN.md section 6; `harness/project.py` (`detect_build_targets`, `build_command`, `start_command`); `sources/common/merge/package.scripts.*.json`; `sources/common/lines/*`; `sources/scaffold/**` (ADR 0040); ADR 0009, ADR 0017, ADR 0022, ADR 0026, ADR 0028, ADR 0037
 
 ## Context
@@ -127,3 +127,31 @@ with the retired themes that carry it.
 fights the cache-bust requirement: `ver` would have to encode the source
 hash, and the whole point of `wp_get_theme()->get('Version')` is that the
 theme's own version is the cache key the updater already understands.
+
+## Proof
+
+The build ran for real on the validation theme, and the first thing it taught
+is in the record: postcss-cli refuses `--ext` and `--base` without `--dir`, so
+the derived command carries `--dir .`, and the scaffold's own package.json
+ships byte-identical `build` and `start` scripts to the ones adoption's merge
+writes — `test_the_scaffold_ships_the_same_invocations` pins that equality.
+
+The second lesson is the one the gate layer exists for: the input glob
+`assets/**/*.css` matches the previous run's `.min.css` too, so every build
+minified its own artifacts — the first release archive contained
+`global.min.min.min.css`, one generation per build. The negated glob
+(`!assets/**/*.min.css`) is the fix, and the proof is three consecutive builds
+with exactly one `.min.css` beside each source and zero cascades.
+
+The standalone proof (DESIGN section 0): a clone of the theme with no access
+to this repository runs `npm install && npm run build` and produces the three
+`.min.css` files, `npm run lint:css` passes on the committed config, `composer
+install` brings WPCS and PHPCS exits 0, and `wp dist-archive` packages 33 files
+with none of the development paths in them.
+
+On the live site the built artifacts are what the theme serves: the front
+page links `global.min.css?ver=0.1.0` — the theme's own version on the query
+string, the cache-bust requirement — and inlines the navigation stylesheet
+(built from `core-navigation.min.css`) only because a navigation block
+rendered; no button rendered, and the button's stylesheet is absent from the
+page.
