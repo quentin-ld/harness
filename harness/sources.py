@@ -151,6 +151,14 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__blocks-catalog.php",
+        dest="bin/blocks-catalog.php",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="the live block registry as JSON, for agents and design-slice work (ADR 0053)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__check-contrast.php",
         dest="bin/check-contrast.php",
         scope=_scopes(THEME),

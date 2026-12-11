@@ -703,6 +703,20 @@ cmd_roundtrip() {
 	run wp eval-file bin/check-block-roundtrip.php "$@"
 }
 
+# The live registry, dumped for the agents and the design-slice work. The
+# distilled `gutenberg-content` skill says "ask the registry, not the model",
+# and this is the asking: attributes, supports and the dynamic/static nature
+# of a block are facts of the installed WordPress and plugins, not of
+# anyone's memory. The catalog lands in `.cache/` -- gitignored, never shipped
+# -- and is a cache an agent may delete, not state. On demand for the same
+# reason as the round-trip: it needs WordPress, and no hook pays what a
+# WordPress bootstrap costs.
+cmd_blocks() {
+	step "Live block registry -> .cache/blocks-catalog.json"
+	require_tool wp
+	run wp eval-file bin/blocks-catalog.php "$@"
+}
+
 # WCAG AA contrast per style variation. A report, never a failure: an advisory
 # budget that blocks is a lint gate wearing a budget's name.
 cmd_contrast() {
@@ -765,7 +779,28 @@ _ensure_theme_check() {
 		return 0
 	fi
 	info "wp theme-check is absent; installing the ${THEME_CHECK_PLUGIN} plugin."
+	# The flag arms the cleanup in `cmd_themecheck`: a gate that
+	# installs a plugin on demand and leaves it active behind it has changed
+	# the site it measured, and the peashup site's plugin-count invariant was
+	# broken twice by exactly this residue before the cleanup lived here.
+	_HARNESS_INSTALLED_THEME_CHECK=1
 	run wp plugin install "$THEME_CHECK_PLUGIN" --activate
+}
+
+# The soft gate leaves the site as it found it Only the plugin the
+# gate itself installed is removed -- a site that came with Theme Check keeps
+# it, because the probe in `_ensure_theme_check` answered before the install
+# was reached. Cleanup failure is reported, never fatal: the gate stays soft.
+_harness_themecheck_cleanup() {
+	if [[ "${_HARNESS_INSTALLED_THEME_CHECK:-0}" != "1" ]]; then
+		return 0
+	fi
+	if run wp plugin deactivate "$THEME_CHECK_PLUGIN" && run wp plugin delete "$THEME_CHECK_PLUGIN"; then
+		info "removed the ${THEME_CHECK_PLUGIN} plugin the gate installed; the site is as it was found."
+	else
+		info "could not remove the ${THEME_CHECK_PLUGIN} plugin the gate installed; the site's plugin list has changed."
+	fi
+	_HARNESS_INSTALLED_THEME_CHECK=0
 }
 
 cmd_themecheck() {
@@ -781,9 +816,11 @@ cmd_themecheck() {
 	fi
 	_prune_before_themecheck
 	if run wp theme-check run "$PROJECT_SLUG"; then
+		_harness_themecheck_cleanup
 		return 0
 	fi
 	info "Theme Check reported findings above; this gate is soft by design and never blocks a release."
+	_harness_themecheck_cleanup
 	return 0
 }
 
@@ -4219,6 +4256,39 @@ for tool in php composer wp node npm git; do
 	fi
 done
 ')
+	# The site capabilities, one crossing for the whole step. Each
+	# fact decides a tool path an agent takes -- `wp eval-file` versus
+	# `wp post block parse`, abilities versus raw REST, bridge versus no
+	# bridge -- and until this step existed every one of them was discovered
+	# by failing first. Doctor reports and never acts: DDEV owns the
+	# container's WP-CLI, and a runtime that upgrades its own backend broke a
+	# fact-and-not-a-project rule it cannot repair on the next rebuild.
+	step "site capabilities"
+	local site_caps
+	site_caps="$(run_sh '
+printf "wp-cli          %s\n" "$(wp cli version 2>/dev/null)"
+if wp help post block >/dev/null 2>&1; then
+	echo "wp post block   registered (WP-CLI 3.0+)"
+else
+	echo "wp post block   absent -- wp eval-file is the transport"
+fi
+wp eval "\$probe = array(
+	\"wordpress\" => get_bloginfo(\"version\"),
+	\"abilities\" => function_exists(\"wp_register_ability\"),
+	\"mcp_adapter\" => class_exists(\"WP\\\\MCP\\\\Core\\\\McpAdapter\") || is_plugin_active(\"mcp-adapter/mcp-adapter.php\"),
+	\"block_types\" => count( WP_Block_Type_Registry::get_instance()->get_all_registered() ),
+);
+printf(\"wordpress       %s\n\", \$probe[\"wordpress\"]);
+printf(\"abilities api   %s\n\", \$probe[\"abilities\"] ? \"compiled in (WP 6.9+)\" : \"absent\");
+printf(\"mcp-adapter     %s\n\", \$probe[\"mcp_adapter\"] ? \"active -- abilities can be served over MCP\" : \"not active\");
+printf(\"block types     %d registered\n\", \$probe[\"block_types\"]);
+" 2>/dev/null
+' 2>/dev/null || true)"
+	if [[ -n "$site_caps" ]]; then
+		printf '%s\n' "$site_caps" | sed 's/^/  /'
+	else
+		printf '  no readable site in this backend -- capabilities unread.\n'
+	fi
 	step "graft"
 	local graft_bin
 	if graft_bin="$(_graft_bin)"; then
@@ -4743,6 +4813,11 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                parse_blocks() -> serialize_blocks() on demand:
                                drift means the next save stores something else.
                                Never a hook -- it needs WordPress
+  bin/harness blocks [--stdout]
+                               the live block registry as JSON, for agents and
+                               design-slice work -> .cache/blocks-catalog.json;
+                               --stdout prints it instead. On demand, never a
+                               hook -- it needs WordPress
   bin/harness contrast          WCAG AA contrast per style variation; a report
   bin/harness themecheck        Theme Check, soft -- findings print, never blocks
   bin/harness prose [--base=<ref>]
@@ -4803,6 +4878,7 @@ main() {
 	antipatterns) cmd_antipatterns "$@" ;;
 	markup) cmd_markup "$@" ;;
 	roundtrip) cmd_roundtrip "$@" ;;
+	blocks) cmd_blocks "$@" ;;
 	contrast) cmd_contrast ;;
 	themecheck) cmd_themecheck ;;
 	test:js) cmd_test_js ;;

@@ -1,0 +1,303 @@
+{
+	"version": 1,
+	"meta": {
+		"author": "Quentin Le Duff (--Q--)",
+		"authorUri": "https://profiles.wordpress.org/quentinldd/",
+		"year": 2026
+	},
+	"color": {
+		"palette": [
+			{
+				"slug": "ink",
+				"name": "Encre",
+				"color": "#1B1C33"
+			},
+			{
+				"slug": "night",
+				"name": "Nuit",
+				"color": "#14162B"
+			},
+			{
+				"slug": "off",
+				"name": "Craie",
+				"color": "#F7F4EE"
+			},
+			{
+				"slug": "paper",
+				"name": "Papier",
+				"color": "#FFFDF7"
+			},
+			{
+				"slug": "lilas",
+				"name": "Lilas",
+				"color": "#E6DDF5"
+			},
+			{
+				"slug": "violet",
+				"name": "Violet signal",
+				"color": "#B9A3E3"
+			},
+			{
+				"slug": "violet-hover",
+				"name": "Violet survol",
+				"color": "#A98FDB"
+			},
+			{
+				"slug": "violet-deep",
+				"name": "Violet actif",
+				"color": "#9D7FD6"
+			},
+			{
+				"slug": "accent-ink",
+				"name": "Violet profond (focus)",
+				"color": "#553B8C"
+			},
+			{
+				"slug": "butter",
+				"name": "Beurre",
+				"color": "#E8C86B"
+			},
+			{
+				"slug": "butter-deep",
+				"name": "Beurre profond",
+				"color": "#DDBA55"
+			},
+			{
+				"slug": "soft",
+				"name": "Encre douce",
+				"color": "#6B6357"
+			},
+			{
+				"slug": "soft-2",
+				"name": "Encre douce 2",
+				"color": "#5A5566"
+			},
+			{
+				"slug": "line-strong",
+				"name": "Ligne forte",
+				"color": "#75706A"
+			},
+			{
+				"slug": "sand",
+				"name": "Sable",
+				"color": "#C9B9A0"
+			},
+			{
+				"slug": "sky",
+				"name": "Ciel",
+				"color": "#578DAC"
+			},
+			{
+				"slug": "vert",
+				"name": "Vert",
+				"color": "#4CAF50"
+			},
+			{
+				"slug": "vert-ink",
+				"name": "Vert profond",
+				"color": "#2E6B34"
+			},
+			{
+				"slug": "vert-wash",
+				"name": "Vert lavé",
+				"color": "#E9F1E5"
+			},
+			{
+				"slug": "vert-line",
+				"name": "Vert ligne",
+				"color": "#CFE0C7"
+			},
+			{
+				"slug": "error",
+				"name": "Erreur",
+				"color": "#A32B22"
+			}
+		],
+		"text": "ink",
+		"background": "off"
+	},
+	"typography": {
+		"fontFamilies": [
+			{
+				"slug": "nunito",
+				"name": "Nunito",
+				"fontFamily": "Nunito, ui-rounded, \"Segoe UI\", system-ui, -apple-system, sans-serif",
+				"fontFace": [
+					{
+						"fontFamily": "Nunito",
+						"fontWeight": "200 1000",
+						"fontStyle": "normal",
+						"src": [
+							"assets/fonts/nunito-latin.woff2"
+						]
+					},
+					{
+						"fontFamily": "Nunito",
+						"fontWeight": "200 1000",
+						"fontStyle": "normal",
+						"src": [
+							"assets/fonts/nunito-latin-ext.woff2"
+						]
+					}
+				]
+			}
+		],
+		"fontSizes": [
+			{
+				"slug": "micro",
+				"name": "Micro",
+				"size": "0.75rem"
+			},
+			{
+				"slug": "label",
+				"name": "Libellé",
+				"size": "0.8125rem"
+			},
+			{
+				"slug": "ui",
+				"name": "Interface",
+				"size": "clamp(0.875rem, 0.85rem + 0.1vw, 0.9375rem)"
+			},
+			{
+				"slug": "body",
+				"name": "Corps",
+				"size": "clamp(1rem, 0.97rem + 0.15vw, 1.0625rem)"
+			},
+			{
+				"slug": "h3",
+				"name": "Sous-titre",
+				"size": "clamp(1.0625rem, 0.95rem + 0.45vw, 1.25rem)"
+			},
+			{
+				"slug": "h2",
+				"name": "Titre de section",
+				"size": "clamp(1.3125rem, 1.1rem + 0.9vw, 1.625rem)"
+			},
+			{
+				"slug": "h1",
+				"name": "Titre de page",
+				"size": "clamp(1.625rem, 1.15rem + 1.6vw, 2.0625rem)"
+			},
+			{
+				"slug": "page-title",
+				"name": "Titre panier/commande",
+				"size": "clamp(1.8rem, 1.2rem + 2vw, 2.625rem)"
+			},
+			{
+				"slug": "price",
+				"name": "Prix",
+				"size": "clamp(1.375rem, 1.15rem + 0.9vw, 1.625rem)"
+			},
+			{
+				"slug": "display",
+				"name": "Hero",
+				"size": "clamp(3rem, 1.2rem + 5.4vw, 6rem)"
+			}
+		]
+	},
+	"spacing": {
+		"spacingSizes": [
+			{
+				"slug": "3xs",
+				"name": "3xs",
+				"size": "0.25rem"
+			},
+			{
+				"slug": "2xs",
+				"name": "2xs",
+				"size": "0.5rem"
+			},
+			{
+				"slug": "xs",
+				"name": "xs",
+				"size": "0.8125rem"
+			},
+			{
+				"slug": "sm",
+				"name": "sm",
+				"size": "1.3125rem"
+			},
+			{
+				"slug": "md",
+				"name": "md",
+				"size": "2.125rem"
+			},
+			{
+				"slug": "lg",
+				"name": "lg",
+				"size": "3.4375rem"
+			},
+			{
+				"slug": "xl",
+				"name": "xl",
+				"size": "5.5625rem"
+			}
+		]
+	},
+	"layout": {
+		"contentSize": "46rem",
+		"wideSize": "78rem"
+	},
+	"custom": {
+		"radius": "8px",
+		"radius-sm": "4px",
+		"radius-pill": "999px",
+		"border-strong": "2px",
+		"line": "rgba(27, 28, 51, 0.16)",
+		"gutter": "clamp(1.125rem, 4vw, 3rem)",
+		"page-gutter": "1.25rem",
+		"shadow-3": "3px 3px 0 #1B1C33",
+		"shadow-4": "4px 4px 0 #1B1C33",
+		"shadow-5": "5px 5px 0 #1B1C33",
+		"shadow-6": "6px 6px 0 #1B1C33",
+		"focus-ring": "3px solid #553B8C"
+	},
+	"variations": [
+		{
+			"slug": "button-primary",
+			"blockTypes": [
+				"core/button"
+			],
+			"styles": {
+				"color": {
+					"background": "var:preset|color|violet",
+					"text": "var:preset|color|ink"
+				},
+				"border": {
+					"radius": "var(--wp--custom--radius)",
+					"width": "var(--wp--custom--border-strong)",
+					"color": "var:preset|color|ink"
+				},
+				"spacing": {
+					"padding": {
+						"inline": "var:preset|spacing|sm",
+						"block": "var:preset|spacing|2xs"
+					}
+				}
+			}
+		},
+		{
+			"slug": "button-pay",
+			"blockTypes": [
+				"core/button"
+			],
+			"styles": {
+				"color": {
+					"background": "var:preset|color|butter",
+					"text": "var:preset|color|ink"
+				},
+				"border": {
+					"radius": "var(--wp--custom--radius)",
+					"width": "var(--wp--custom--border-strong)",
+					"color": "var:preset|color|ink"
+				},
+				"spacing": {
+					"padding": {
+						"inline": "var:preset|spacing|sm",
+						"block": "var:preset|spacing|2xs"
+					}
+				}
+			}
+		}
+	]
+}

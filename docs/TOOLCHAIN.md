@@ -519,7 +519,7 @@ A raise is a round of its own, in this order:
 1. Add the tool or the level to this document, and to `HARNESS_DEV_REQUIREMENTS`
    or `HARNESS_NPM_REQUIREMENTS` in the runtime if it is installable.
 2. Add or adjust the check in `harness/inspect.py`.
-3. Measure it against all four projects **before** changing any of them, and
+3. Measure it against all five projects **before** changing any of them, and
    put the findings in the commit message.
 4. Change the projects in one pass, with the measurement as the record of what
    it cost.
@@ -536,7 +536,7 @@ A raise is a round of its own, in this order:
    the ones a raise breaks are the ones nobody is looking at.
 
 Step 3 is the one that gets skipped and the one that matters. Raising a level
-across four projects and fixing what it finds tells you nothing about what
+across five projects and fixing what it finds tells you nothing about what
 the raise cost, and next time nobody can decide whether the next raise is cheap.
 
 **Step 5 is the one that did not exist, and that is why the last raise reported

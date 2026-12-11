@@ -52,7 +52,7 @@ classification is missing, not that the file is special.
 
 ## 2. What `harness sync` writes
 
-Thirty-five sources, plus every skill under `sources/skills/` (twenty-two today). The
+Thirty-six sources, plus every skill under `sources/skills/` (twenty-two today). The
 class determines what a hand edit means — see DESIGN.md section 2 for the
 classes themselves.
 
@@ -68,6 +68,7 @@ records: a plugin carries a test layer and a theme does not.
 | owned | `bin/check-test-antipatterns.php` | all | |
 | owned | `bin/check-block-markup.php` | all | the files decide, never the shape |
 | owned | `bin/check-block-roundtrip.php` | all | on demand; never a hook |
+| owned | `bin/blocks-catalog.php` | all | the live registry as JSON; `.cache/`, never shipped (ADR 0053) |
 | owned | `bin/check-contrast.php` | theme | `theme-block` shape |
 | owned | `.stylelintrc.json` | theme | `theme-block` shape; extends `@wordpress/stylelint-config` |
 | owned | `.config/stylelint/nesting.css` | theme | `theme-block` shape; the committed nesting fixture |
@@ -154,7 +155,12 @@ third channel beside the sources table and the site control plane:
 - the command creates no repository and commits nothing. Adoption is the
   owner's `git init`, first commit, then `harness sync --project <slug>` —
   detection reads the header, the shape is `theme-block`, and everything in
-  the table above applies from there.
+  the table above applies from there;
+- the fonts a token configuration may embed ship in `sources/scaffold/fonts/`
+  beside their licence (`OFL.txt` carries the Jost and Nunito copyright lines);
+  a token naming a font the generator does not carry is an error, never a
+  remote fetch. Token presets live in `sources/scaffold/presets/` — `default`,
+  `solarized`, `peashup` (ADR 0051) — and a test validates every file there.
 
 ## 3. The migration, in order
 

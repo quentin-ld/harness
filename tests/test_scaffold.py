@@ -178,10 +178,29 @@ class ScaffoldTest(unittest.TestCase):
         self.assertIn("'version' must be 1", message)
         self.assertIn("'color.palette'", message)
 
-    def test_both_shipped_presets_are_valid(self) -> None:
-        for name in ("default", "solarized"):
+    def test_every_shipped_preset_is_valid(self) -> None:
+        # ADR 0051: a preset is a source — every file under presets/ is
+        # validated, so a new one cannot ship broken.
+        names = sorted(p.stem for p in S.PRESETS_DIR.glob("*.json"))
+        self.assertIn("peashup", names)
+        for name in names:
             with self.subTest(preset=name):
                 self.assertTrue(S.validate_tokens(S.load_preset(name)) == [])
+
+    def test_the_peashup_preset_fonts_land_with_their_licence(self) -> None:
+        # ADR 0051: the peashup preset embeds Nunito (latin + latin-ext); the
+        # font bytes the tokens name must exist in the generator's fonts dir
+        # and land in the project beside the OFL notice.
+        tokens = S.load_preset("peashup")
+        S.scaffold(self.site, "alpha", tokens)
+        root = self.site / "wp-content/themes/alpha"
+        self.assertTrue((root / "assets/fonts/nunito-latin.woff2").is_file())
+        self.assertTrue((root / "assets/fonts/nunito-latin-ext.woff2").is_file())
+        licence = (root / "assets/fonts/OFL.txt").read_text(encoding="utf-8")
+        self.assertIn("Nunito Project Authors", licence)
+        theme = json.loads((root / "theme.json").read_text(encoding="utf-8"))
+        faces = theme["settings"]["typography"]["fontFamilies"][0]["fontFace"]
+        self.assertEqual(len(faces), 2)
 
     def test_the_tokens_carry_the_author_and_the_year(self) -> None:
         # ADR 0045: the author, the author URI and the year are design facts

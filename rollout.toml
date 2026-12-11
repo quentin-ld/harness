@@ -10,7 +10,7 @@
 # A slug joins the next stage only after the projects in the current one are
 # green: gates passing, not merely synced.
 
-current = 4
+current = 5
 
 [stages]
 2 = ["updatronix", "updatronix-pro"]
@@ -33,6 +33,13 @@ current = 4
 # tokens are byte-identical. It is replaced by the real theme once the
 # pattern is proved.
 4 = ["validation-block"]
+
+# Stage 5 is the first real scaffolded theme (ADR 0050, renamed by ADR 0052):
+# the peashup-theme-v2 block
+# rebuild of the live peashup-theme. It is developed in the peashup.com checkout
+# (see [checkouts] below) so its gates and its round-trip run against the site
+# it will serve; the site-root copy stays the one a bare sync maintains.
+5 = ["peashup-theme-v2"]
 
 # Stage 5 is gone. The ten themes the pilot surveyed (eight surviving
 # checkouts) and `peashup-ai-product-manager` are retired from management
@@ -79,6 +86,7 @@ slugs = [
 # than a silent fallback. A retired slug may not carry an entry (ADR 0039) —
 # the two that had one dropped it in the same retirement pass.
 [checkouts]
+peashup-theme-v2 = "~/_DDEV/peashup.com/wp-content/themes/peashup-theme-v2"
 updatronix = "~/_DDEV/updatronix/wp-content/plugins/updatronix"
 updatronix-pro = "~/_DDEV/updatronix/wp-content/plugins/updatronix-pro"
 zenpress = "~/_DDEV/zenpress/wp-content/plugins/zenpress"

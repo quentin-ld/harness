@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049, 0053 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020, 0048 |
@@ -105,7 +105,7 @@ fleet.
    │   ├── mirrors/                 the upstream documentation mirrors (§8)
    │   ├── docs/adr/                the decision log
    │   └── rollout.toml             the adoption order, enforced (§10)
-   └── wp-content/plugins|themes/   four project repositories
+   └── wp-content/plugins|themes/   five project repositories
        ├── bin/harness              generated runtime, bash, no deps
        ├── .harness/manifest.json   what the generator owns + content hashes
        ├── .agents/                 canonical skills, docs, notes, tasks
@@ -358,6 +358,25 @@ auto-closed, an escape it re-encoded — and cannot see *wrong* content, which i
 the structural scan's half of the pair. `docs/ai-blocks/03-roundtrip-gate.md`
 holds the recorded runs and the reason `wp post block *` is not the engine
 (WP-CLI 2.12 does not register it).
+
+**Two commands read the site rather than the tree, on the same on-demand
+terms** (ADR 0053). `bin/harness blocks` dumps the live block registry to
+`.cache/blocks-catalog.json` — name, apiVersion, dynamic/static, supports,
+attribute types — because an agent's allowlist and the design-slice work read
+facts of the *installed* WordPress and plugins, not of anyone's memory; the
+catalog is a gitignored cache an agent may delete, never state. And the Theme
+Check soft gate **leaves the site as it found it**: the plugin it installs on
+demand is deactivated and deleted after the walk, only when the gate itself
+installed it — a gate that changes the plugin list it ran against is a gate
+every later measurement has to explain, and the peashup site's plugin-count
+invariant was broken twice by exactly this residue before the cleanup lived
+in the command. `doctor` reports the site facts both commands and the agents
+depend on — WordPress and WP-CLI versions, whether `wp post block` is
+registered, whether the Abilities API is compiled in, whether the MCP Adapter
+plugin is active, how many block types the registry holds — in one batched
+crossing, and acts on none of them: DDEV owns the container's WP-CLI, and a
+runtime that upgrades its own backend broke a fact-and-not-a-project rule it
+cannot repair on the next rebuild.
 
 **The markup scan answers to files, not to a shape** (ADR 0046, amended). It
 runs for every project that carries `templates/`, `parts/`, `patterns/` or
@@ -1114,9 +1133,10 @@ projects of the pre-retirement fleet.
 | 2 | `updatronix` + `updatronix-pro` (fix the cross-repo inheritance, retire LocalWP) |
 | 3 | `zenpress` |
 | 4 | `validation-block` — the scaffold's disposable proof (ADR 0040) |
+| 5 | `peashup-theme-v2` — the first real scaffolded theme, developed in the peashup.com checkout (ADR 0050, ADR 0052) |
 
-Stage 5 — the theme pilot's remaining themes plus
-`peashup-ai-product-manager` it had not reached — is **retired, not pending**
+The theme pilot's remaining themes plus
+`peashup-ai-product-manager` it had not reached are **retired, not pending**
 (ADR 0039). Those slugs live in the same file's `[retired]` table, their
 repositories stay untouched where they stand — `holdmywp-theme` above all, the
 live theme of holdmywp.com — and the generator neither discovers, writes, gates
@@ -1127,7 +1147,7 @@ disposable validation theme — every gate green on a real install before any
 real theme exists — replaced by the real theme once the pattern is proved.
 
 ```bash
-$ head -8 rollout.toml               # current = 4
+$ head -8 rollout.toml               # current = 5
 $ ./bin/harness sync                 # defers anything past `current`, and says how many
 ```
 

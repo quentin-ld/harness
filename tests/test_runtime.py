@@ -314,6 +314,65 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn('== ".git" ]', body)
         self.assertIn("trap '_restore_after_packaging' EXIT INT TERM", body)
 
+    def test_theme_check_leaves_the_site_as_it_found_it(self) -> None:
+        # The gate installs the Theme Check plugin on demand (the test above),
+        # and until ADR 0053 it left the plugin installed and active behind it.
+        # The peashup site keeps a plugin-count invariant its agents rely on,
+        # and the residue broke it twice -- the repair lived in a migration
+        # runbook, which is one repair per future site instead of one repair in
+        # the gate. The cleanup sits inside `cmd_themecheck`, after the walk,
+        # and only when the gate itself did the installing: a site that came
+        # with Theme Check keeps it, because the probe answered before the
+        # install was ever reached.
+        body = self.text[self.text.index("cmd_themecheck() {") :]
+        body = body[: body.index("\n}\n")]
+        self.assertIn("_harness_themecheck_cleanup", body)
+        cleanup = self.text[self.text.index("_harness_themecheck_cleanup() {") :]
+        cleanup = cleanup[: cleanup.index("\n}\n")]
+        self.assertIn('run wp plugin deactivate "$THEME_CHECK_PLUGIN"', cleanup)
+        self.assertIn('run wp plugin delete "$THEME_CHECK_PLUGIN"', cleanup)
+        # Arming is the install's own decision: a site whose probe answered
+        # keeps the plugin it came with, so the flag is set next to the
+        # `wp plugin install` it explains, never in the command.
+        ensure = self.text[self.text.index("_ensure_theme_check() {") :]
+        ensure = ensure[: ensure.index("\n}\n")]
+        self.assertIn("_HARNESS_INSTALLED_THEME_CHECK=1", ensure)
+        self.assertIn('run wp plugin install "$THEME_CHECK_PLUGIN" --activate', ensure)
+
+    def test_doctor_reports_the_site_not_only_the_tools(self) -> None:
+        # `doctor` prints php/wp/node versions but none of the facts an agent
+        # picks a tool path on: which WordPress this is, whether the Abilities
+        # API is compiled in, whether the MCP Adapter plugin is present, how
+        # many block types the registry holds, and whether this WP-CLI
+        # registers `wp post block` (3.0+ does; the fleet runs 2.12). Each of
+        # those was discovered by failing first -- the phase-3 lessons list is
+        # four entries of exactly that shape -- and the report is one batched
+        # `wp eval` crossing in the house style. Doctor reports and never
+        # fails, and it does not act on what it finds: DDEV owns the
+        # container's WP-CLI, and a runtime that upgrades its own backend
+        # broke a fact-and-not-a-project rule it cannot repair.
+        body = self.text[self.text.index("cmd_doctor() {") :]
+        body = body[: body.index("\ncmd_readme() {")]
+        self.assertIn("site capabilities", body)
+        self.assertIn("wp_register_ability", body)
+        self.assertIn("wp post block", body)
+        self.assertIn("mcp-adapter", body)
+        self.assertIn("WP_Block_Type_Registry", body)
+
+    def test_blocks_catalog_is_a_command_and_writes_to_the_cache(self) -> None:
+        # The distilled `gutenberg-content` skill says "ask the registry, not
+        # the model", and nothing asked: the catalog is the dump an agent's
+        # allowlist and the design-slice work read. It lands under
+        # `.cache/` -- gitignored in every project, never shipped -- and the
+        # engine is `wp eval-file`, the always-present transport ADR 0047
+        # chose over `wp post block` for exactly the same reason.
+        self.assertIn("blocks) cmd_blocks", self.text)
+        body = self.text[self.text.index("cmd_blocks() {") :]
+        body = body[: body.index("\n}\n")]
+        self.assertIn("bin/blocks-catalog.php", body)
+        self.assertIn(".cache/blocks-catalog.json", body)
+
+
     def test_the_unit_guard_reads_the_config_not_the_whole_project(self) -> None:
         # Counting `*Test.php` across the whole project let a project satisfy
         # the guard with its integration tests while its unit config pointed at
