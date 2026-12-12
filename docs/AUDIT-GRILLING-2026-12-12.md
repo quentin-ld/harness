@@ -231,20 +231,20 @@ round delivered (generator commits on `main`; theme commits on
 | task | what | state |
 |---|---|---|
 | T-0 | GP AI source analysis (`docs/ai-blocks/10-gp-ai-analysis.md`), both passes folded in | delivered (`db63766`) |
-| T-1 | run `slice` on the peashup mockup + one pattern sheet per unit (`docs/patterns/`, ADR 0062) | pending |
+| T-1 | run `slice` on the peashup mockup + one pattern sheet per unit (`docs/patterns/`, ADR 0062) | delivered (the real export sliced: 6 pages, 79 sections; 29 sheets, every unit's gates green) |
 | T-2 | sync arbitration as 4 terms + vocabulary everywhere (`block-strategy`, `DS_PLAN_VOCABULARY`, skill) | delivered (ADR 0063, `0ea81b8`) |
-| T-3 | class-reuse counting in css-audit (placement arbitration already exists) | pending |
-| T-4 | editor-parity e2e spec on the existing Playwright/harness-e2e infra (ADR 0049 optional gate); the sheets' parity checkbox exists | pending |
-| T-5 | `slice` check: plan ↔ block catalogue + compact catalogue index mode | pending |
-| T-6 | H-1..H-5 (H-2 to verify against the sheets' visual cases, ADR 0062) | pending |
-| T-7 | in-memory render | pending |
-| T-8 | `wp_block` usage rule (reserved for client-without-deploy, Q2) | pending |
+| T-3 | class-reuse counting in css-audit (placement arbitration already exists) | delivered (ADR 0066: single-unit tenants of global.css, render-time, carried-by-nothing; peashup measured 111 classes / 13 sheets / 42 referenced) |
+| T-4 | editor-parity e2e spec on the existing Playwright/harness-e2e infra (ADR 0049 optional gate); the sheets' parity checkbox exists | delivered (project-owned suite, 4/4 green live, runbook + evidence line) |
+| T-5 | `slice` check: plan ↔ block catalogue + compact catalogue index mode | delivered (ADR 0067: blocks --index, slice --check; live 357 types / 9 sections) |
+| T-6 | H-1..H-5 (H-2 to verify against the sheets' visual cases, ADR 0062) | delivered (ADR 0068: H-1/H-3 shipped in 9d6edaf, H-2 superseded by visual, H-4/H-5 landed) |
+| T-7 | in-memory render | delivered (ADR 0069: bin/harness render, live on the real hero) |
+| T-8 | `wp_block` usage rule (reserved for client-without-deploy, Q2) | delivered (ADR 0069: synced-block-reference, reported with its ref) |
 | T-9 | cart fixture | pending |
-| T-10 | hero media by override — rule: no hardcoded media ids | pending |
+| T-10 | hero media by override — rule: no hardcoded media ids | delivered (ADR 0069: hardcoded-attachment-id in patterns/; found the hero's cover id 8243 on its first live run) |
 | T-11 | executable-construct rule in the markup scan | delivered (ADR 0064, `b0c97c5` + repasse hardening: tab/slash/C0 bypasses, fixtures f14–f16) |
 | T-12 | mockup font ingestion (woff2 local + license control) | pending |
-| T-13 | greenfield nav (Q9: hardcoded `wp:navigation-link` in the header part) | pending |
-| T-14 | draft-first in the commit-write bridge (Q8: draft by default, migrations opt out) | pending |
+| T-13 | greenfield nav (Q9: hardcoded `wp:navigation-link` in the header part) | delivered (doc 07 + the wp-patterns skill carry the rule; ADR 0070 commit) |
+| T-14 | draft-first in the commit-write bridge (Q8: draft by default, migrations opt out) | delivered (ADR 0070: harness/create-draft, ledger replay, skill rule) |
 
 The three notes stay attached to their tasks: site-identity checklist on
 the delivery list (T-1's sheet gate), forms decision (Q10: named plugin +
