@@ -75,7 +75,12 @@ class CssArbitrationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.text = RUNTIME.read_text(encoding="utf-8")
-        cls.audit = render_tokens(CSS_AUDIT.read_text(encoding="utf-8"), {"HARNESS_VERSION": "0.0.0"})
+        # The audit carries the project's text domain in its file comment, the
+        # same contract as the markup checker, so WPCS finds its @package.
+        cls.audit = render_tokens(
+            CSS_AUDIT.read_text(encoding="utf-8"),
+            {"HARNESS_VERSION": "0.0.0", "PROJECT_TEXT_DOMAIN": "fixture"},
+        )
 
     def test_css_command_dispatches(self) -> None:
         self.assertIn('css) cmd_css "$@" ;;', self.text)
@@ -95,8 +100,13 @@ class CssArbitrationTest(unittest.TestCase):
     def test_audit_enforces_the_block_styles_contract(self) -> None:
         self.assertIn("not in the wp_enqueue_block_style contract map", self.audit)
         self.assertIn("a second global stylesheet", self.audit)
+        # A template-scoped sheet (the collections decision) is legitimate in
+        # a subdirectory; the audit reports the scoped set, and a literal
+        # scan cannot prove a conditional enqueue — functions.php composes
+        # the sheet name, so the root-level ban is the provable rule.
+        self.assertIn("template-scoped", self.audit)
         self.assertIn("<style", self.audit)
-        self.assertIn("exit(1)", self.audit)
+        self.assertIn("exit( 1 )", self.audit)
 
     def test_audit_skips_non_block_themes(self) -> None:
         self.assertIn("no theme.json", self.audit)
@@ -104,8 +114,8 @@ class CssArbitrationTest(unittest.TestCase):
     def test_audit_inventory_sprintf_is_fully_bound(self) -> None:
         # regression: the inventory line once had 5 conversions and 4 args
         # (elements count and list merged), a fatal ArgumentCountError at run
-        self.assertIn("count($elements),", self.audit)
-        self.assertIn("count($styleBlocks),", self.audit)
+        self.assertIn("count( $harness_elements ),", self.audit)
+        self.assertIn("count( $harness_styleblocks ),", self.audit)
 
     def test_verify_runs_the_audit_when_synced(self) -> None:
         verify = re.search(r"^cmd_verify\(\) \{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)

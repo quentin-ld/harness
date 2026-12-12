@@ -1296,14 +1296,19 @@ same line. `bin/harness pattern gate` fails on any sheet with an unticked box
 or an empty check log, and `verify` runs it whenever `docs/patterns/` exists,
 so an unfinished pattern cannot ride a push.
 
-Custom CSS has one arbitration table (`bin/harness css decide` prints it;
-`bin/harness css audit` enforces it, and `verify` runs the audit on block
-themes): tokens and element defaults in `theme.json`, per-block defaults in
-`styles.blocks`, registered variations in `styles/*.json`, anything
-theme.json cannot express in a per-block `assets/blocks/<block>.css`
-registered through `wp_enqueue_block_style`, global chrome in the single
+`bin/harness css decide` prints it and `bin/harness css audit` enforces
+it, and `verify` runs the audit on block themes: tokens and element
+defaults in `theme.json`, per-block defaults in `styles.blocks`,
+registered variations in `styles/*.json`, anything theme.json cannot
+express in a per-block `assets/blocks/<block>.css` registered through
+`wp_enqueue_block_style`, global chrome in the single
 `assets/css/global.css` — and never an inline `style="…"` beyond canonical
-`save()` output, never a `<style>` tag in markup.
+`save()` output, never a `<style>` tag in markup. A sheet in a
+**subdirectory** of `assets/css/` is the template-scoped class (ADR 0065),
+reported by the audit and never judged by it — a conditional enqueue is
+composed in PHP, not spelled out, and a scan that cannot prove it must
+not pretend to; a loose sheet at the root of `assets/css/` is the second
+global stylesheet the audit can prove.
 
 `bin/harness layout [--live]` is the gutters report (host-side like `visual`):
 theme.json `settings.layout` and root `layout` against
