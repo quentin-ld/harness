@@ -20,8 +20,11 @@ python3 tools/run-tests.py || status=1
 # checkouts are declared in `rollout.toml` (ADR 0035). The names are the
 # managed fleet and nothing else: the nine retired slugs (ADR 0039) are
 # refused by name, so a stale list here fails loudly instead of checking a
-# repository nobody may write.
-FLEET="updatronix updatronix-pro zenpress validation-block"
+# repository nobody may write. `peashup-theme-v2` joined the fleet when it
+# became the pilot block theme: its dev checkout (the one `rollout.toml
+# [checkouts]` declares) is authoritative, so a stale theme is caught here
+# the way a stale plugin is.
+FLEET="updatronix updatronix-pro zenpress validation-block peashup-theme-v2"
 if ! ./bin/harness sync --check --site-only; then
 	printf 'pre-commit: the site control plane is stale — run `./bin/harness sync --site-only`.\n' >&2
 	status=1

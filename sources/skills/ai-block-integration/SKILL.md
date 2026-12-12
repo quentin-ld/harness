@@ -229,7 +229,11 @@ end: `bin/harness visual` pairs screenshots against `.cache/visual/baseline/`
 at 1440×900 and 390×844 (identical is the answer a matched template gives),
 and `bin/harness perf` reports what the page actually delivers — html, inline
 css against the ~40 KB line, script count. Both read `.config/site-urls.txt`,
-the project-owned page list.
+the project-owned page list. On a store, both seed the cart fixture
+(`.config/cart-fixture.json` + `WP_CART_PASSWORD` in `.config/wp-tests.env`,
+`bin/harness cart-seed`) and carry its customer's session, because the cart
+and checkout routes answer an empty-cart shell to a sessionless request; a
+capture that forgets the shopper captures the wrong document.
 
 ## The failure modes this prevents
 

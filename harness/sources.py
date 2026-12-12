@@ -191,6 +191,14 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__cart-seed.php",
+        dest="bin/cart-seed.php",
+        scope=_scopes(ALL),
+        mode=0o644,
+        note="the cart fixture: a seeded shopper account whose persistent cart the capture gates log in as, so cart routes render their documents (ADR 0071)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__layout-report.mjs",
         dest="bin/layout-report.mjs",
         scope=_scopes(THEME),

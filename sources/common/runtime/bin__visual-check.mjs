@@ -15,7 +15,11 @@
  * URLs come from `.config/site-urls.txt` (one full URL per line, `#`
  * comments) — a project-owned file, because which pages matter is the
  * owner's question, and the page-weight report reads the same list — or
- * from the arguments.
+ * from the arguments. When `.config/cart-fixture.json` and
+ * `WP_CART_PASSWORD` (in `.config/wp-tests.env`) are both present, every
+ * capture context logs in as the fixture's customer first — the cart
+ * routes answer an empty-cart shell to a sessionless request, and the
+ * pair exists to judge the document the template produces.
  *
  * Usage, through the project's runtime (which runs this on the host, where
  * the browser lives):
@@ -83,6 +87,43 @@ for (const url of urls) {
   }
 }
 
+// --- the capture session's shopper, when the project carries a cart fixture ---
+//
+// The cart routes answer an empty-cart shell to a sessionless request, so a
+// pair taken against them judges a document the template never produced.
+// `.config/cart-fixture.json` (customer, items) plus `WP_CART_PASSWORD` in
+// `.config/wp-tests.env` name the seeded shopper `bin/harness cart-seed` owns;
+// when both are here, every capture context logs in as that customer first.
+// The fixture file's absence is the plain guest capture of today; a login
+// that fails is a line and a guest capture, never a stop.
+const envLine = (key) => {
+  const envFile = path.join(projectRoot, '.config', 'wp-tests.env');
+  if (!existsSync(envFile)) {
+    return '';
+  }
+  for (const line of readFileSync(envFile, 'utf8').split('\n')) {
+    const match = line.match(new RegExp(`^${key}=(.*)$`));
+    if (match) {
+      return match[1].trim();
+    }
+  }
+  return '';
+};
+const fixtureFile = path.join(projectRoot, '.config', 'cart-fixture.json');
+const fixture = existsSync(fixtureFile)
+  ? JSON.parse(readFileSync(fixtureFile, 'utf8'))
+  : null;
+const cartLogin =
+  fixture && typeof fixture.customer === 'string' ? fixture.customer.trim() : '';
+const cartPassword = envLine('WP_CART_PASSWORD');
+const cartCustomer =
+  cartLogin && cartPassword ? { login: cartLogin, password: cartPassword } : null;
+if (fixture && !cartCustomer) {
+  process.stdout.write(
+    'visual: .config/cart-fixture.json exists but its customer or WP_CART_PASSWORD is absent — captures run as a guest\n'
+  );
+}
+
 // --- the browser -------------------------------------------------------------
 const chromium =
   process.env.HARNESS_CHROMIUM ||
@@ -147,6 +188,9 @@ const browser = await playwright.chromium.launch({
   headless: true,
 });
 
+// One capture context: a fresh session, so the fixture customer's persistent
+// cart loads exactly the way it loads for every capture — and a login that
+// fails leaves the context a guest, named in the row's output, never a stop.
 const capture = async (url, viewport) => {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
@@ -155,6 +199,24 @@ const capture = async (url, viewport) => {
   });
   const page = await context.newPage();
   try {
+    if (cartCustomer) {
+      const origin = new URL(url).origin;
+      await page.goto(`${origin}/wp-login.php`, { waitUntil: 'load', timeout: 30000 });
+      const form = page.locator('#user_login');
+      if (await form.count()) {
+        await page.fill('#user_login', cartCustomer.login);
+        await page.fill('#user_pass', cartCustomer.password);
+        await page.click('#wp-submit');
+        await page
+          .waitForLoadState('networkidle', { timeout: 10000 })
+          .catch(() => {});
+        if (page.url().includes('/wp-login.php')) {
+          process.stdout.write(
+            `visual: login as ${cartCustomer.login} failed — ${url} ${viewport.label} captured as a guest\n`
+          );
+        }
+      }
+    }
     await page.goto(url, { waitUntil: 'load', timeout: 30000 });
     await page
       .waitForLoadState('networkidle', { timeout: 10000 })
@@ -192,7 +254,7 @@ const hasCompare = spawnSync('compare', ['-version'], { encoding: 'utf8' }).stat
 
 let exit = SKIP;
 process.stdout.write(
-  `visual: ${rows.length} capture(s), ${VIEWPORTS.length} viewport(s), ${flags.baseline ? 'baseline written' : hasCompare ? 'diffed against baseline' : 'captured (no comparator: imagemagick compare is absent; the baseline is saved)'}\n`
+  `visual: ${rows.length} capture(s), ${VIEWPORTS.length} viewport(s), ${flags.baseline ? 'baseline written' : hasCompare ? 'diffed against baseline' : 'captured (no comparator: imagemagick compare is absent; the baseline is saved)'}${cartCustomer ? `, as the cart-fixture customer ${cartCustomer.login}` : ', as a guest'}\n`
 );
 
 for (const row of rows) {

@@ -102,6 +102,37 @@ markup, only the table the plan column fills. And neither replaces the
 design — these two commands bracket that fact from both sides instead of
 papering over it.
 
+## The cart fixture — the shopper the store routes need
+
+A store's page list carries `/cart/` and `/checkout/`, and both answer a
+lie to a sessionless request: the cart renders its empty shell, the
+checkout redirects to it. A pair or a weight row taken that way judges a
+document the template never produced. The fixture is the state that fixes
+it, project-owned like the page list itself:
+
+- `.config/cart-fixture.json` — `customer` + `items` of `{"sku","qty"}`:
+  which products make an honest cart is the owner's question, and the
+  committed file carries no secret;
+- `WP_CART_PASSWORD=` in `.config/wp-tests.env` — the gitignored file the
+  e2e credentials already use;
+- `bin/harness cart-seed` — makes the state true: the fixture's own
+  `customer`-role account (created, password-aligned, idempotent) and its
+  persistent cart written in the shape WooCommerce itself writes, which
+  the cart-session loader merges for a logged-in customer whose session
+  cart is empty — every fresh capture context. A state command: 0 when
+  seeded, 1 with a sentence when not, and every skip says
+  `nothing was changed`.
+
+`visual` and `perf` seed first whenever the fixture file exists, then
+carry the fixture's session (a login per capture context for the
+screenshots, a login and a cookie jar for the weight fetches). A seed that
+cannot run or a login that fails is a sentence and a **guest capture** —
+the report never fails, and the output names which session the rows carry
+either way. The seed runs against the WordPress above the project, so the
+fixture means what the page list means from the project's dev checkout
+(`rollout.toml [checkouts]`); anywhere else the captures run as a guest
+and say so.
+
 ## Greenfield navigation — the header's links come from the mockup
 
 The grilling settled Q9 (2026-12-12): when a mockup defines a nav and
