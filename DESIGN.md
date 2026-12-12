@@ -23,7 +23,7 @@ the bug.
 | 1 layers | ADR 0001, 0007, 0011 |
 | 2 ownership classes | ADR 0001, 0013, 0018, 0019, 0032 |
 | 3 backend resolution | ADR 0003, 0014, 0031 |
-| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049, 0053, 0054 |
+| 4 gates | ADR 0002, 0009, 0010, 0021, 0023, 0027, 0033, 0041, 0044, 0046, 0047, 0049, 0053, 0054, 0064 |
 | 5 anti-tautology rules | ADR 0006, 0009 |
 | 6 WordPress-native toolchain | ADR 0003, 0004, 0008, 0009, 0016, 0017, 0022 |
 | 7 skill pipeline | ADR 0005, 0012, 0020, 0048 |
@@ -501,8 +501,18 @@ delimiter, a bare comment between blocks, Markdown where blocks belong. A
 `styles/*.json` variation is judged for shape only — its JSON parses, it
 carries no PHP tag — because design values are what that file is for. One rule
 reports without failing: a block outside `core/`, since no scan can know a
-site's plugin blocks. The eight failure modes and the bytes that fail are
-`docs/ai-blocks/02-markup-failure-modes.md`.
+site's plugin blocks. And one rule reads the markup **after decoding it for
+HTML entities and percent escapes** (ADR 0064): `executable-construct` catches
+what a browser runs — a forbidden element (script, iframe, object, embed,
+applet, base, link, meta, the style element), an SVG script-capable element
+(`foreignObject`, `animate`, `set`), an inline event handler or `srcdoc`, or a
+script URL in `href`/`src`/`action` — in the form it runs in, not the form it
+ships in, because a parser decodes attribute values before acting on them. The
+zero-JS rule (ADR 0042) is a gate from that rule, not an intention, and a
+mockup bought as a template ships its analytics snippet the same way it ships
+a heading. The eight failure modes and the bytes that fail are
+`docs/ai-blocks/02-markup-failure-modes.md`; the executable fixtures sit beside
+them in `tests/fixtures/ai-blocks/`.
 
 **The README is gated too, and the gate lives in the runtime** (ADR 0033, ADR
 0034). `bin/harness readme check` reads four facts back from the project header —

@@ -247,3 +247,76 @@ class StructuralRuleTest(unittest.TestCase):
     # and the absence of a PHP tag are judged.
     def test_a_style_variation_is_judged_for_shape_only(self) -> None:
         self.assert_clean("f0-variation.json")
+
+
+@unittest.skipUnless(PHP, "php not on PATH (host has none by design; run in DDEV)")
+class ExecutableConstructTest(unittest.TestCase):
+    """The browser-side execution the serialization rules cannot see.
+
+    The scanner knew the PHP half (php-in-delimiter: a tag inert in the
+    database, executed in a pattern file) and nothing of the browser half.
+    The rule and these fixtures come from GeneratePress AI's pattern library
+    (``docs/ai-blocks/10-gp-ai-analysis.md`` section f): forbidden elements,
+    inline handlers and script URLs, matched on markup already decoded for
+    entities and percent escapes — an HTML parser decodes attribute values
+    before it acts on them, so the scanner must too. Each case is a
+    committed fixture, the same discipline as the failure modes above.
+    """
+
+    FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ai-blocks"
+
+    def run_fixture(self, name: str) -> subprocess.CompletedProcess[str]:
+        return _run(
+            (self.FIXTURES / name).read_text(encoding="utf-8"),
+            name="pattern" + (Path(name).suffix or ".html"),
+        )
+
+    def assert_rule(self, name: str, kind: str) -> None:
+        result = self.run_fixture(name)
+        self.assertEqual(
+            result.returncode, 1, f"{name}: expected a finding, got:\n{result.stdout}"
+        )
+        self.assertIn("[executable-construct]", result.stderr)
+        self.assertIn(kind, result.stderr)
+
+    def test_a_script_element_is_a_finding(self) -> None:
+        # A mockup bought as a template ships its analytics snippet.
+        self.assert_rule("f9-executable-script.html", "forbidden element")
+
+    def test_an_inline_handler_is_a_finding(self) -> None:
+        self.assert_rule("f10-executable-handler.html", "inline event handler")
+
+    def test_an_entity_encoded_script_url_is_a_finding(self) -> None:
+        # href="&#106;avascript:…" carries no literal scheme; the browser
+        # decodes the entity before it resolves the URL.
+        self.assert_rule("f11-executable-js-url.html", "script URL")
+
+    def test_an_smil_svg_is_a_finding(self) -> None:
+        # SMIL animation and foreignObject execute without a script tag;
+        # animation belongs in the theme's CSS, under the zero-JS rule.
+        self.assert_rule("f12-executable-svg.html", "svg script-capable element")
+
+    def test_a_percent_encoded_handler_is_a_finding(self) -> None:
+        # The same rule through the percent half: %6Fnload= is onload= to
+        # the attribute reader that decodes.
+        self.assert_rule(
+            "f13-executable-percent-handler.html", "inline event handler"
+        )
+
+    def test_canonical_inline_style_attributes_stay_clean(self) -> None:
+        # The false-positive guard, inline because it is a guard and not a
+        # failure mode: core's save() emits style="…" on covers and groups,
+        # and the rule bans the style ELEMENT, never the attribute a
+        # serializer wrote.
+        result = _run(
+            "<!-- wp:cover {\"dimRatio\":50,\"minHeight\":80} -->\n"
+            '<div class="wp-block-cover" style="min-height:80vh">'
+            "<span class=\"wp-block-cover__background\"></span>"
+            '<div class="wp-block-cover__inner-container"><!-- wp:paragraph -->\n'
+            "<p>Bannière.</p>\n"
+            "<!-- /wp:paragraph --></div></div>\n"
+            "<!-- /wp:cover -->\n"
+        )
+        self.assertEqual(
+            result.returncode, 0, f"expected clean, got:\n{result.stderr}"
+        )

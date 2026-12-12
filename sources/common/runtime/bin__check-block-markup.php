@@ -43,6 +43,15 @@
  *    delimiter;
  *  - markdown-instead-of-blocks: a markup file with no block at all whose text
  *    is Markdown. The front end shows the characters literally;
+ *  - executable-construct: something that runs in a browser — a forbidden
+ *    element (script, iframe, object, embed, applet, base, link, meta, or
+ *    the style element), an SVG script-capable element (foreignObject,
+ *    animate, set), an inline event handler or srcdoc, or a script URL in
+ *    href/src/action. Matched on text already decoded for HTML entities
+ *    and percent escapes, because an HTML parser decodes attribute values
+ *    before acting on them: href="&#106;avascript:…" runs. A canonical
+ *    style="…" attribute is core's own save() output and is never banned;
+ *    the style element is (docs/ai-blocks/10-gp-ai-analysis.md, section f);
  *  - unknown-block-namespace: a block outside `core/` -- reported, never
  *    failed, because no scan can know a site's plugin blocks.
  *
@@ -461,6 +470,40 @@ foreach ( block_markup_files( $harness_root, $harness_inputs ) as $harness_path 
 				$harness_path,
 				$harness_line,
 				$harness_name,
+				trim( (string) $harness_lines[ $harness_line - 1 ] )
+			);
+		}
+	}
+
+	// Executable constructs: the browser-side half of php-in-delimiter. The
+	// serialization rules above judge what WordPress stores; these judge what
+	// a visitor's browser runs, and a mockup bought as a template ships its
+	// analytics snippet, its onclick and its SMIL the same way it ships a
+	// heading. Decoded before matching: a parser decodes attribute values
+	// before acting on them, so an entity- or percent-encoded construct must
+	// be caught in the form it runs in, not the form it ships in.
+	$harness_decoded = rawurldecode(
+		html_entity_decode( $harness_text, ENT_QUOTES | ENT_HTML5, 'UTF-8' )
+	);
+	$harness_exec_rules = array(
+		'forbidden element'          => '#<\s*/?\s*(?:script|iframe|object|embed|applet|base|link|meta|style)\b#i',
+		'svg script-capable element' => '#<\s*/?\s*(?:foreignObject|animate|set)\b#i',
+		'inline event handler'       => '#(?:^|[\s"\x27])on[a-z]{2,}\s*=#i',
+		'srcdoc attribute'           => '#\bsrcdoc\s*=#i',
+		'script URL'                 => '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?\s*(?:javascript|vbscript)\s*:#i',
+		'html data URL'              => '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?\s*data:text/html#i',
+	);
+	foreach ( $harness_exec_rules as $harness_exec_kind => $harness_exec_pattern ) {
+		if ( 1 === preg_match( $harness_exec_pattern, $harness_decoded, $harness_match, PREG_OFFSET_CAPTURE ) ) {
+			$harness_offset = (int) $harness_match[0][1];
+			// Decoding shrinks spans without moving line breaks, so the
+			// newline count of the decoded prefix still names the line.
+			$harness_line     = substr_count( substr( $harness_decoded, 0, $harness_offset ), "\n" ) + 1;
+			$harness_errors[] = sprintf(
+				'%s:%d  [executable-construct]  %s: %s',
+				$harness_path,
+				$harness_line,
+				$harness_exec_kind,
 				trim( (string) $harness_lines[ $harness_line - 1 ] )
 			);
 		}
