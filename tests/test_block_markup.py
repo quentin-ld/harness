@@ -43,6 +43,7 @@ def _run(source: str, name: str = "pattern.php") -> subprocess.CompletedProcess[
             encoding="utf-8",
         )
         target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(source, encoding="utf-8")
         return subprocess.run(
             [PHP, str(checker), str(target)],
@@ -322,6 +323,33 @@ class ExecutableConstructTest(unittest.TestCase):
         # href="&#1;javascript:…" decodes to a leading C0; URL parsing
         # strips leading C0 and space before scheme detection.
         self.assert_rule("f16-executable-leading-c0.html", "script URL")
+
+    def test_a_wp_block_reference_is_reported_with_its_ref(self) -> None:
+        # ADR 0063's wp_block term: a reference block ties the unit to a
+        # wp_block post -- a database dependency no file gate can prove. The
+        # scan reports it (never fails) with the ref, so the unit sheet's
+        # sync-term line has the number to declare.
+        result = self.run_fixture("f17-synced-block-reference.html")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("synced-block-reference", result.stderr or result.stdout)
+        self.assertIn("ref 42", result.stderr or result.stdout)
+
+    def test_a_pattern_media_id_is_reported_but_a_templates_is_not(self) -> None:
+        # A media id is a fact of one site's media library: a pattern that
+        # ships one renders broken on every other site, so the scan reports
+        # it in patterns/ -- and a template (the site's own file) is left
+        # alone, which is the same boundary the rule's scope draws.
+        with open(
+            self.FIXTURES / "f18-pattern-media-id.html", encoding="utf-8"
+        ) as handle:
+            source = handle.read()
+        done = _run(source, "patterns/hero.php")
+        self.assertEqual(done.returncode, 0, "a report, never a failure")
+        self.assertIn("hardcoded-attachment-id", done.stderr or done.stdout)
+        self.assertIn("id 1234", done.stderr or done.stdout)
+
+        done = _run(source, "templates/front-page.html")
+        self.assertNotIn("hardcoded-attachment-id", done.stderr or done.stdout)
 
     def test_canonical_inline_style_attributes_stay_clean(self) -> None:
         # The false-positive guard, inline because it is a guard and not a

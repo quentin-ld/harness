@@ -38,6 +38,7 @@ WRITE_ABILITIES = (
     "harness/read-post-raw",
     "harness/read-post-markdown",
     "harness/commit-write",
+    "harness/create-draft",
     "harness/restore-revision",
 )
 
@@ -120,6 +121,22 @@ class SiteBridgeTest(unittest.TestCase):
         # made the write it undoes.
         self.assertIn("'rollback_revision_id' => $rollback_revision_id", self.text)
         self.assertIn("$previous_revisions   = wp_get_post_revisions", self.text)
+
+    def test_creation_is_draft_first(self) -> None:
+        # Q8, the grilling's draft-first rule: the agent writes, the person
+        # publishes. The default status is draft; publish is the explicit
+        # opt-out the journaled migrations pass, and the report names the
+        # status so a log read can tell the two apart.
+        self.assertIn("harness/create-draft", self.text)
+        self.assertIn("'post_status'  => $publish ? 'publish' : 'draft'", self.text)
+        self.assertIn("'status'       => $publish ? 'publish' : 'draft'", self.text)
+
+    def test_creation_replay_is_the_post_it_created_never_a_second_one(self) -> None:
+        # Creation has no post to hang meta on, so the replay ledger is an
+        # option keyed by operation_id: a retried operation returns the
+        # post it created, with replayed=true on the report.
+        self.assertIn("'harness_bridge_creates'", self.text)
+        self.assertIn("$report['replayed'] = true;", self.text)
 
     def test_the_replay_is_a_no_op(self) -> None:
         self.assertIn("'replayed'   => true", self.text)

@@ -60,7 +60,15 @@
  *    never banned; the style element is
  *    (docs/ai-blocks/10-gp-ai-analysis.md, section f);
  *  - unknown-block-namespace: a block outside `core/` -- reported, never
- *    failed, because no scan can know a site's plugin blocks.
+ *    failed, because no scan can know a site's plugin blocks;
+ *  - synced-block-reference: a `wp:block` reference -- the wp_block sync
+ *    term, a database dependency on another site's post:
+ *    reported, never failed, because the term is the unit sheet's to
+ *    declare, and the report names the ref;
+ *  - hardcoded-attachment-id: a media block with a numeric id attribute
+ *    in patterns/ -- an id is a fact of one site's media library, and a
+ *    pattern that ships one renders broken everywhere else: reported,
+ *    never failed (the override is the unit's decision to write down).
  *
  * A styles/*.json file is judged for shape only: its JSON must parse and it
  * must carry no PHP tag. Design values are what that file is for.
@@ -398,6 +406,24 @@ function block_markup_scan_structure( string $path, string $text, array &$errors
 				if ( null !== $invalid ) {
 					$add( $invalid, (int) $token['offset'], '', false );
 					$attrs = array();
+				}
+				// The wp_block sync term: a reference block ties
+				// this unit to a wp_block post, a database dependency the
+				// file gates cannot prove exists. Reported with the ref so
+				// the sheet's term line has the number to declare. Both of
+				// these attribute rules read the opener's attrs, so they run
+				// before the self-closing break -- a `wp:block` reference is
+				// self-closing, and a self-closed image can carry an id.
+				if ( 'core/block' === $delimiter['name'] ) {
+					$harness_ref = isset( $attrs['ref'] ) ? (int) $attrs['ref'] : 0;
+					$add( 'synced-block-reference', (int) $token['offset'], 'wp:block ref ' . $harness_ref . ' -- the wp_block sync term; the unit sheet must declare it', true );
+				}
+				// A media id is a fact of one site's media library: a
+				// pattern that ships one renders broken on every other site.
+				// Reported in patterns/ only -- templates and parts are the
+				// site's own files.
+				if ( 1 === preg_match( '#(^|/)patterns/#', (string) $path ) && in_array( $delimiter['name'], array( 'core/image', 'core/cover', 'core/media-text', 'core/video', 'core/audio', 'core/file', 'core/gallery', 'core/site-logo', 'core/site-icon' ), true ) && isset( $attrs['id'] ) && is_numeric( $attrs['id'] ) ) {
+					$add( 'hardcoded-attachment-id', (int) $token['offset'], $delimiter['name'] . ' id ' . (int) $attrs['id'] . ' -- one site\'s media library; override it or ship the unit without the id', true );
 				}
 				if ( 'self' === $delimiter['kind'] ) {
 					break;

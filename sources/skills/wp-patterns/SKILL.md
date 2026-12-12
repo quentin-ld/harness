@@ -66,6 +66,18 @@ blocks lose their post (the product-rail lesson: a theme pattern may
 seen by `markup`, `roundtrip` and `validate`; a `wp_block` post is not —
 the file gates are the reason the default term is a file.
 
+## Greenfield navigation: the links live in the part
+
+When the mockup defines a nav and no legacy site exists, the header part
+ships `wp:navigation-link` blocks written from the mockup — hardcoded
+`href`/`label`, in the file, not a `wp_navigation` database fixture.
+Chrome belongs to the files the gates see; a menu post is state a fresh
+checkout cannot prove. In the editor the links stay blocks — editable,
+detachable, or replaced by assigning a menu. A legacy site inverts the
+row: its menu is the database's, and the part references it (peashup's
+case, sync term `file + overrides`). Greenfield is the other row of the
+same table, not a different method.
+
 ## The markup is static, the data is blocks
 
 - Pattern content is block markup plus PHP string functions — no

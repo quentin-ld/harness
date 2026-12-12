@@ -373,7 +373,11 @@ hook: `tests/test_runtime.py` asserts that no hook calls it, because a gate
 that drifts back into `pre-commit` is a budget regression nobody notices. It
 catches *lost* content — an attribute the parser dropped, a delimiter it
 auto-closed, an escape it re-encoded — and cannot see *wrong* content, which is
-the structural scan's half of the pair. `docs/ai-blocks/03-roundtrip-gate.md`
+the structural scan's half of the pair. Its **coverage is monotone per
+machine** (ADR 0068): the last subject count lives in
+`.cache/roundtrip-subject-count`, the run prints the trend, and a silent
+drop — a template removed from the tree — fails with the deliberate accept
+(delete the cache file) named in the message. `docs/ai-blocks/03-roundtrip-gate.md`
 holds the recorded runs and the reason `wp post block *` is not the engine
 (WP-CLI 2.12 does not register it).
 

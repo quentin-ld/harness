@@ -94,6 +94,12 @@ client the agents run reaches the same contract:
   forced; a landed operation replayed on unchanged content answers with its
   recorded result instead of a second revision; a commit verifies exactly one
   revision appeared and returns its id with the rollback target's;
+- `harness/create-draft` — the creation half, and it is draft-first: a new
+  post lands as a DRAFT pending human publication — the agent writes, the
+  person publishes. `publish` is the explicit opt-out the replayable,
+  journaled migrations pass (they run from a reviewed log, and their live
+  result IS the record); a plain integration never passes it. A retried
+  `operation_id` answers with the post it created, never a second one;
 - `harness/restore-revision` — the rollback half, verified to belong to the
   post.
 

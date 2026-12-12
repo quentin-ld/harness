@@ -543,6 +543,69 @@ function harness_bridge_commit_write( array $input ) {
 }
 
 /**
+ * The creation contract, draft-first: a new post is
+ * a DRAFT pending human publication -- the agent writes, the person decides.
+ * `publish` is the explicit opt-out the replayable, journaled migrations
+ * pass: they run from a reviewed log, and their live result IS the record.
+ * Replay is a no-op against a ledger, not a second post: a retried
+ * operation returns the post it created.
+ *
+ * @param array<string, mixed> $input {title, markup, operation_id, publish}.
+ * @return array<string, mixed>|WP_Error The creation report.
+ */
+function harness_bridge_create_draft( array $input ) {
+	$title     = isset( $input['title'] ) ? (string) $input['title'] : '';
+	$markup    = isset( $input['markup'] ) ? (string) $input['markup'] : '';
+	$operation = isset( $input['operation_id'] ) ? (string) $input['operation_id'] : '';
+	$publish   = ! empty( $input['publish'] );
+
+	if ( '' === $markup || '' === $operation ) {
+		return new WP_Error( 'harness_bridge_missing_input', 'markup and operation_id are both required.' );
+	}
+	if ( strlen( $markup ) > HARNESS_BRIDGE_MAX_MARKUP ) {
+		return new WP_Error(
+			'harness_bridge_markup_too_large',
+			'The markup is ' . strlen( $markup ) . ' bytes; the bridge accepts at most ' . HARNESS_BRIDGE_MAX_MARKUP . '. Split the write or shrink the content.',
+			array( 'status' => 413 )
+		);
+	}
+
+	// Replay: the same operation returns the post it created, never a second
+	// one. Creation has no post to hang meta on, so the ledger is an option.
+	$ledger = get_option( 'harness_bridge_creates', array() );
+	if ( isset( $ledger[ $operation ] ) && is_array( $ledger[ $operation ] ) ) {
+		$report             = $ledger[ $operation ];
+		$report['replayed'] = true;
+		return $report;
+	}
+
+	// The draft is the default the decision settled; `publish` is the opt
+	// out, named in the report so a read of the log can tell them apart.
+	$post_id = wp_insert_post(
+		array(
+			'post_title'   => $title,
+			'post_content' => $markup,
+			'post_status'  => $publish ? 'publish' : 'draft',
+			'post_type'    => 'post',
+		),
+		true
+	);
+	if ( is_wp_error( $post_id ) ) {
+		return $post_id;
+	}
+
+	$report = array(
+		'operation_id' => $operation,
+		'post_id'      => (int) $post_id,
+		'status'       => $publish ? 'publish' : 'draft',
+		'content_hash' => harness_bridge_content_hash( $markup ),
+	);
+	$ledger[ $operation ] = $report;
+	update_option( 'harness_bridge_creates', $ledger, false );
+	return $report;
+}
+
+/**
  * Restore a revision: the rollback half of the contract.
  *
  * @param array<string, mixed> $input {post_id, revision_id}.
@@ -745,6 +808,35 @@ add_action(
 					'required'   => array( 'post_id', 'markup', 'expected_hash', 'operation_id' ),
 				),
 				'execute_callback' => 'harness_bridge_commit_write',
+				'permission_callback' => static fn( array $input ) => harness_bridge_can( 'edit', $input ),
+				'meta'         => array(
+					'public'      => false,
+					'annotations' => array(
+						'readonly'    => false,
+						'destructive' => false,
+						'idempotent'  => true,
+					),
+				),
+			)
+		);
+
+		wp_register_ability(
+			'harness/create-draft',
+			array(
+				'label'        => 'Create a post as a draft',
+				'description'  => 'The creation contract: markup and an operation_id; the post is a DRAFT pending human publication. publish=true is the explicit opt-out the journaled migrations pass. Replay of a landed operation: the post it created, never a second one.',
+				'category'     => 'harness',
+				'input_schema' => array(
+					'type'       => 'object',
+					'properties' => array(
+						'title'        => array( 'type' => 'string' ),
+						'markup'       => array( 'type' => 'string' ),
+						'operation_id' => array( 'type' => 'string' ),
+						'publish'      => array( 'type' => 'boolean' ),
+					),
+					'required'   => array( 'markup', 'operation_id' ),
+				),
+				'execute_callback' => 'harness_bridge_create_draft',
 				'permission_callback' => static fn( array $input ) => harness_bridge_can( 'edit', $input ),
 				'meta'         => array(
 					'public'      => false,

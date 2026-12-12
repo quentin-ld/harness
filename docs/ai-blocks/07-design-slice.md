@@ -101,3 +101,25 @@ markup, only the table the plan column fills. And neither replaces the
 `validate` gate: a template can be canonical, valid, and wrong against the
 design — these two commands bracket that fact from both sides instead of
 papering over it.
+
+## Greenfield navigation — the header's links come from the mockup
+
+The grilling settled Q9 (2026-12-12): when a mockup defines a nav and
+no legacy site exists to inherit a menu from, the header part ships
+`wp:navigation-link` blocks written from the mockup — hardcoded
+`href`/`label`, in the part file, not a `wp_navigation` fixture created
+in the database at the content stage.
+
+The reasoning is the sync arbitration's own: the header is theme
+chrome, a file the gates can see (`markup`, `roundtrip`, `validate`,
+the pattern sheet). Links in a file are reviewable, diffable and
+versioned; links in a `wp_navigation` post are database state a checkout
+cannot prove and a fresh site does not have. In the editor afterwards
+the links are what they always were — blocks: detachable into a synced
+pattern, editable one by one, or replaced wholesale by assigning a
+menu, exactly the detach-and-override freedom the sync terms trade in.
+
+Peashup is the counter-case that proves the rule: a legacy site exists,
+its menu lives in the database, and the header part references it —
+which is why its sheet's sync term is `file + overrides`. Greenfield is
+the other row of the same table, not a different method.

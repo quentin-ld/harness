@@ -264,6 +264,34 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertNotIn("PROJECT_SHAPE", block)
         self.assertIn('"$ROOT/bin/harness" markup', block)
 
+    def test_the_render_command_is_reachable_and_never_a_hook(self) -> None:
+        # ADR 0069: `bin/harness render` is the in-memory preview --
+        # parse_blocks, do_blocks, the HTML on stdout. On demand like the
+        # round-trip (it needs WordPress), so no hook may call it.
+        self.assertIn("cmd_render() {", self.text)
+        self.assertIn("\trender) cmd_render \"$@\" ;;", self.text)
+        for hook in ("pre-commit", "pre-push", "pre-release"):
+            body = (SOURCES_DIR / "common/hooks" / hook).read_text(encoding="utf-8")
+            self.assertNotIn("render-blocks", body, f"{hook} must not run the render report")
+
+    def test_the_roundtrip_gate_fails_on_a_silent_subject_count_drop(self) -> None:
+        # H-4 (ADR 0068): a template removed from the tree shrinks the
+        # gate's coverage, and the run cannot say so -- the count that is
+        # gone cannot be re-derived from the files that are left. The gate
+        # now keeps the last count in .cache/roundtrip-subject-count, prints
+        # the trend, and exits 1 on a drop, with the deliberate accept
+        # (delete the cache file) named in the message.
+        gate = (
+            SOURCES_DIR / "common/runtime/bin__check-block-roundtrip.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn("roundtrip-subject-count", gate)
+        self.assertIn("(DROPPED)", gate)
+        self.assertIn("delete .cache/roundtrip-subject-count", gate)
+        self.assertIn(
+            "exit( $harness_drift > 0 || $harness_missing > 0 || $harness_dropped ? 1 : 0 );",
+            gate,
+        )
+
     def test_the_roundtrip_gate_is_reachable_and_never_a_hook(self) -> None:
         # ADR 0047: `bin/harness roundtrip` is on demand. It needs WordPress
         # and a database, the pre-commit budget is 10 s, and most of what it

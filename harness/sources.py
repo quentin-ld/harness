@@ -200,6 +200,15 @@ SOURCES: tuple[SourceFile, ...] = (
     ),
     SourceFile(
         klass=OWNED,
+        src="common/runtime/bin__render-blocks.php",
+        dest="bin/render-blocks.php",
+        scope=_scopes(THEME),
+        condition=lambda project: project.shape == "theme-block",
+        mode=0o644,
+        note="in-memory render: parse_blocks -> do_blocks, the HTML a file produces with the site's real callbacks; a report, never a gate (ADR 0069)",
+    ),
+    SourceFile(
+        klass=OWNED,
         src="common/runtime/bin__css-audit.php",
         dest="bin/css-audit.php",
         scope=_scopes(THEME),

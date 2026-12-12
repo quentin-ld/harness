@@ -112,6 +112,32 @@ class ScaffoldTest(unittest.TestCase):
         self.assertTrue((root / "assets/fonts/Jost-VariableFont_wght.woff2").is_file())
         self.assertTrue((root / "assets/fonts/OFL.txt").is_file())
 
+    def test_theme_json_preregisters_the_button_base(self) -> None:
+        # H-5 (ADR 0068): every block theme with a design system ships a
+        # button, and the scaffold pre-registers its base -- the tokens'
+        # own inverted pair, nothing invented. Gap B1 on peashup was a
+        # scaffold omission; a theme born after this test cannot have it.
+        S.scaffold(self.site, "alpha", self.tokens)
+        theme = json.loads(
+            (self.site / "wp-content/themes/alpha/theme.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        button = theme["styles"]["blocks"]["core/button"]
+        self.assertTrue(
+            button["color"]["background"].startswith("var:preset|color|")
+        )
+        self.assertTrue(button["color"]["text"].startswith("var:preset|color|"))
+        self.assertTrue(
+            button["typography"]["fontSize"].startswith("var:preset|font-size|")
+        )
+        # The inversion is the point: the button's ground is the theme's
+        # text color and its text the theme's ground, so a default button
+        # is legible on the default background without a new token.
+        self.assertNotEqual(
+            button["color"]["background"], theme["styles"]["color"]["background"]
+        )
+
     def test_theme_json_declares_v3_the_trunk_schema_and_no_defaults(self) -> None:
         S.scaffold(self.site, "alpha", self.tokens)
         theme = json.loads(

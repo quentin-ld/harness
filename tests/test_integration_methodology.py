@@ -341,10 +341,12 @@ class SourcesRegistrationTest(unittest.TestCase):
         dests = {s.dest: s for s in SOURCES}
         self.assertIn("bin/layout-report.mjs", dests)
         self.assertIn("bin/css-audit.php", dests)
+        self.assertIn("bin/render-blocks.php", dests)
         self.assertEqual(dests["bin/layout-report.mjs"].src, "common/runtime/bin__layout-report.mjs")
         self.assertEqual(dests["bin/css-audit.php"].src, "common/runtime/bin__css-audit.php")
+        self.assertEqual(dests["bin/render-blocks.php"].src, "common/runtime/bin__render-blocks.php")
         # block themes only, like the contrast report
-        for dest in ("bin/layout-report.mjs", "bin/css-audit.php"):
+        for dest in ("bin/layout-report.mjs", "bin/css-audit.php", "bin/render-blocks.php"):
             self.assertIn("theme", dests[dest].scope)
             self.assertIsNotNone(dests[dest].condition)
 

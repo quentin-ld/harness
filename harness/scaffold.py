@@ -362,6 +362,25 @@ def _theme_json(slug: str, tokens: dict) -> str:
                 "fontFamily": tokens["typography"]["fontFamilies"][0]["fontFamily"],
                 "fontSize": f"var:preset|font-size|{tokens['typography']['fontSizes'][0]['slug']}",
             },
+            # H-5 (ADR 0068): the button base, pre-registered. Every block
+            # theme with a design system ships a button -- the element is
+            # where a site's actions get their look, and a scaffold without
+            # it leaves gap B1: the first integration discovers the base is
+            # missing only when a styled button renders unstyled. The values
+            # are the tokens' own inverted pair (the text color as the
+            # button's ground, the ground as its text) plus the smallest
+            # declared size -- nothing invented, everything referenced.
+            "blocks": {
+                "core/button": {
+                    "color": {
+                        "text": f"var:preset|color|{color.get('background', color['palette'][-1]['slug'])}",
+                        "background": f"var:preset|color|{color.get('text', color['palette'][0]['slug'])}",
+                    },
+                    "typography": {
+                        "fontSize": f"var:preset|font-size|{tokens['typography']['fontSizes'][0]['slug']}",
+                    },
+                },
+            },
         },
         "templateParts": [
             {"name": "header", "title": "Header", "area": "header"},

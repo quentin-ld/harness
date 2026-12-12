@@ -703,6 +703,17 @@ cmd_roundtrip() {
 	run wp eval-file bin/check-block-roundtrip.php "$@"
 }
 
+# In-memory render: what the file's blocks produce with the
+# site's real callbacks -- parse_blocks, do_blocks, the HTML on stdout. The
+# preview GP AI serves its editor, answered for any file: no post, no
+# write, no database residue. On demand for the same reason as the
+# round-trip: it needs WordPress, and no hook pays that bootstrap.
+cmd_render() {
+	step "In-memory render (parse_blocks to do_blocks)"
+	require_tool wp
+	run wp eval-file bin/render-blocks.php "$@"
+}
+
 # The live registry, dumped for the agents and the design-slice work. The
 # distilled `gutenberg-content` skill says "ask the registry, not the model",
 # and this is the asking: attributes, supports and the dynamic/static nature
@@ -5180,6 +5191,7 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                unbalanced delimiters, a className missing from
                                the markup, freeform HTML, raw design values
   bin/harness roundtrip [<files…>|<post-id>…]
+  bin/harness render <files…>        # WordPress: what does this markup render to, in memory? A report.
                                parse_blocks() -> serialize_blocks() on demand:
                                drift means the next save stores something else.
                                Never a hook -- it needs WordPress
@@ -5290,6 +5302,7 @@ main() {
 	antipatterns) cmd_antipatterns "$@" ;;
 	markup) cmd_markup "$@" ;;
 	roundtrip) cmd_roundtrip "$@" ;;
+	render) cmd_render "$@" ;;
 	blocks) cmd_blocks "$@" ;;
 	validate) cmd_validate "$@" ;;
 	slice) cmd_slice "$@" ;;
