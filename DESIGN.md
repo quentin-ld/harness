@@ -1271,7 +1271,7 @@ it was wrong (ADR 0009). Nothing in a later stage blocks an earlier one, and
 stage 2 was fully green before stage 3 started. That is what keeps this from
 becoming a fifth maturity tier.
 
-## 11. Integration methodology, CSS arbitration, gutters (ADR 0062)
+## 11. Integration methodology, CSS arbitration, gutters (ADR 0062, ADR 0063)
 
 A mockup is integrated **pattern by pattern, then assembled** — never page by
 page. Each unit (a file in `patterns/`, `parts/`, `templates/`, or a
@@ -1301,3 +1301,14 @@ theme.json `settings.layout` and root `layout` against
 alignwide / alignfull widths at 1440x900 and 390x844 — including whether
 `.wp-site-blocks` is `is-layout-constrained`, which an unset root `layout`
 silently drops, and with it every alignwide width on the front end.
+
+A composition's **sync term is a decision, not a habit** (ADR 0063): file +
+reference (code only), file + overrides — the default (code the base, the
+editor the named fields per placement), `wp_block` synced (the client edits
+it without a deploy, and the file gates cannot see it — which is why it is
+not the default), or a copy into `post_content` (one-off editorial). The
+header and footer are template parts, never `wp_block`; a component inside
+a query loop is never a `core/pattern` reference, because the context is
+not passed — a theme pattern `require`s the card file instead. The
+arbitration is stated per unit in the pattern sheet, and the plan ladder
+names the plugin-block rung a mockup's form needs.

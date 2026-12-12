@@ -46,6 +46,26 @@ and a registration that looks right while the inserter disagrees.
   registered (`register_block_pattern` with the right flag) or from the
   editor. A file under `patterns/` is not synced by default.
 
+## The four sync terms, and which one a composition ships as
+
+Arbitrate by **who edits it and how often it changes** — the term is a
+decision, not a habit:
+
+| term | mechanism | who edits | use when |
+|---|---|---|---|
+| file + reference | `patterns/<name>.php`, placed by `wp:pattern {"slug"}` | code only; the editor sees a live reference, nothing editable | chrome-like composition, no per-instance fields, one commit updates every placement |
+| file + overrides — **the default** | pattern file + inner `metadata.name` + `core/pattern-overrides` bindings; the placement carries its `overrides` | code for the base, named fields per placement in the editor | a repeated composition with per-placement text or media (hero, CTA, card) |
+| `wp_block` synced | a `wp_block` post, placed by `core/block {"ref"}` | the site owner, in the editor, without a deploy | a composition the client owns editorially |
+| copy | blocks pasted into `post_content` | whoever edits the page | a one-off editorial section |
+
+Hard edges: the header and footer are template parts, never `wp_block`.
+A component inside a query loop is **not** a `wp:pattern` reference —
+`core/pattern` does not pass query context, so the loop item's dynamic
+blocks lose their post (the product-rail lesson: a theme pattern may
+`require` the card file instead). And a theme file referenced by slug is
+seen by `markup`, `roundtrip` and `validate`; a `wp_block` post is not —
+the file gates are the reason the default term is a file.
+
 ## The markup is static, the data is blocks
 
 - Pattern content is block markup plus PHP string functions — no

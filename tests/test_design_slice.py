@@ -60,11 +60,21 @@ class DesignSliceShapeTest(unittest.TestCase):
 
     def test_the_plan_vocabulary_is_the_ladder_the_skills_teach(self) -> None:
         # The plan column accepts exactly the preference ladder, in order:
+        # a plugin block sits between the pattern family and the template
+        # part (a mockup's form is a plugin block, never a custom one), and
         # a custom block is a last resort the table names as one.
         self.assertIn(
-            "native blocks · pattern · synced pattern · pattern+overrides · template part · custom block (last resort)",
+            "native blocks · pattern · synced pattern · pattern+overrides · plugin block · template part · custom block (last resort)",
             self.text,
         )
+
+    def test_the_sync_arbitration_is_linked_where_the_plan_is_chosen(self) -> None:
+        # The sync terms are a decision the plan column implies, so the
+        # rendered table points at the arbitration the wp-patterns skill
+        # carries, and names the default term — the one a plan row falls
+        # back to when nobody decides.
+        self.assertIn("composition sync term", self.text)
+        self.assertIn("file + overrides as the default", self.text)
 
     def test_the_table_is_a_map_not_a_gate(self) -> None:
         # The honest sentence: roundtrip and validate judge the markup the

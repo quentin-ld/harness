@@ -18,7 +18,8 @@
  *
  * The vocabulary the plan column accepts, in preference order (the same
  * ladder the skills teach): native blocks, pattern, synced pattern,
- * pattern+overrides, template part, custom block (last resort).
+ * pattern+overrides, plugin block, template part, custom block (last
+ * resort).
  *
  * Usage, through the project's runtime:
  *
@@ -44,7 +45,7 @@ $root = getcwd() ?: '.';
  *
  * @var string
  */
-const DS_PLAN_VOCABULARY = 'native blocks · pattern · synced pattern · pattern+overrides · template part · custom block (last resort)';
+const DS_PLAN_VOCABULARY = 'native blocks · pattern · synced pattern · pattern+overrides · plugin block · template part · custom block (last resort)';
 
 /**
  * Class-name tokens that name a behaviour a browser cannot perform from HTML
@@ -526,6 +527,11 @@ $lines      = array(
 	'decision to revisit). This file is a map, not a gate: `roundtrip` and',
 	'`validate` judge the markup this plan produces. Regenerate with',
 	'`--force`; the notes do not survive it.',
+	'',
+	'Every plan row implies a second decision: which composition sync term',
+	'the unit ships as — the wp-patterns skill carries the four-term',
+	'arbitration table (file + reference, file + overrides as the default,',
+	'`wp_block` synced, copy), and the pattern sheet records the choice.',
 	'',
 );
 

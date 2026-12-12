@@ -38,8 +38,12 @@ a zero-JS block theme:
 | behaviour class tokens (marquee, carousel, slider, modal, burger, parallax, count-up, lottie…) | js decision (interactivity API) or drop |
 
 The plan column accepts the ladder the skills teach, in preference order:
-native blocks · pattern · synced pattern · pattern+overrides · template
-part · custom block (last resort).
+native blocks · pattern · synced pattern · pattern+overrides · plugin
+block · template part · custom block (last resort). A plugin block is the
+substrate a mockup's form needs — the forms plugin's own block inside a
+styled pattern — and the design's composition sync arbitration (DESIGN
+section 11) is the second decision every plan row implies: which of the
+four sync terms the composition ships as.
 
 Two protections are built in. A filled table is work the slice never
 throws away: without `--force`, a second run reports the existing file and
