@@ -221,3 +221,61 @@ custom blocks, decided per project.
 The frontier is empty: every branch of the interview is settled, and the
 recalibrated plan (T-0..T-13 + three notes) in the 2026-12-12 record is the
 complete proposal awaiting the owner's go for implementation.
+
+## The recalibrated plan — T-0..T-14, delivery state after the go round
+
+The tasks this record's decisions shaped, with what the 2026-12-12 go
+round delivered (generator commits on `main`; theme commits on
+`peashup-theme-v2` `master`; nothing pushed).
+
+| task | what | state |
+|---|---|---|
+| T-0 | GP AI source analysis (`docs/ai-blocks/10-gp-ai-analysis.md`), both passes folded in | delivered (`db63766`) |
+| T-1 | run `slice` on the peashup mockup + one pattern sheet per unit (`docs/patterns/`, ADR 0062) | pending |
+| T-2 | sync arbitration as 4 terms + vocabulary everywhere (`block-strategy`, `DS_PLAN_VOCABULARY`, skill) | delivered (ADR 0063, `0ea81b8`) |
+| T-3 | class-reuse counting in css-audit (placement arbitration already exists) | pending |
+| T-4 | editor-parity e2e spec on the existing Playwright/harness-e2e infra (ADR 0049 optional gate); the sheets' parity checkbox exists | pending |
+| T-5 | `slice` check: plan ↔ block catalogue + compact catalogue index mode | pending |
+| T-6 | H-1..H-5 (H-2 to verify against the sheets' visual cases, ADR 0062) | pending |
+| T-7 | in-memory render | pending |
+| T-8 | `wp_block` usage rule (reserved for client-without-deploy, Q2) | pending |
+| T-9 | cart fixture | pending |
+| T-10 | hero media by override — rule: no hardcoded media ids | pending |
+| T-11 | executable-construct rule in the markup scan | delivered (ADR 0064, `b0c97c5` + repasse hardening: tab/slash/C0 bypasses, fixtures f14–f16) |
+| T-12 | mockup font ingestion (woff2 local + license control) | pending |
+| T-13 | greenfield nav (Q9: hardcoded `wp:navigation-link` in the header part) | pending |
+| T-14 | draft-first in the commit-write bridge (Q8: draft by default, migrations opt out) | pending |
+
+The three notes stay attached to their tasks: site-identity checklist on
+the delivery list (T-1's sheet gate), forms decision (Q10: named plugin +
+styled container pattern, the ladder's plugin-block rung exists) on T-1's
+plan vocabulary, structural budgets on the pattern sheet (T-6).
+
+## Repasse (third pass), 2026-12-12 — hostile review of the go round
+
+Findings by the independent auditor, with the fixes this record carries:
+
+- **C-1 staged-not-committed** — fixed: the staged copy was committed
+  (`2fb8178`), and a generator-leak in one rendered file (`ADR 0063`
+  string in a template output) was caught by `test_no_generator_leak`
+  and removed at the source.
+- **H-4 three false negatives in executable-construct** — fixed: the
+  intra-URL tab (`jav&#x09;avascript:`), the slash separator
+  (`<svg/onload=`) and the leading C0 (`&#1;javascript:`) are findings
+  now (fixtures f14–f16, three tests).
+- **M-2 false percent claim** — fixed: the docs justified the percent
+  decode with browser behaviour that does not exist (no parser
+  percent-decodes attribute values); kept as defense in depth, docs and
+  ADR 0064 now say so.
+- **M-3 line drift on `&#10;`/`%0A`** — fixed: the decoded-prefix line
+  count is clamped to the file.
+- **M-1 server-rendered markup escapes the scan** — documented: the
+  boundary (files, not rendered output) is now stated in ADR 0064;
+  server-side assembly stays under code review.
+- **H-1 grilling note unindexed** — fixed: `docs/ai-blocks/README.md`
+  indexes this record beside the analysis.
+- **H-2 the plan lived nowhere in the repo** — fixed: the table above.
+- **H-3 runtime never committed in `validation-block`** — fix in that
+  repo, after the generator commit.
+- **M-4/L-1 pre-commit FLEET without `peashup-theme-v2`; diverged dev
+  checkout** — reported to the owner; no unilateral change.

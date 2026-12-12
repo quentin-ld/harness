@@ -48,10 +48,17 @@
  *    the style element), an SVG script-capable element (foreignObject,
  *    animate, set), an inline event handler or srcdoc, or a script URL in
  *    href/src/action. Matched on text already decoded for HTML entities
- *    and percent escapes, because an HTML parser decodes attribute values
- *    before acting on them: href="&#106;avascript:…" runs. A canonical
- *    style="…" attribute is core's own save() output and is never banned;
- *    the style element is (docs/ai-blocks/10-gp-ai-analysis.md, section f);
+ *    and percent escapes: a parser decodes attribute values before acting
+ *    on them (href="&#106;avascript:…" runs), browsers strip tab, LF and CR
+ *    throughout a URL and leading C0/space before scheme detection
+ *    (jav&#x09;avascript: and &#1;javascript: run) — the scheme rules read
+ *    a copy with those characters removed — and a slash is an attribute
+ *    separator to the tokenizer (<svg/onload= runs). The percent half is
+ *    defense in depth, not browser behaviour: the scan decodes it so it
+ *    can over-match an inert construct, never under-match a live one. A
+ *    canonical style="…" attribute is core's own save() output and is
+ *    never banned; the style element is
+ *    (docs/ai-blocks/10-gp-ai-analysis.md, section f);
  *  - unknown-block-namespace: a block outside `core/` -- reported, never
  *    failed, because no scan can know a site's plugin blocks.
  *
@@ -479,34 +486,53 @@ foreach ( block_markup_files( $harness_root, $harness_inputs ) as $harness_path 
 	// serialization rules above judge what WordPress stores; these judge what
 	// a visitor's browser runs, and a mockup bought as a template ships its
 	// analytics snippet, its onclick and its SMIL the same way it ships a
-	// heading. Decoded before matching: a parser decodes attribute values
-	// before acting on them, so an entity- or percent-encoded construct must
-	// be caught in the form it runs in, not the form it ships in.
+	// heading. The entity decode is browser behaviour: a parser decodes
+	// attribute values before acting on them, so an entity-encoded construct
+	// must be caught in the form it runs in, not the form it ships in. The
+	// percent decode is defense in depth, not browser behaviour: no parser
+	// percent-decodes an attribute value before acting on it, so it can only
+	// make the scan over-match an inert construct, never under-match a live
+	// one -- and entity-wrapped percent escapes are still worth one net.
 	$harness_decoded = rawurldecode(
 		html_entity_decode( $harness_text, ENT_QUOTES | ENT_HTML5, 'UTF-8' )
 	);
+	// URL schemes hide behind characters a browser removes: tab, LF and CR
+	// throughout a URL, and leading C0/space before the scheme. The scheme
+	// rules read a copy with tab, LF and CR stripped; the pattern itself
+	// tolerates leading C0/space after the quote. PHP's html_entity_decode
+	// refuses C0 numeric entities (&#1; stays literal, while a browser
+	// decodes it and the URL parser strips the leading C0), so the copy
+	// also strips the literal C0 entity forms.
+	$harness_scheme_text = str_replace( array( "\t", "\n", "\r" ), '', $harness_decoded );
+	$harness_scheme_text = preg_replace( '/(?:&#(?:x0*(?:[0-9a-f]|[12][0-9a-f])|0*(?:[12]?[0-9]|3[01]));)+/i', '', (string) $harness_scheme_text );
 	$harness_exec_rules = array(
-		'forbidden element'          => '#<\s*/?\s*(?:script|iframe|object|embed|applet|base|link|meta|style)\b#i',
-		'svg script-capable element' => '#<\s*/?\s*(?:foreignObject|animate|set)\b#i',
-		'inline event handler'       => '#(?:^|[\s"\x27])on[a-z]{2,}\s*=#i',
-		'srcdoc attribute'           => '#\bsrcdoc\s*=#i',
-		'script URL'                 => '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?\s*(?:javascript|vbscript)\s*:#i',
-		'html data URL'              => '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?\s*data:text/html#i',
+		'forbidden element'          => array( $harness_decoded, '#<\s*/?\s*(?:script|iframe|object|embed|applet|base|link|meta|style)\b#i' ),
+		'svg script-capable element' => array( $harness_decoded, '#<\s*/?\s*(?:foreignObject|animate|set)\b#i' ),
+		'inline event handler'       => array( $harness_decoded, '#(?:^|[\s/"\x27])on[a-z]{2,}\s*=#i' ),
+		'srcdoc attribute'           => array( $harness_decoded, '#\bsrcdoc\s*=#i' ),
+		'script URL'                 => array( $harness_scheme_text, '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?[\x00-\x20]*(?:javascript|vbscript)\s*:#i' ),
+		'html data URL'              => array( $harness_scheme_text, '#(?:href|src|xlink:href|action|formaction|data)\s*=\s*["\x27]?[\x00-\x20]*data:text/html#i' ),
 	);
-	foreach ( $harness_exec_rules as $harness_exec_kind => $harness_exec_pattern ) {
-		if ( 1 === preg_match( $harness_exec_pattern, $harness_decoded, $harness_match, PREG_OFFSET_CAPTURE ) ) {
-			$harness_offset = (int) $harness_match[0][1];
-			// Decoding shrinks spans without moving line breaks, so the
-			// newline count of the decoded prefix still names the line.
-			$harness_line     = substr_count( substr( $harness_decoded, 0, $harness_offset ), "\n" ) + 1;
-			$harness_errors[] = sprintf(
-				'%s:%d  [executable-construct]  %s: %s',
-				$harness_path,
-				$harness_line,
-				$harness_exec_kind,
-				trim( (string) $harness_lines[ $harness_line - 1 ] )
-			);
+	foreach ( $harness_exec_rules as $harness_exec_kind => $harness_exec_rule ) {
+		if ( 1 !== preg_match( $harness_exec_rule[1], $harness_exec_rule[0], $harness_match, PREG_OFFSET_CAPTURE ) ) {
+			continue;
 		}
+		$harness_offset = (int) $harness_match[0][1];
+		// Decoding usually shrinks spans without moving line breaks; a decode
+		// that creates one (&#10;, %0A) can shift the count past the file, so
+		// the line is clamped and the construct still names the file.
+		$harness_line = substr_count( substr( $harness_exec_rule[0], 0, $harness_offset ), "\n" ) + 1;
+		$harness_total = count( $harness_lines );
+		if ( $harness_line > $harness_total ) {
+			$harness_line = $harness_total;
+		}
+		$harness_errors[] = sprintf(
+			'%s:%d  [executable-construct]  %s: %s',
+			$harness_path,
+			$harness_line,
+			$harness_exec_kind,
+			trim( (string) ( $harness_lines[ $harness_line - 1 ] ?? '' ) )
+		);
 	}
 
 	block_markup_scan_structure( $harness_path, $harness_text, $harness_errors, $harness_warns );

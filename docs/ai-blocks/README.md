@@ -16,6 +16,7 @@ they were written from.
 | `08-page-weight.md` | `bin/harness perf`: the delivery half of the page budget — html, inline css against the ~40 KB line, linked stylesheets fetched and weighed, script count; a report, never a failure. |
 | `09-hostile-audit.md` | the third pass's hostile audit: the severity-ranked findings over everything the round built, the live probes (REST, plugin shape, markdown edges, the dead URL), the one retraction, and the fixes' record. |
 | `10-gp-ai-analysis.md` | how GeneratePress AI works, from the plugin source and a licensed live probe: the Abilities-based transport, the discoverable contract (ai-status, recipes, context graph), the typed blueprint → `serialize_block()` pipeline, staged patch editing with content hashes, the design-token and Global Style bridges, the executable-construct blocklist, and the patterns this harness adopts (or refuses) with their task numbers. |
+| `../AUDIT-GRILLING-2026-12-12.md` | the round's decision record: the grilling questions that fixed the sync arbitration (4 terms), the CSS layers, the pipeline order, the spec-first bridge and the draft-first rule, each with its settled answer — the analysis above is the evidence, this is the decisions. |
 | `qa-review.md` | the adversarial review: eleven areas verdict-ed with repro commands, plus the two low findings it fixed. |
 
 ## The two gates, on one line each

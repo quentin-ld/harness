@@ -297,11 +297,31 @@ class ExecutableConstructTest(unittest.TestCase):
         self.assert_rule("f12-executable-svg.html", "svg script-capable element")
 
     def test_a_percent_encoded_handler_is_a_finding(self) -> None:
-        # The same rule through the percent half: %6Fnload= is onload= to
-        # the attribute reader that decodes.
+        # The percent half is defense in depth, not browser behaviour: a
+        # browser does not percent-decode attribute names, but a pipeline
+        # that URL-decodes before parsing would run it. The scan decodes so
+        # it can over-match an inert construct, never under-match a live
+        # one — the f14/f16 fixtures carry the half a browser does decode.
         self.assert_rule(
             "f13-executable-percent-handler.html", "inline event handler"
         )
+
+    def test_an_intra_tab_scheme_is_a_finding(self) -> None:
+        # href="jav&#x09;ascript:…" decodes to an intra-URL tab; browsers
+        # strip tab/LF/CR throughout a URL before scheme detection, so it
+        # runs. The scheme rules read a copy with those characters removed.
+        self.assert_rule("f14-executable-intratab-scheme.html", "script URL")
+
+    def test_a_slash_separator_handler_is_a_finding(self) -> None:
+        # <svg/onload= is the classic filter-evasion shape: the HTML
+        # tokenizer accepts / as an attribute separator, so the handler
+        # prefix class must accept it.
+        self.assert_rule("f15-executable-slash-separator.html", "inline event handler")
+
+    def test_a_leading_c0_scheme_is_a_finding(self) -> None:
+        # href="&#1;javascript:…" decodes to a leading C0; URL parsing
+        # strips leading C0 and space before scheme detection.
+        self.assert_rule("f16-executable-leading-c0.html", "script URL")
 
     def test_canonical_inline_style_attributes_stay_clean(self) -> None:
         # The false-positive guard, inline because it is a guard and not a

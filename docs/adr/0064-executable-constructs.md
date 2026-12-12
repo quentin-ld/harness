@@ -1,7 +1,7 @@
 # ADR 0064 — executable constructs: the browser half of php-in-delimiter
 
 Status: accepted
-Relates to: `sources/common/runtime/bin__check-block-markup.php`; `tests/test_block_markup.py` (`ExecutableConstructTest`); `tests/fixtures/ai-blocks/f9`–`f13`; `docs/ai-blocks/10-gp-ai-analysis.md` §(f); ADR 0042 (zero JS), ADR 0046 (the markup scan), DESIGN.md section 4; the 2026-12-12 grilling record (second pass, item 1)
+Relates to: `sources/common/runtime/bin__check-block-markup.php`; `tests/test_block_markup.py` (`ExecutableConstructTest`); `tests/fixtures/ai-blocks/f9`–`f16`; `docs/ai-blocks/10-gp-ai-analysis.md` §(f); ADR 0042 (zero JS), ADR 0046 (the markup scan), DESIGN.md section 4; the 2026-12-12 grilling record (second pass, item 1)
 
 ## Context
 
@@ -29,8 +29,20 @@ acting on them, so `href="&#106;avascript:…"` runs.
 The markup scan gains one rule, `executable-construct`, failing (not
 warning), matched on the file text decoded once for HTML entities
 (`html_entity_decode`, `ENT_QUOTES | ENT_HTML5`) and once for percent
-escapes (`rawurldecode`) — the decode order handles an entity-wrapped
-percent escape. It flags:
+escapes (`rawurldecode`). The two decodes carry different weights:
+
+- the **entity decode is browser behaviour**: an HTML parser decodes
+  attribute values before acting on them, so `href="&#106;avascript:…"`
+  runs, and the scan must catch the form that runs, not the form that
+  ships. The decode order (entities first) also nets an entity-wrapped
+  percent escape;
+- the **percent decode is defense in depth, not browser behaviour**: no
+  parser percent-decodes an attribute value before acting on it, so a
+  percent-encoded construct is inert in the browser as written. The scan
+  decodes it anyway so it can only over-match an inert construct, never
+  under-match a live one.
+
+The rule flags:
 
 - a **forbidden element**: script, iframe, object, embed, applet, base,
   link, meta, or the `style` element — the `style=` *attribute* is core's
@@ -43,9 +55,24 @@ percent escape. It flags:
 - a **script URL** (`javascript:`, `vbscript:`) or `data:text/html` in
   `href`/`src`/`xlink:href`/`action`/`formaction`.
 
-The line number is computed on the decoded prefix — decoding shrinks
-spans without moving line breaks, so the count still names the original
-line. The element and construct lists are deliberately short and
+Handler and scheme matching copies what the browser's tokenizer and URL
+parser strip, so the encoded bypasses they already execute are findings
+too:
+
+- the handler pattern treats `/`, quotes and whitespace as attribute
+  separators, because the tokenizer does — `<svg/onload=…` runs;
+- the scheme rules read a copy with tab, LF and CR removed, because a
+  URL strips them anywhere — `jav&#x09;ascript:` runs;
+- the scheme pattern tolerates leading C0/space after the `=`, because
+  the URL parser strips them before scheme detection — `&#1;javascript:`
+  runs. PHP's `html_entity_decode` refuses C0 numeric entities (`&#1;`
+  stays literal), so the copy also strips the literal C0 entity forms.
+
+The line number is computed on the decoded prefix — decoding usually
+shrinks spans without moving line breaks, so the count still names the
+original line; a decode that creates one (`&#10;`, `%0A`) can push the
+count past the file, so it is clamped and the finding still names the
+file. The element and construct lists are deliberately short and
 explicit, for the reason GP AI's docblock gives: a block-name allowlist
 cannot see what runs, and a re-description of valid markup would be a
 second grammar to maintain.
@@ -66,6 +93,13 @@ loads no WordPress and no DOM, by design).
 - An integration that carries a mockup's script must port its behaviour
   (CSS animation, the interactivity API, or a template-scoped script
   registered in PHP) — the finding names the line.
+- **Boundary:** the scan reads files, not rendered output. Markup a
+  theme assembles server-side (a `blocks.php` echoing partial markup)
+  escapes it, exactly as `php-in-delimiter` only judges stored files —
+  server-side assembly stays under code review, and the runtime hooks
+  make server-rendered markup the exception, not the hidden rule.
 - The fixtures are committed beside the failure modes
-  (`tests/fixtures/ai-blocks/f9`–`f13`), so the rule is pinned to bytes,
-  including the two encoded cases an un-decoded match would miss.
+  (`tests/fixtures/ai-blocks/f9`–`f16`), so the rule is pinned to bytes:
+  the encoded cases an un-decoded match would miss, and the three
+  bypasses the naive patterns missed — the intra-URL tab, the slash
+  separator, the leading C0.
