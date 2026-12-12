@@ -1270,3 +1270,34 @@ cost and found is recorded in `docs/theme-pilot-stage-4.md`, and reversed where
 it was wrong (ADR 0009). Nothing in a later stage blocks an earlier one, and
 stage 2 was fully green before stage 3 started. That is what keeps this from
 becoming a fifth maturity tier.
+
+## 11. Integration methodology, CSS arbitration, gutters (ADR 0062)
+
+A mockup is integrated **pattern by pattern, then assembled** — never page by
+page. Each unit (a file in `patterns/`, `parts/`, `templates/`, or a
+directory in `blocks/`) carries a control sheet in `docs/patterns/<name>.md`
+(`bin/harness pattern new <name>`). The sheet's boxes are the contract:
+`markup`, `roundtrip` and `validate` are ticked only by
+`bin/harness pattern check <name>`, which runs the three existing checkers on
+the unit's files and appends a dated line to the check log; `visual 1440x900`,
+`visual 390x844`, `gutters + alignment`, `back office parity`,
+`css arbitration` and `approved` are ticked by a human with evidence on the
+same line. `bin/harness pattern gate` fails on any sheet with an unticked box
+or an empty check log, and `verify` runs it whenever `docs/patterns/` exists,
+so an unfinished pattern cannot ride a push.
+
+Custom CSS has one arbitration table (`bin/harness css decide` prints it;
+`bin/harness css audit` enforces it, and `verify` runs the audit on block
+themes): tokens and element defaults in `theme.json`, per-block defaults in
+`styles.blocks`, registered variations in `styles/*.json`, anything
+theme.json cannot express in a per-block `assets/blocks/<block>.css`
+registered through `wp_enqueue_block_style`, global chrome in the single
+`assets/css/global.css` — and never an inline `style="…"` beyond canonical
+`save()` output, never a `<style>` tag in markup.
+
+`bin/harness layout [--live]` is the gutters report (host-side like `visual`):
+theme.json `settings.layout` and root `layout` against
+`.config/layout-targets.json`, and with `--live` the measured default /
+alignwide / alignfull widths at 1440x900 and 390x844 — including whether
+`.wp-site-blocks` is `is-layout-constrained`, which an unset root `layout`
+silently drops, and with it every alignwide width on the front end.

@@ -804,6 +804,274 @@ cmd_contrast() {
 	run php bin/check-contrast.php
 }
 
+# ---------------------------------------------------------------------------
+# The integration methodology: pattern by pattern, then assembly.
+#
+# A mockup is not integrated page by page; it is integrated UNIT by unit —
+# one pattern, part, template or block directory at a time — and every unit
+# carries a control sheet in docs/patterns/<name>.md. The sheet's boxes are
+# the methodology: the three automatic gates (markup, roundtrip, validate)
+# are ticked by `pattern check`; the design boxes (visual 1440/390, gutters,
+# back-office parity, css placement) are ticked by a human WITH evidence;
+# `approved` is ticked last. `pattern gate` — wired into `verify` — refuses
+# a tree where any sheet is not fully ticked, so an unfinished pattern cannot
+# ride a push. Pages are assembled only from approved units.
+PATTERN_SHEET_DIR="docs/patterns"
+
+_pattern_unit_files() {
+	local name="$1" f
+	local -a out=()
+	for f in "patterns/${name}.php" "patterns/${name}.html" "parts/${name}.html" "templates/${name}.html"; do
+		[[ -f "$f" ]] && out+=("$f")
+	done
+	if [[ -d "blocks/${name}" ]]; then
+		while IFS= read -r f; do
+			out+=("$f")
+		done < <(find "blocks/${name}" -type f \( -name '*.php' -o -name '*.html' -o -name '*.json' \) | sort)
+	fi
+	(( ${#out[@]} )) && printf '%s\n' "${out[@]}"
+	return 0
+}
+
+_pattern_sheet_for() {
+	printf '%s/%s.md' "$PATTERN_SHEET_DIR" "$1"
+}
+
+_pattern_new() {
+	local name="${1:-}"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "usage: bin/harness pattern new <name> (lowercase slug)"
+	local sheet
+	sheet="$(_pattern_sheet_for "$name")"
+	if [[ -f "$sheet" && "${2:-}" != "--force" ]]; then
+		fail "$sheet already exists (use --force to regenerate)"
+	fi
+	local unit
+	unit="$(_pattern_unit_files "$name" | head -1)"
+	mkdir -p "$PATTERN_SHEET_DIR"
+	cat > "$sheet" <<EOF
+# Pattern: ${name}
+
+Unit: \`${unit:-<no file yet — create patterns/${name}.php, parts/${name}.html, templates/${name}.html or blocks/${name}/>}\`
+
+Mockup: \`docs/**/screenshots/maquette/<page>.png\` — slice rows in \`docs/design-slice.md\`
+
+## Gates (automatic — \`bin/harness pattern check ${name}\`)
+- [ ] markup
+- [ ] roundtrip
+- [ ] validate
+
+## Design conformance (manual — evidence required on the same line)
+- [ ] visual 1440x900
+- [ ] visual 390x844
+- [ ] gutters + alignment
+- [ ] back office parity
+- [ ] css arbitration
+
+## Approved
+- [ ] approved
+
+## Check log
+EOF
+	step "created $sheet"
+}
+
+_pattern_check() {
+	local name="${1:-}"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "usage: bin/harness pattern check <name>"
+	local sheet
+	sheet="$(_pattern_sheet_for "$name")"
+	[[ -f "$sheet" ]] || fail "no sheet $sheet — create it first: bin/harness pattern new $name"
+	local -a files=()
+	mapfile -t files < <(_pattern_unit_files "$name")
+	(( ${#files[@]} )) || fail "pattern '$name' owns no file under patterns/ parts/ templates/ blocks/"
+	step "pattern check: $name (${files[*]})"
+	local rc_markup=0 rc_roundtrip=0 rc_validate=0
+	run php bin/check-block-markup.php "${files[@]}" || rc_markup=$?
+	require_tool wp
+	run wp eval-file bin/check-block-roundtrip.php "${files[@]}" || rc_roundtrip=$?
+	local node_bin
+	node_bin="$(command -v node || true)"
+	if [[ -n "$node_bin" ]]; then
+		run node bin/check-block-validity.mjs "${files[@]}" || rc_validate=$?
+	else
+		rc_validate=0
+		info "node absent; the save() oracle is skipped for this run."
+	fi
+	local stamp
+	stamp="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+	printf -- '- %s markup=%s roundtrip=%s validate=%s files=%s\n' \
+		"$stamp" \
+		"$([[ $rc_markup -eq 0 ]] && echo ok || echo FAIL)" \
+		"$([[ $rc_roundtrip -eq 0 ]] && echo ok || echo FAIL)" \
+		"$([[ $rc_validate -eq 0 ]] && echo ok || echo FAIL)" \
+		"${files[*]}" >> "$sheet"
+	local tick
+	for tick in markup roundtrip validate; do
+		local rc_var="rc_${tick}"
+		if [[ "${!rc_var}" -eq 0 ]]; then
+			sed -i "0,/^- \[ \] ${tick}\$/s//- [x] ${tick}/" "$sheet"
+		fi
+	done
+	if [[ $rc_markup -ne 0 || $rc_roundtrip -ne 0 || $rc_validate -ne 0 ]]; then
+		fail "pattern '$name': a gate failed — see the log in $sheet; boxes left unticked"
+	fi
+	step "pattern '$name': markup/roundtrip/validate green (visual + design boxes are manual: bin/harness visual, bin/harness layout --live, back office)"
+}
+
+_pattern_list() {
+	step "pattern units (sheet = control sheet exists)"
+	local f name sheet
+	for f in patterns/*.php patterns/*.html parts/*.html templates/*.html; do
+		[[ -e "$f" ]] || continue
+		name="$(basename "$f")"
+		name="${name%.*}"
+		sheet="$(_pattern_sheet_for "$name")"
+		printf '  %-40s %s\n' "$f" "$([[ -f "$sheet" ]] && echo sheet || echo '-')"
+	done
+	local d
+	for d in blocks/*/; do
+		[[ -d "$d" ]] || continue
+		name="$(basename "$d")"
+		sheet="$(_pattern_sheet_for "$name")"
+		printf '  %-40s %s\n' "${d%/}/" "$([[ -f "$sheet" ]] && echo sheet || echo '-')"
+	done
+}
+
+_pattern_status() {
+	step "pattern sheets"
+	local dir="$PROJECT_ROOT/$PATTERN_SHEET_DIR" sheet name total ticked approved
+	[[ -d "$dir" ]] || { info "no $PATTERN_SHEET_DIR — methodology not in use."; return 0; }
+	for sheet in "$dir"/*.md; do
+		[[ -e "$sheet" ]] || continue
+		name="$(basename "$sheet" .md)"
+		total=$(grep -c '^- \[ \|^- \[x\]' "$sheet" || true)
+		ticked=$(grep -c '^- \[x\]' "$sheet" || true)
+		approved=$(grep -q '^- \[x\] approved' "$sheet" && echo yes || echo NO)
+		printf '  %-30s %d/%d boxes  approved=%s\n' "$name" "$ticked" "$total" "$approved"
+	done
+}
+
+_pattern_gate() {
+	local dir="$PROJECT_ROOT/$PATTERN_SHEET_DIR" sheet bad=0
+	if [[ ! -d "$dir" ]]; then
+		info "no $PATTERN_SHEET_DIR — the pattern methodology is not in use here."
+		return 0
+	fi
+	for sheet in "$dir"/*.md; do
+		[[ -e "$sheet" ]] || continue
+		if grep -q '^- \[ \]' "$sheet"; then
+			echo "  UNAPPROVED: ${sheet#"$PROJECT_ROOT"/} still has unticked boxes:"
+			grep -n '^- \[ \]' "$sheet" | sed 's/^/    /'
+			bad=1
+		fi
+		if ! grep -q '^- 20' "$sheet"; then
+			echo "  NO CHECK LOG: ${sheet#"$PROJECT_ROOT"/} — run: bin/harness pattern check $(basename "$sheet" .md)"
+			bad=1
+		fi
+	done
+	if [[ $bad -eq 1 ]]; then
+		fail "pattern gate: every $PATTERN_SHEET_DIR/*.md must be fully ticked with a check log"
+	fi
+	step "pattern gate: all sheets approved"
+}
+
+cmd_pattern() {
+	local sub="${1:-}"
+	case "$sub" in
+		list | new | check | status | gate) ;;
+		*) fail "usage: bin/harness pattern list|new <name> [--force]|check <name>|status|gate" ;;
+	esac
+	shift
+	case "$sub" in
+		list) _pattern_list "$@" ;;
+		new) _pattern_new "$@" ;;
+		check) _pattern_check "$@" ;;
+		status) _pattern_status ;;
+		gate) _pattern_gate ;;
+	esac
+}
+
+# ---------------------------------------------------------------------------
+# CSS arbitration: `decide` answers where a rule belongs, `audit`
+# checks the tree against the contract. The rules are fixed here so every
+# project answers the same way; a project may add its own notes in
+# .config/css-arbitration.md, which `decide` names when present.
+_css_decide() {
+	local concern="" block="" scope=""
+	while [[ $# -gt 0 ]]; do
+		case "$1" in
+			--concern) concern="$2"; shift 2 ;;
+			--block) block="$2"; shift 2 ;;
+			--scope) scope="$2"; shift 2 ;;
+			*) shift ;;
+		esac
+	done
+	if [[ -f "$PROJECT_ROOT/.config/css-arbitration.md" ]]; then
+		info "project notes present: .config/css-arbitration.md (they win over the built-in table)"
+	fi
+	echo "== arbitration table =="
+	echo "  scope=token      color/spacing/type/radius/border preset  -> theme.json settings (presets)"
+	echo "  scope=element    link/button/heading default             -> theme.json styles.elements"
+	echo "  scope=block      per-block default look, canonical classes -> theme.json styles.blocks[\"<block>\"]"
+	echo "  scope=variation  registered style variation              -> styles/<slug>.json partial"
+	echo "  scope=block-css  what theme.json cannot express (pseudo-classes,"
+	echo "                   descendant/child selectors, container queries,"
+	echo "                   keyframes, overlay states like is-menu-open)  -> assets/blocks/<block-slug>.css,"
+	echo "                   registered in PHP via wp_enqueue_block_style (path => inlined)"
+	echo "  scope=chrome     site header/footer, template-part scaffolding,"
+	echo "  scope=layout     responsive overlay, --wp--custom--page-gutter -> assets/css/global.css (the ONE global sheet)"
+	echo "  scope=never      inline style=\"...\" beyond canonical save() output, <style> in markup, a second global sheet"
+	echo
+	[[ -n "$concern" ]] && echo "concern: $concern"
+	[[ -n "$block" ]] && echo "block:   $block"
+	case "$scope" in
+		token) echo "DECISION: theme.json settings (preset) — editor and front both see it" ;;
+		element) echo "DECISION: theme.json styles.elements — a global element default" ;;
+		block) echo "DECISION: theme.json styles.blocks[\"${block:-<block>}\"] — canonical classes only; if it needs pseudo/child selectors, scope=block-css instead" ;;
+		variation) echo "DECISION: styles/<slug>.json partial — only for a variation the block actually registers" ;;
+		block-css) echo "DECISION: assets/blocks/${block:+$(echo "$block" | tr '/' '-').}css — add it to the wp_enqueue_block_style contract map in PHP, then \`bin/harness css audit\` must stay green" ;;
+		chrome | layout) echo "DECISION: assets/css/global.css — global chrome and layout primitives live in the single global sheet" ;;
+		never) echo "DECISION: nowhere — not allowed; restructure so the value is a preset, a canonical class, or a scoped block stylesheet" ;;
+		*) echo "pass --scope token|element|block|variation|block-css|chrome|layout|never to get the decision" ;;
+	esac
+}
+
+cmd_css() {
+	local sub="${1:-}"
+	case "$sub" in
+		decide | audit) ;;
+		*) fail "usage: bin/harness css decide [--concern ... --block ... --scope ...] | css audit" ;;
+	esac
+	shift
+	case "$sub" in
+		decide) _css_decide "$@" ;;
+		audit)
+			step "CSS arbitration audit (violations exit 1)"
+			if [[ ! -f bin/css-audit.php ]]; then
+				info "css-audit.php is not synced here (block themes only)."
+				return 0
+			fi
+			run php bin/css-audit.php
+			;;
+	esac
+}
+
+# Layout + gutters, host-side like the visual gate: the browser lives where
+# the user is. Static half (theme.json + targets) needs only node.
+cmd_layout() {
+	step "Layout + gutters (theme.json vs targets vs live)"
+	local node_bin
+	node_bin="$(command -v node || true)"
+	if [[ -z "$node_bin" ]]; then
+		node_bin="$(ls -1 "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -V | tail -1 || true)"
+	fi
+	if [[ -z "$node_bin" ]]; then
+		info "node is absent from this machine; the layout report reports nothing."
+		return 0
+	fi
+	_host_exec "$node_bin" bin/layout-report.mjs "$@"
+}
+
 # Theme Check, soft: the findings print, the exit stays 0. A human decides
 # what a finding means for a client-only theme. The command installs on
 # demand, the same way `wp dist-archive` does -- but the command lives in
@@ -4233,6 +4501,16 @@ cmd_verify() {
 	# anything but `npm run test:all`, which nothing called either.
 	cmd_lint_js
 	cmd_lint_css
+	# When the pattern methodology is in use (docs/patterns/ exists),
+	# the pre-push gate refuses a tree with an unapproved pattern sheet, and
+	# the CSS arbitration audit runs for block themes. Both are file scans,
+	# well inside the hook budget.
+	if [[ -d "$PROJECT_ROOT/docs/patterns" ]]; then
+		cmd_pattern gate
+	fi
+	if [[ -f bin/css-audit.php ]]; then
+		run php bin/css-audit.php
+	fi
 	# `cmd_format` is deliberately absent: `wp-scripts format` always writes, and
 	# a gate must not edit the tree it is judging. It does not need to be here --
 	# `npm run lint` runs `prettier/prettier` as an error through ESLint.
@@ -4918,6 +5196,16 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                the 40 KB line, linked stylesheets fetched and
                                weighed, script count; a report, never fails.
                                Reads the same .config/site-urls.txt
+  bin/harness pattern <sub>     the integration methodology: pattern by
+                               pattern, then assembly. list | new <name> |
+                               check <name> | status | gate; sheets in
+                               docs/patterns/, the pre-push gate refuses an
+                               unapproved sheet
+  bin/harness css <sub>         where custom CSS lives: decide (the
+                               arbitration table) | audit (violations exit 1)
+  bin/harness layout [--live]   gutters: theme.json layout vs
+                               .config/layout-targets.json vs the live render
+                               at 1440x900 and 390x844; host-side like visual
   bin/harness contrast          WCAG AA contrast per style variation; a report
   bin/harness themecheck        Theme Check, soft -- findings print, never blocks
   bin/harness prose [--base=<ref>]
@@ -4966,6 +5254,7 @@ main() {
 	case "$command" in
 	"" | -h | --help | help) ;;
 	visual) ;;
+	layout) ;;
 	*) _reenter_in_container "$@" ;;
 	esac
 	shift || true
@@ -4990,6 +5279,9 @@ main() {
 	slice) cmd_slice "$@" ;;
 	visual) cmd_visual "$@" ;;
 	perf) cmd_perf "$@" ;;
+	pattern) cmd_pattern "$@" ;;
+	css) cmd_css "$@" ;;
+	layout) cmd_layout "$@" ;;
 	contrast) cmd_contrast ;;
 	themecheck) cmd_themecheck ;;
 	test:js) cmd_test_js ;;

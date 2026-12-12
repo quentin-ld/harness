@@ -17,7 +17,7 @@ generates, and nothing outside that directory is needed to work on the fleet.
 
 ## Onboarding a project
 
-`docs/MANIFEST.md` is the contract: the five project shapes, the forty
+`docs/MANIFEST.md` is the contract: the five project shapes, the forty-two
 sources `sync` writes and what each ownership class means, the migration in
 order, what the migration removes, and — the part worth reading twice — the
 defects the migrations so far surfaced in projects whose gates were all
