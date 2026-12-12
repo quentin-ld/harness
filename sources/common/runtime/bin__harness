@@ -1046,13 +1046,36 @@ _pattern_status() {
 }
 
 _pattern_gate() {
-	local dir="$PROJECT_ROOT/$PATTERN_SHEET_DIR" sheet bad=0
+	local dir="$PROJECT_ROOT/$PATTERN_SHEET_DIR" sheet bad=0 name touched f uf
+	local -a changed=()
+	if [[ "${1:-}" == "--changed" ]]; then
+		shift
+		changed=("$@")
+	fi
 	if [[ ! -d "$dir" ]]; then
 		info "no $PATTERN_SHEET_DIR — the pattern methodology is not in use here."
 		return 0
 	fi
 	for sheet in "$dir"/*.md; do
 		[[ -e "$sheet" ]] || continue
+		name="$(basename "$sheet" .md)"
+		# With --changed (the pre-push form), only units whose files the push
+		# touches are enforced: an untouched pattern must not block an
+		# incremental push. Without it (manual/release form) every sheet counts.
+		if (( ${#changed[@]} > 0 )); then
+			touched=0
+			for f in "${changed[@]}"; do
+				[[ "$f" == "$PATTERN_SHEET_DIR/$name.md" ]] && touched=1
+			done
+			while IFS= read -r uf; do
+				[[ -z "$uf" ]] && continue
+				for f in "${changed[@]}"; do
+					[[ "$f" == "$uf" ]] && { touched=1; break; }
+				done
+				(( touched )) && break
+			done < <(_pattern_unit_files "$name")
+			(( touched )) || continue
+		fi
 		if grep -q '^- \[ \]' "$sheet"; then
 			echo "  UNAPPROVED: ${sheet#"$PROJECT_ROOT"/} still has unticked boxes:"
 			grep -n '^- \[ \]' "$sheet" | sed 's/^/    /'
@@ -1068,16 +1091,16 @@ _pattern_gate() {
 		fi
 	done
 	if [[ $bad -eq 1 ]]; then
-		fail "pattern gate: every $PATTERN_SHEET_DIR/*.md must be fully ticked with a check log"
+		fail "pattern gate: every touched $PATTERN_SHEET_DIR/*.md must be fully ticked, logged and carry a sync term"
 	fi
-	step "pattern gate: all sheets approved"
+	step "pattern gate: all enforced sheets approved"
 }
 
 cmd_pattern() {
 	local sub="${1:-}"
 	case "$sub" in
 		list | new | check | status | gate) ;;
-		*) fail "usage: bin/harness pattern list|new <name> [--force]|check <name>|status|gate" ;;
+		*) fail "usage: bin/harness pattern list|new <name> [--force]|check <name>|status|gate [--changed <files…>]" ;;
 	esac
 	shift
 	case "$sub" in
@@ -1085,7 +1108,7 @@ cmd_pattern() {
 		new) _pattern_new "$@" ;;
 		check) _pattern_check "$@" ;;
 		status) _pattern_status ;;
-		gate) _pattern_gate ;;
+		gate) _pattern_gate "$@" ;;
 	esac
 }
 
@@ -4599,12 +4622,29 @@ cmd_verify() {
 	# anything but `npm run test:all`, which nothing called either.
 	cmd_lint_js
 	cmd_lint_css
-	# When the pattern methodology is in use (docs/patterns/ exists),
-	# the pre-push gate refuses a tree with an unapproved pattern sheet, and
-	# the CSS arbitration audit runs for block themes. Both are file scans,
-	# well inside the hook budget.
+	# When the pattern methodology is in use (docs/patterns/ exists), the
+	# pre-push gate refuses a push that touches a pattern whose sheet is not
+	# approved — scoped to the pushed files, so an incremental pattern can
+	# land while other patterns are still open. The CSS arbitration audit
+	# runs for block themes. Both are file scans, well inside the budget.
 	if [[ -d "$PROJECT_ROOT/docs/patterns" ]]; then
-		cmd_pattern gate
+		local pbase pfile
+		local -a pchanged=()
+		pbase="$(_mutation_base)"
+		if [[ "$pbase" == "HEAD" ]]; then
+			while IFS= read -r pfile; do
+				[[ -n "$pfile" ]] && pchanged+=("$pfile")
+			done < <(git -C "$PROJECT_ROOT" diff --name-only --diff-filter=ACMR)
+		else
+			while IFS= read -r pfile; do
+				[[ -n "$pfile" ]] && pchanged+=("$pfile")
+			done < <(git -C "$PROJECT_ROOT" diff --name-only --diff-filter=ACMR "${pbase}...HEAD")
+		fi
+		if (( ${#pchanged[@]} > 0 )); then
+			cmd_pattern gate --changed "${pchanged[@]}"
+		else
+			cmd_pattern gate
+		fi
 	fi
 	if [[ -f bin/css-audit.php ]]; then
 		run php bin/css-audit.php
@@ -5306,9 +5346,9 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
                                the fixture file exists
   bin/harness pattern <sub>     the integration methodology: pattern by
                                pattern, then assembly. list | new <name> |
-                               check <name> | status | gate; sheets in
-                               docs/patterns/, the pre-push gate refuses an
-                               unapproved sheet
+                               check <name> | status | gate [--changed f…];
+                               sheets in docs/patterns/, the pre-push gate
+                               refuses a push touching an unapproved sheet
   bin/harness css <sub>         where custom CSS lives: decide (the
                                arbitration table) | audit (violations exit 1)
   bin/harness layout [--live]   gutters: theme.json layout vs

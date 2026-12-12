@@ -353,3 +353,38 @@ class SourcesRegistrationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PatternGateChangedScopingTest(unittest.TestCase):
+    """The pre-push gate must not block an incremental pattern.
+
+    With docs/patterns/ holding one sheet per unit, a gate that fails on any
+    unticked sheet would deadlock the whole methodology: no push could land
+    until every pattern is approved. `--changed` scopes enforcement to the
+    units the push actually touches.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.text = RUNTIME.read_text(encoding="utf-8")
+
+    def test_gate_accepts_changed_and_skips_untouched_units(self) -> None:
+        gate = re.search(r"^_pattern_gate\(\) \{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(gate)
+        body = gate.group(1)
+        self.assertIn('"--changed"', body)
+        self.assertIn("_pattern_unit_files", body)
+        self.assertIn("|| continue", body)
+
+    def test_gate_is_forwarded_args_from_cmd_pattern(self) -> None:
+        self.assertIn("gate) _pattern_gate \"$@\" ;;", self.text)
+
+    def test_verify_scopes_the_gate_to_the_pushed_files(self) -> None:
+        verify = re.search(r"^cmd_verify\(\) \{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        body = verify.group(1)
+        self.assertIn("_mutation_base", body)
+        self.assertIn('cmd_pattern gate --changed "${pchanged[@]}"', body)
+        self.assertIn("diff --name-only --diff-filter=ACMR", body)
+
+    def test_sync_term_requirement_is_kept(self) -> None:
+        self.assertIn("Sync term:", self.text)
