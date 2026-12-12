@@ -839,7 +839,7 @@ _pattern_sheet_for() {
 
 _pattern_new() {
 	local name="${1:-}"
-	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "usage: bin/harness pattern new <name> (lowercase slug)"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "usage: bin/harness pattern new <name> (lowercase slug)"
 	local sheet
 	sheet="$(_pattern_sheet_for "$name")"
 	if [[ -f "$sheet" && "${2:-}" != "--force" ]]; then
@@ -879,7 +879,7 @@ EOF
 
 _pattern_check() {
 	local name="${1:-}"
-	[[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "usage: bin/harness pattern check <name>"
+	[[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "usage: bin/harness pattern check <name>"
 	local sheet
 	sheet="$(_pattern_sheet_for "$name")"
 	[[ -f "$sheet" ]] || fail "no sheet $sheet — create it first: bin/harness pattern new $name"

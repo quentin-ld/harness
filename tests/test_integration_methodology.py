@@ -36,6 +36,16 @@ class PatternMethodologyTest(unittest.TestCase):
         self.assertIsNotNone(re.search(r"^cmd_pattern\(\) \{", self.text, re.MULTILINE))
         self.assertIsNotNone(re.search(r"^  bin/harness pattern ", self.text, re.MULTILINE))
 
+    def test_unit_slugs_accept_underscores(self) -> None:
+        # WooCommerce names its taxonomy templates with them:
+        # templates/taxonomy-product_cat.html is a unit like any other, and
+        # the sheet command must not refuse it as a bad slug.
+        for cmd in ("new", "check"):
+            self.assertIn(
+                f"^[a-z0-9][a-z0-9_-]*$", self.text,
+                f"pattern {cmd} must accept underscore unit names",
+            )
+
     def test_sheet_template_carries_the_methodology_boxes(self) -> None:
         for label in (
             "- [ ] markup",

@@ -176,6 +176,31 @@ class DesignSliceRunTest(unittest.TestCase):
         self.assertIn("keyframes", kinds)
         self.assertIn("js-behaviour", kinds)
 
+    def test_hidden_directories_are_tooling_never_mockups(self) -> None:
+        # The real peashup export (2026-12-12) shipped its pages beside a
+        # .file-versions archive holding 146 historical versions of them;
+        # the first slice of that folder read 152 mockup files and 1566
+        # sections. A hidden directory is the design tool's own storage:
+        # slicing it slices pages that no longer exist.
+        archive = self.root / "mockups" / ".file-versions"
+        archive.mkdir()
+        (archive / "0001-home-v1.html").write_text(MOCKUP, encoding="utf-8")
+        table = self.fresh_table()
+        self.assertNotIn(".file-versions", table)
+        inventory = json.loads(
+            (self.root / ".cache" / "design-slice.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(list(inventory["mockups"]), ["mockups/home.html"])
+
+    def test_dotdot_in_the_subject_is_a_path_not_a_hidden_directory(self) -> None:
+        # The hidden-directory rule first matched `..` too, so a relative
+        # subject (`../../../mockups`, the way a theme inside wp-content
+        # names a folder at the docroot) found no mockup at all and the
+        # slice reported "nothing to slice" on a folder full of pages.
+        result = self.run_slice("--force", "mockups/../mockups/")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 mockup file(s)", result.stdout)
+
     def test_a_second_run_without_force_changes_nothing(self) -> None:
         table = self.root / "docs" / "design-slice.md"
         table.write_text("# filled by the integration\n", encoding="utf-8")

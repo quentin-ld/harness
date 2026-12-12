@@ -495,7 +495,17 @@ if ( is_file( $subject ) ) {
 			continue;
 		}
 		$ds_path = $file->getPathname();
-		if ( preg_match( '#/(vendor|node_modules|\.cache|\.git)/#', $ds_path ) ) {
+		if ( preg_match( '#/(vendor|node_modules)/#', $ds_path ) ) {
+			continue;
+		}
+		// A hidden directory is tooling, not mockup: the export that carries
+		// the pages also carries every historical version of them (a design
+		// tool's .file-versions archive), and slicing the archive slices
+		// pages that no longer exist. The real 2026-12-12 peashup export put
+		// 146 archived versions beside 6 live pages. The negative lookahead
+		// keeps `..` a path segment, not a hidden directory: a relative
+		// subject (`../../../mockups`) reaches its own files.
+		if ( preg_match( '#/\.(?!\.)[^/]+/#', $ds_path ) ) {
 			continue;
 		}
 		if ( 'html' === strtolower( $file->getExtension() ) ) {
