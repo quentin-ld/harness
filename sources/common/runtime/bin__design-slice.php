@@ -26,6 +26,8 @@
  *     bin/harness slice mockups/            # a directory of mockup files
  *     bin/harness slice mockups/home.html   # one file
  *     bin/harness slice --force mockups/    # regenerate the table, notes lost
+ *     bin/harness slice --check             # the filled plan, read against
+ *                                           # the live block catalogue
  *
  * Exit: 0 on a written slice or a protected table, 1 on misuse (no path, a
  * path that does not exist, no HTML to read).
@@ -467,16 +469,85 @@ function ds_bytes( int $bytes ): string {
 
 $args  = array_slice( $argv, 1 );
 $force = false;
+$check = false;
 $paths = array();
 foreach ( $args as $arg ) {
 	if ( '--force' === $arg ) {
 		$force = true;
+	} elseif ( '--check' === $arg ) {
+		$check = true;
 	} else {
 		$paths[] = $arg;
 	}
 }
+if ( $check ) {
+	// The plan, read against the registry: every block name the filled
+	// plan column names must exist in the live catalogue, because the plan
+	// is where a remembered-from-another-machine name first lands. The
+	// catalogue is `bin/harness blocks` output; a plan written without it
+	// is told so, never failed -- the table is a map, and this read is
+	// its proofreading, not a gate.
+	$ds_catalog = 0 < count( $paths ) ? $root . '/' . preg_replace( '#^\./#', '', $paths[0] ) : $root . '/.cache/blocks-catalog.json';
+	if ( ! is_file( $ds_catalog ) ) {
+		fwrite( STDERR, "design-slice: no block catalogue at $ds_catalog -- run: bin/harness blocks\n" );
+		exit( 0 );
+	}
+	$ds_registry = json_decode( (string) file_get_contents( $ds_catalog ), true );
+	$ds_known    = is_array( $ds_registry ) ? array_map( 'strval', array_keys( $ds_registry['blocks'] ?? array() ) ) : array();
+	$ds_table    = $root . '/docs/design-slice.md';
+	if ( ! is_file( $ds_table ) ) {
+		fwrite( STDERR, "design-slice: no docs/design-slice.md -- run the slice first.\n" );
+		exit( 0 );
+	}
+	$ds_lines  = (array) file( $ds_table, FILE_IGNORE_NEW_LINES );
+	$ds_rows   = 0;
+	$ds_named  = 0;
+	$ds_report = array();
+	foreach ( $ds_lines as $ds_line ) {
+		if ( 0 !== strpos( $ds_line, '|' ) || false !== strpos( $ds_line, '---' ) ) {
+			continue;
+		}
+		// The plan and the notes are the last two cells of a row; the header
+		// row is a row too (its last two cells read "plan notes"), so it is
+		// told apart by its first cell: '#' or 'effect'.
+		$ds_cells = array_map( 'trim', explode( '|', $ds_line ) );
+		array_shift( $ds_cells );
+		array_pop( $ds_cells );
+		if ( '#' === ( $ds_cells[0] ?? '' ) || 'effect' === ( $ds_cells[0] ?? '' ) ) {
+			continue;
+		}
+		$ds_tail = trim( implode( ' ', array_slice( $ds_cells, -2 ) ) );
+		if ( '' === $ds_tail ) {
+			continue;
+		}
+		++$ds_rows;
+		$ds_found = preg_match_all( '/[a-z0-9-]+\/[a-z0-9_-]+/', $ds_tail, $ds_matches );
+		if ( ! is_int( $ds_found ) || 0 === $ds_found ) {
+			continue;
+		}
+		foreach ( array_unique( $ds_matches[0] ) as $ds_name ) {
+			++$ds_named;
+			if ( ! in_array( $ds_name, $ds_known, true ) ) {
+				$ds_report[] = "$ds_name (" . trim( implode( ' ', array_slice( $ds_cells, 0, 2 ) ) ) . ')';
+			}
+		}
+	}
+	fwrite( STDOUT, "design-slice check: $ds_rows plan row(s), $ds_named block name(s) against " . count( $ds_known ) . " catalogue type(s)\n" );
+	if ( array() === $ds_report ) {
+		fwrite( STDOUT, "  every block name the plan carries exists in the catalogue\n" );
+		exit( 0 );
+	}
+	sort( $ds_report );
+	foreach ( array_slice( $ds_report, 0, 20 ) as $ds_finding ) {
+		fwrite( STDOUT, "  NOT IN CATALOGUE: $ds_finding\n" );
+	}
+	if ( count( $ds_report ) > 20 ) {
+		fwrite( STDOUT, '  ... and ' . ( count( $ds_report ) - 20 ) . " more\n" );
+	}
+	exit( 0 );
+}
 if ( 0 === count( $paths ) || count( $paths ) > 1 ) {
-	fwrite( STDERR, "design-slice: usage: php bin/design-slice.php [--force] <mockup-file-or-directory>\n" );
+	fwrite( STDERR, "design-slice: usage: php bin/design-slice.php [--force] <mockup-file-or-directory> [--check [catalogue]]\n" );
 	exit( 1 );
 }
 $subject = $root . '/' . preg_replace( '#^\./#', '', $paths[0] );

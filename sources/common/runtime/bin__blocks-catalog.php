@@ -15,6 +15,8 @@
  *
  *     bin/harness blocks                 # writes .cache/blocks-catalog.json
  *     bin/harness blocks --stdout        # prints the JSON instead
+ *     bin/harness blocks --index         # the compact index: sections with
+ *                                        # counts and names, plan-side
  *
  * The catalog is a cache an agent may delete, not state: `.cache/` is
  * gitignored in every project and excluded from the release archive, so the
@@ -34,10 +36,16 @@
  */
 
 $harness_stdout = false;
+$harness_index  = false;
 // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UndefinedVariable -- `$args` is wp-cli's eval-file argument list, defined by the command that loads this file.
 foreach ( (array) ( $args ?? array() ) as $harness_arg ) {
-	if ( '--stdout' === $harness_arg ) {
+	// Both spellings: the flag form is what a person writes, and the bare
+	// word is the only shape wp-cli's eval-file carries through $args.
+	if ( '--stdout' === $harness_arg || 'stdout' === $harness_arg ) {
 		$harness_stdout = true;
+	}
+	if ( '--index' === $harness_arg || 'index' === $harness_arg ) {
+		$harness_index = true;
 	}
 }
 
@@ -87,6 +95,37 @@ $harness_registry = WP_Block_Type_Registry::get_instance();
 foreach ( $harness_registry->get_all_registered() as $harness_type ) {
 	$harness_catalog['blocks'][ $harness_type->name ] = harness_blocks_entry( $harness_type );
 }
+
+// The compact index is the plan-side read: one line per namespace, the
+// count and the names, so an integrator filling a slice plan picks block
+// names that exist on THIS site rather than names remembered from another
+// machine. GP AI's discoverable contract serves the same read (sections
+// with sizes); this one asks the registry any checkout is wired to.
+// phpcs:disable WordPress.Security.EscapeOutput
+if ( $harness_index ) {
+	$harness_namespaces = array();
+	foreach ( $harness_catalog['blocks'] as $harness_name => $harness_entry ) {
+		$harness_ns                    = strstr( (string) $harness_name, '/', true );
+		$harness_ns                    = false === $harness_ns ? '' : $harness_ns;
+		$harness_namespaces[ $harness_ns ][] = $harness_name;
+	}
+	ksort( $harness_namespaces );
+	fwrite(
+		STDOUT,
+		sprintf(
+			"live block registry index -- WordPress %s, %d type(s) in %d section(s)\n",
+			$harness_catalog['wordpress'],
+			count( $harness_catalog['blocks'] ),
+			count( $harness_namespaces )
+		)
+	);
+	foreach ( $harness_namespaces as $harness_ns => $harness_names ) {
+		sort( $harness_names );
+		fwrite( STDOUT, sprintf( "  %s (%d): %s\n", '' === $harness_ns ? '(no namespace)' : $harness_ns, count( $harness_names ), implode( ', ', $harness_names ) ) );
+	}
+	exit( 0 );
+}
+// phpcs:enable WordPress.Security.EscapeOutput
 
 // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- the JSON_PRETTY_PRINT flag is the point.
 $harness_json = wp_json_encode( $harness_catalog, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );

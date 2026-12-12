@@ -192,6 +192,41 @@ class DesignSliceRunTest(unittest.TestCase):
         )
         self.assertEqual(list(inventory["mockups"]), ["mockups/home.html"])
 
+    def test_the_check_reads_the_plan_against_the_catalogue(self) -> None:
+        # A filled plan names block slugs; the check is the plan's
+        # proofreading: every ns/name in the plan and notes cells must
+        # exist in the live catalogue, and a remembered-from-another-
+        # machine name is a finding, not a failure.
+        self.fresh_table()
+        (self.root / ".cache").mkdir(exist_ok=True)
+        (self.root / ".cache" / "blocks-catalog.json").write_text(
+            '{"blocks": {"core/group": {}, "core/heading": {}}}',
+            encoding="utf-8",
+       	)
+        table = (self.root / "docs" / "design-slice.md").read_text(encoding="utf-8")
+        first_row = table.split("\n")[-1]  # the last line is the empty-tail row
+        lines = table.split("\n")
+        for i, line in enumerate(lines):
+            if line.startswith("| 1 |"):
+                cells = line.split("|")
+                cells[-3] = " native blocks: core/group core/heading woocommerce/price "
+                lines[i] = "|".join(cells)
+                break
+        (self.root / "docs" / "design-slice.md").write_text("\n".join(lines), encoding="utf-8")
+
+        result = self.run_slice("--check")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("1 plan row(s), 3 block name(s) against 2 catalogue type(s)", result.stdout)
+        self.assertIn("NOT IN CATALOGUE: woocommerce/price", result.stdout)
+        self.assertNotIn("NOT IN CATALOGUE: core/group", result.stdout)
+
+    def test_the_check_without_a_catalogue_says_so(self) -> None:
+        self.fresh_table()
+        (self.root / ".cache" / "blocks-catalog.json").unlink(missing_ok=True)
+        result = self.run_slice("--check")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("run: bin/harness blocks", result.stderr)
+
     def test_dotdot_in_the_subject_is_a_path_not_a_hidden_directory(self) -> None:
         # The hidden-directory rule first matched `..` too, so a relative
         # subject (`../../../mockups`, the way a theme inside wp-content

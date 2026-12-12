@@ -377,6 +377,19 @@ class RuntimeTemplateTest(unittest.TestCase):
         self.assertIn("mcp-adapter", body)
         self.assertIn("WP_Block_Type_Registry", body)
 
+    def test_blocks_catalog_index_mode_prints_sections_with_counts(self) -> None:
+        # GP AI's discoverable contract serves the plan-side read (sections
+        # with sizes); the harness answers with `blocks --index`: one line
+        # per namespace, count and names, so a plan is written from names
+        # that exist on THIS site. The flag lives in the catalog script the
+        # runtime passes "$@" through to.
+        catalog = (
+            SOURCES_DIR / "common/runtime/bin__blocks-catalog.php"
+        ).read_text(encoding="utf-8")
+        self.assertIn("'--index'", catalog)
+        self.assertIn("live block registry index", catalog)
+        self.assertIn("section(s)", catalog)
+
     def test_blocks_catalog_is_a_command_and_writes_to_the_cache(self) -> None:
         # The distilled `gutenberg-content` skill says "ask the registry, not
         # the model", and nothing asked: the catalog is the dump an agent's

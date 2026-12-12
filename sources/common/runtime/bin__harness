@@ -714,7 +714,17 @@ cmd_roundtrip() {
 cmd_blocks() {
 	step "Live block registry -> .cache/blocks-catalog.json"
 	require_tool wp
-	run wp eval-file bin/blocks-catalog.php "$@"
+	# wp-cli's eval-file refuses flag-shaped arguments even after `--`
+	# (2.12: "unknown --index parameter"), and positional words reach the
+	# script's $args untouched -- so the flags cross as bare words:
+	# --index becomes index. The script accepts both spellings; wp-cli can
+	# only carry one of them.
+	local -a blocks_words=()
+	local blocks_arg
+	for blocks_arg in "$@"; do
+		blocks_words+=("${blocks_arg#--}")
+	done
+	run wp eval-file bin/blocks-catalog.php "${blocks_words[@]}"
 }
 
 # The editor's own comparison, on demand: each block's save() is re-run over
