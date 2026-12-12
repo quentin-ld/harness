@@ -41,14 +41,21 @@ active on this site`, `no WP_CART_PASSWORD…`), and every skip says
 `nothing was changed`. A caller that cannot know whether the cart exists
 cannot say what its captures are looking at.
 
-`visual` and `perf` seed first whenever the fixture file exists, then
-carry the fixture's session: the visual tool logs in through the login
-form in every capture context, the weight tool posts to `wp-login.php`
-once and carries the cookie jar on every fetch. A seed that cannot run or
-a login that fails is a sentence and a **guest capture**, never a stop —
-the report never fails, and the pair (what the state is, what the pixels
-say) stays honest. No hook runs the seed: a site mutation belongs to a
-command a person or a capture flow asks for, never to a commit.
+The capture session is **minted, not logged in**. The seed's last line is
+the site's own `logged_in` auth cookie (`wp_generate_auth_cookie()` with a
+short TTL), signed for the fixture customer. A login form is a human's
+path and the antispam plugins guard it — a honeypot, a JS-incremented
+timeout field — so a headless capture that fills the form in a second is
+a spammer by the form's own definition (verified live: the antispam
+marked the fixture's form login, and the login limiter counted the
+attempts). `visual` and `perf` seed first whenever the fixture file
+exists, then carry the minted cookie: the visual tool presents it as a
+browser cookie in every capture context, the weight tool passes it as
+`--session-cookie=` on every fetch. A seed that cannot run is a sentence
+and a **guest capture**, never a stop — the report never fails, and the
+output names which session the rows carry either way. No hook runs the
+seed: a site mutation belongs to a command a person or a capture flow
+asks for, never to a commit.
 
 ## Consequences
 
@@ -58,6 +65,9 @@ command a person or a capture flow asks for, never to a commit.
 - The fixture is data, not code: a store answers which SKUs make an
   honest cart by writing the file; the harness answers what "seeded"
   means by owning the account and the meta it writes.
+- The capture session is deterministic and plugin-independent: no login
+  form shape to break, no antispam filter to trip, no failed attempts
+  feeding the login limiters — the site signs its own fixture's session.
 - The seed runs against the WordPress above the project — the fixture
   means what the page list means only when that WordPress is the store
   the list points at (the project's dev checkout, `rollout.toml

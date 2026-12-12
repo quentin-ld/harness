@@ -124,14 +124,18 @@ it, project-owned like the page list itself:
   `nothing was changed`.
 
 `visual` and `perf` seed first whenever the fixture file exists, then
-carry the fixture's session (a login per capture context for the
-screenshots, a login and a cookie jar for the weight fetches). A seed that
-cannot run or a login that fails is a sentence and a **guest capture** —
-the report never fails, and the output names which session the rows carry
-either way. The seed runs against the WordPress above the project, so the
-fixture means what the page list means from the project's dev checkout
-(`rollout.toml [checkouts]`); anywhere else the captures run as a guest
-and say so.
+carry the minted session (a browser cookie in every capture context for
+the screenshots, `--session-cookie=` on every fetch for the weight
+report). The session is minted, not logged in: the seed's last line is
+the site's own `logged_in` auth cookie, because a login form is a
+human's path and the antispam plugins guard it — a honeypot, a
+JS-incremented timeout field — so a headless capture that fills the form
+in a second is a spammer by the form's own definition. A seed that
+cannot run is a sentence and a **guest capture** — the report never
+fails, and the output names which session the rows carry either way. The
+seed runs against the WordPress above the project, so the fixture means
+what the page list means from the project's dev checkout (`rollout.toml
+[checkouts]`); anywhere else the captures run as a guest and say so.
 
 ## Greenfield navigation — the header's links come from the mockup
 

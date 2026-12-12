@@ -1368,7 +1368,13 @@ class ReEntryContractTest(unittest.TestCase):
 
     # Consumed on the outer side, and deliberately *not* forwarded: the inner
     # runtime has to resolve to `host`, and `IS_DDEV_PROJECT` is its signal.
-    OUTER_ONLY = {"HARNESS_BACKEND"}
+    # Knobs the outer process owns alone. `HARNESS_BACKEND` decides whether
+    # the runtime re-enters at all, so forwarding it would defeat the
+    # mechanism. `HARNESS_WP_AUTH_COOKIE` is defined (never read) inside
+    # `cmd_visual` -- the one host-side command that skips the re-entry --
+    # as the cart fixture's minted session handed to the browser tool; the
+    # container never sees it because the browser never runs there.
+    OUTER_ONLY = {"HARNESS_BACKEND", "HARNESS_WP_AUTH_COOKIE"}
 
     @classmethod
     def setUpClass(cls) -> None:

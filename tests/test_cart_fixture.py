@@ -10,14 +10,19 @@ before every capture. What this module holds:
 - the seed writes the persistent-cart user meta WooCommerce itself writes,
   and its password stays in the gitignored env file the e2e credentials
   already use, never in the committed fixture;
+- the capture session is minted, not logged in: the seed's last line is
+  the site's own `logged_in` auth cookie, because a login form is a
+  human's path and the antispam plugins guard it (a honeypot, a
+  JS-incremented timeout field -- a headless capture that fills the form in
+  a second is a spammer by the form's own definition);
 - the seed is a state command (0 seeded, 1 with a sentence), and the two
   capture commands seed first when the fixture file exists, so nobody
   captures an empty cart by forgetting to seed one;
 - no hook may run the seed: a site mutation belongs to a command a person
   or a capture flow asks for, never to a commit;
-- the two capture tools read the same two files the seed does, log in as
-  the fixture's customer, and fall back to a guest with a sentence --
-  never a stop -- when the fixture or the login is missing.
+- the two capture tools carry the minted cookie (env for the browser,
+  `--session-cookie=` for the fetcher) and fall back to a guest with a
+  sentence -- never a stop -- when the fixture is absent.
 """
 
 from __future__ import annotations
@@ -77,6 +82,27 @@ class CartSeedShapeTest(unittest.TestCase):
         # The loader drops an item whose hash no longer matches the live
         # product, so the hash is computed against the product at seed time.
         self.assertIn("data_hash", self.text)
+        # A cart item carries its own key the way add_to_cart() stores it:
+        # the store's own integrations read it (polylang-wc's cart-language
+        # persistence does `$item['key']`, and a PHP warning mid-boot breaks
+        # the block cart's hydration).
+        self.assertIn("'key'", self.text)
+
+    def test_the_seed_clears_the_stored_session(self) -> None:
+        # A logged-in customer's WooCommerce session survives capture
+        # contexts (keyed by user id, not cookie), and a session cart that
+        # is not null SHADOWS the persistent cart in the loader's merge --
+        # so a changed fixture would keep rendering the previous run's cart.
+        self.assertIn("delete_session", self.text)
+        self.assertIn("SHADOWS", self.text)
+
+    def test_the_seed_mints_the_capture_session_not_a_login(self) -> None:
+        # A login form is a human's path and the antispam plugins guard it;
+        # the capture session is the site's own signed cookie.
+        self.assertIn("wp_generate_auth_cookie", self.text)
+        self.assertIn("auth-cookie", self.text)
+        self.assertIn("wordpress_logged_in_", self.text)
+        self.assertNotIn("wp-login.php", self.text)
 
     def test_the_seed_is_a_state_command_not_a_report(self) -> None:
         self.assertIn("Exit: 0 when the fixture is seeded", self.text)
@@ -106,7 +132,7 @@ class CartSeedSyntaxTest(unittest.TestCase):
 
 
 class CaptureSessionTest(unittest.TestCase):
-    """The visual and weight tools carry the fixture's session or say so."""
+    """The visual and weight tools carry the minted session or say so."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -117,35 +143,46 @@ class CaptureSessionTest(unittest.TestCase):
             WEIGHT.read_text(encoding="utf-8"),
             {"HARNESS_VERSION": "0.0.0", "PROJECT_TEXT_DOMAIN": "test"},
         )
+        cls.runtime = RUNTIME.read_text(encoding="utf-8")
 
-    def test_both_tools_read_the_fixture_and_the_env_password(self) -> None:
-        for text in (self.visual, self.weight):
-            self.assertIn(FIXTURE_FILE, text)
-            self.assertIn(PASSWORD_KEY, text)
+    def test_visual_carries_the_cookie_as_a_browser_cookie(self) -> None:
+        self.assertIn("HARNESS_WP_AUTH_COOKIE", self.visual)
+        self.assertIn("addCookies", self.visual)
+        self.assertIn("as the cart-fixture customer", self.visual)
+        # No login form: the antispam-guarded human path is not the fixture's.
+        self.assertNotIn("wp-login.php", self.visual)
+        self.assertNotIn("#user_login", self.visual)
 
-    def test_visual_logs_in_through_the_login_form_or_falls_back(self) -> None:
-        self.assertIn("/wp-login.php", self.visual)
-        self.assertIn("cart-fixture customer", self.visual)
-        self.assertIn("captured as a guest", self.visual)
+    def test_weight_carries_the_cookie_as_a_fetch_cookie(self) -> None:
+        self.assertIn("--session-cookie=", self.weight)
+        self.assertIn("CURLOPT_COOKIE", self.weight)
+        self.assertIn("as the cart-fixture customer", self.weight)
+        self.assertNotIn("wp-login.php", self.weight)
+        # The cookie crosses as an argument; a named option is not a page
+        # to weigh, so the URL collection skips it or the report shrinks
+        # to the cookie itself.
+        self.assertIn("are not pages to weigh", self.weight)
 
-    def test_weight_carries_the_session_and_cleans_its_jar(self) -> None:
-        self.assertIn("wordpress_logged_in", self.weight)
-        self.assertIn("guest fetches", self.weight)
-        # The jar is the report's residue in the system's temp dir; it must
-        # not outlive the process that wrote it.
-        self.assertIn("unlink( $pw_jar )", self.weight)
-
-    def test_the_two_capture_commands_seed_before_capturing(self) -> None:
-        runtime = RUNTIME.read_text(encoding="utf-8")
+    def test_the_two_capture_commands_seed_and_pass_the_session(self) -> None:
+        self.assertIn("cart-seed: auth-cookie", self.runtime)
         for command in ("cmd_visual() {", "cmd_perf() {"):
-            start = runtime.index(command)
-            end = runtime.index("\n}\n", start)
-            body = runtime[start:end]
-            self.assertIn(
-                "if [[ -f .config/cart-fixture.json ]]; then", body, command
-            )
-            self.assertIn("run wp eval-file bin/cart-seed.php", body, command)
+            start = self.runtime.index(command)
+            end = self.runtime.index("\n}\n", start)
+            body = self.runtime[start:end]
+            self.assertIn("_cart_seed_session", body, command)
             self.assertIn("run as a guest", body, command)
+        # The session crosses to the browser tool as a defined-and-exported
+        # env var (the outer process owns `visual`), and to the fetch tool as
+        # an argument -- the one env the container does not carry.
+        self.assertIn(
+            'HARNESS_WP_AUTH_COOKIE="$_CART_SESSION"', self.runtime
+        )
+        self.assertIn("--session-cookie=\"$_CART_SESSION\"", self.runtime)
+
+    def test_the_seed_output_is_shown_even_when_the_cookie_is_not_taken(self) -> None:
+        # A seed that failed or did not mint must not be silent: its report
+        # is printed before the guest sentence.
+        self.assertIn('printf \'%s\\n\' "$seed_out"', self.runtime)
 
 
 class CartSeedRegistrationTest(unittest.TestCase):

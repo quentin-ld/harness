@@ -13,12 +13,12 @@
  *
  * URLs come from the arguments or from `.config/site-urls.txt` (one full
  * URL per line, `#` comments) -- the same project-owned page list the
- * visual gate reads. When `.config/cart-fixture.json` and
- * `WP_CART_PASSWORD` (in `.config/wp-tests.env`) are both present, the
- * report logs in as the fixture's customer and carries the session on
- * every fetch -- the cart and checkout rows weigh the documents the
- * routes exist to deliver, not the empty-cart shell a sessionless
- * request answers.
+ * visual gate reads. When the runtime has seeded the cart fixture, it
+ * passes the session the site minted for the fixture's customer as
+ * `--session-cookie=name=value`, and the report carries it on every
+ * fetch -- the cart and checkout rows weigh the documents the routes
+ * exist to deliver, not the empty-cart shell a sessionless request
+ * answers.
  *
  * Usage, through the project's runtime:
  *
@@ -47,39 +47,16 @@ $root = false !== $cwd ? $cwd : '.';
 const PW_INLINE_BUDGET = 40960;
 
 /**
- * Read a KEY=value line from a .env file, the shape `.config/wp-tests.env`
- * carries. The value is trimmed raw: a password may carry any byte, and an
- * env file is not a place to interpret.
- *
- * @param string $file The env file's path.
- * @param string $key  The key without its `=` and newline.
- * @return string The value, or '' when the file or the key is absent.
- */
-function pw_env( string $file, string $key ): string {
-	if ( ! is_file( $file ) ) {
-		return '';
-	}
-	$lines = file( $file, FILE_IGNORE_NEW_LINES );
-	$lines = false === $lines ? array() : $lines;
-	foreach ( $lines as $line ) {
-		if ( 1 === preg_match( '/^' . preg_quote( $key, '/' ) . '=(.*)$/', (string) $line, $match ) ) {
-			return trim( (string) $match[1] );
-		}
-	}
-	return '';
-}
-
-/**
  * Fetch a URL, following redirects, with a timeout. curl when the machine
  * carries it, streams otherwise.
  *
  * @param string $url     The URL to fetch.
  * @param int    $status  Filled with the HTTP status code.
  * @param string $error   Filled with the failure sentence, when there is one.
- * @param string $jar     A curl cookie jar to carry a session in ('' = guest).
+ * @param string $cookie  A `name=value` cookie to carry ('' = guest).
  * @return string The body.
  */
-function pw_fetch( string $url, int &$status, string &$error, string $jar = '' ): string {
+function pw_fetch( string $url, int &$status, string &$error, string $cookie = '' ): string {
 	$status = 0;
 	$error  = '';
 	if ( function_exists( 'curl_init' ) ) {
@@ -92,9 +69,8 @@ function pw_fetch( string $url, int &$status, string &$error, string $jar = '' )
 			CURLOPT_CONNECTTIMEOUT => 5,
 			CURLOPT_USERAGENT      => 'harness page-weight',
 		);
-		if ( '' !== $jar ) {
-			$opts[ CURLOPT_COOKIEFILE ] = $jar;
-			$opts[ CURLOPT_COOKIEJAR ]  = $jar;
+		if ( '' !== $cookie ) {
+			$opts[ CURLOPT_COOKIE ] = $cookie;
 		}
 		curl_setopt_array( $handle, $opts );
 		$body   = (string) curl_exec( $handle );
@@ -179,6 +155,11 @@ function pw_bytes( int $bytes ): string {
 
 $pw_urls = array();
 foreach ( array_slice( $argv, 1 ) as $arg ) {
+	// The session cookie crosses as an argument, not a URL: named options
+	// are not pages to weigh.
+	if ( 1 === preg_match( '/^--session-cookie=/', (string) $arg ) ) {
+		continue;
+	}
 	$pw_urls[] = $arg;
 }
 if ( 0 === count( $pw_urls ) && is_file( $root . '/.config/site-urls.txt' ) ) {
@@ -200,58 +181,19 @@ if ( 0 === count( $pw_urls ) ) {
 // The capture session's shopper, when the project carries a cart fixture.
 // ---------------------------------------------------------------------------
 //
-// The cart and checkout routes answer an empty-cart shell (or a redirect
-// to it) to a sessionless request, so a weight row taken against them
-// measures a document the template never produced. `.config/cart-fixture.json`
-// (customer, items) plus `WP_CART_PASSWORD` in `.config/wp-tests.env` name
-// the seeded shopper `bin/harness cart-seed` owns; when both are here, the
-// report logs in as that customer once and carries the session on every
-// fetch. The fixture file's absence is the plain guest report of today; a
-// login that fails is a sentence and a guest report, never a stop.
+// The cart and checkout routes answer an empty-cart shell (or a redirect to
+// it) to a sessionless request, so a weight row taken against them measures
+// a document the template never produced. The runtime seeds the fixture
+// first and passes the session the site minted for it -- the `logged_in`
+// auth cookie `wp_generate_auth_cookie()` signs, carried here as
+// `--session-cookie=name=value`. A login form is a human's path and the
+// antispam plugins guard it, so the fixture's session is minted, not logged
+// in. An absent cookie is the plain guest report of today.
 
-$pw_jar      = '';
-$pw_customer = '';
-if ( is_file( $root . '/.config/cart-fixture.json' ) ) {
-	$pw_fixture = json_decode( (string) file_get_contents( $root . '/.config/cart-fixture.json' ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone report: reading a project config file, not a remote resource.
-	$pw_login   = is_array( $pw_fixture ) && is_string( $pw_fixture['customer'] ?? null ) ? trim( $pw_fixture['customer'] ) : '';
-	$pw_pass    = pw_env( $root . '/.config/wp-tests.env', 'WP_CART_PASSWORD' );
-	if ( '' !== $pw_login && '' !== $pw_pass && function_exists( 'curl_init' ) ) {
-		$pw_origin = (string) preg_replace( '#^(https?://[^/]+).*$#', '$1', $pw_urls[0] );
-		$pw_jar    = (string) tempnam( sys_get_temp_dir(), 'pw-jar-' );
-		$pw_ch     = curl_init( $pw_origin . '/wp-login.php' );
-		curl_setopt_array(
-			$pw_ch,
-			array(
-				CURLOPT_RETURNTRANSFER => true,
-				CURLOPT_TIMEOUT        => 15,
-				CURLOPT_CONNECTTIMEOUT => 5,
-				CURLOPT_USERAGENT      => 'harness page-weight',
-				CURLOPT_POST           => true,
-				CURLOPT_POSTFIELDS     => http_build_query(
-					array(
-						'log'        => $pw_login,
-						'pwd'        => $pw_pass,
-						'wp-submit'  => 'Log In',
-						'redirect_to' => $pw_origin . '/',
-						'testcookie' => '1',
-					)
-				),
-				CURLOPT_COOKIEFILE     => $pw_jar,
-				CURLOPT_COOKIEJAR      => $pw_jar,
-			)
-		);
-		curl_exec( $pw_ch );
-		curl_close( $pw_ch );
-		// The logged-in cookie in the jar is the one fact that says the login
-		// answered -- a redirect or a form re-render is a guest report waiting
-		// to be named.
-		$pw_jar_text = (string) file_get_contents( $pw_jar ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone report: reading the report's own cookie jar.
-		if ( false !== strpos( $pw_jar_text, 'wordpress_logged_in' ) ) {
-			$pw_customer = $pw_login;
-		} else {
-			$pw_jar      = '';
-			printf( "page-weight: login as %s failed -- the rows below are guest fetches\n", $pw_login );
-		}
+$pw_cookie = '';
+foreach ( array_slice( $argv, 1 ) as $pw_arg ) {
+	if ( 1 === preg_match( '/^--session-cookie=(.+)$/', (string) $pw_arg, $pw_match ) ) {
+		$pw_cookie = (string) $pw_match[1];
 	}
 }
 
@@ -265,12 +207,12 @@ if ( is_file( $root . '/.config/cart-fixture.json' ) ) {
 // markup for a browser to render. That is the whole point of the file.
 // phpcs:disable WordPress.Security.EscapeOutput
 printf( "page-weight: %d URL(s); the inline line is %s, and a report never fails\n", count( $pw_urls ), pw_bytes( PW_INLINE_BUDGET ) );
-printf( "page-weight: session %s\n", '' !== $pw_customer ? "as the cart-fixture customer {$pw_customer}" : 'guest (no cart fixture, or its password is absent)' );
+printf( "page-weight: session %s\n", '' !== $pw_cookie ? 'as the cart-fixture customer' : 'guest (no cart fixture seeded)' );
 
 foreach ( $pw_urls as $url ) {
 	$pw_status = 0;
 	$pw_error  = '';
-	$html      = pw_fetch( $url, $pw_status, $pw_error, $pw_jar );
+	$html      = pw_fetch( $url, $pw_status, $pw_error, $pw_cookie );
 	if ( '' !== $pw_error || 200 !== $pw_status ) {
 		printf( "  %s  not fetched (status %d%s)\n", $url, $pw_status, '' !== $pw_error ? ": {$pw_error}" : '' );
 		continue;
@@ -328,12 +270,5 @@ foreach ( $pw_urls as $url ) {
 	printf( "    scripts %d inline, %d external\n", $inline_scripts, $external_scripts );
 }
 // phpcs:enable WordPress.Security.EscapeOutput
-
-// The session's jar is the report's own residue: a temp file nobody else
-// holds, gone before the process that made it ends.
-if ( '' !== $pw_jar && is_file( $pw_jar ) ) {
-	// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink.unlink -- Standalone report: its own temp cookie jar.
-	unlink( $pw_jar );
-}
 
 exit( 0 );

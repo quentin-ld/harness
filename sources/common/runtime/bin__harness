@@ -781,8 +781,10 @@ cmd_slice() {
 # (`.config/cart-fixture.json`: customer, items), the password lives in
 # the gitignored `.config/wp-tests.env` (WP_CART_PASSWORD), and the seed
 # writes the persistent-cart user meta WooCommerce itself writes, so a
-# logged-in capture context loads it on arrival. A state command: exit 0
-# when seeded, 1 with a sentence when not. On demand directly, and always
+# capture session with the fixture's cookie loads it on arrival. It mints
+# the site's own `logged_in` cookie for that customer -- the capture
+# session -- and prints it on its last line. A state command: exit 0 when
+# seeded, 1 with a sentence when not. On demand directly, and always
 # before `visual`/`perf` when the fixture file exists, so nobody can
 # capture an empty cart by forgetting to seed one. The seed runs against
 # the WordPress above this project -- the fixture means what the page
@@ -792,6 +794,28 @@ cmd_cart_seed() {
 	step "Cart fixture (seeded shopper for captures)"
 	require_tool wp
 	run wp eval-file bin/cart-seed.php "$@"
+}
+
+# The cart fixture's session, when the project carries one: the seed runs,
+# its output is shown, and the `auth-cookie` line it ends with becomes the
+# capture session the tools carry. The seed mints the site's own
+# `logged_in` cookie for the fixture customer -- a login form is a human's
+# path, and the antispam plugins guard it (a honeypot, a JS-incremented
+# timeout field: a headless capture that fills the form in a second is a
+# spammer by the form's own definition). Prints nothing on the guest path.
+_cart_seed_session() {
+	local seed_out cookie
+	if [[ ! -f .config/cart-fixture.json ]]; then
+		return 1
+	fi
+	seed_out="$(run wp eval-file bin/cart-seed.php)" || return 1
+	printf '%s\n' "$seed_out"
+	cookie="$(sed -n 's/^cart-seed: auth-cookie //p' <<<"$seed_out")"
+	if [[ -z "$cookie" ]]; then
+		return 1
+	fi
+	_CART_SESSION="$cookie"
+	return 0
 }
 
 # Screenshots against a baseline, two viewports. `roundtrip` and
@@ -806,18 +830,17 @@ cmd_cart_seed() {
 # answers, URLs come from `.config/site-urls.txt` or the arguments, and
 # every missing piece is a skip with a sentence. A report, never a failure,
 # unless `--fail-above=<pct>` names the threshold that makes it one.
-# A `.config/cart-fixture.json` seeds first and the session logs in as its
-# customer, so the cart routes render the document the pair is asked to
+# A cart fixture seeds first and its session is presented in every capture
+# context, so the cart routes render the document the pair is asked to
 # judge; a seed that cannot run is a sentence and a guest capture, never
 # a stop.
 cmd_visual() {
 	step "Visual diff (1440x900, 390x844)"
-	if [[ -f .config/cart-fixture.json ]]; then
-		if run wp eval-file bin/cart-seed.php; then
-			info "cart fixture seeded -- the capture session logs in as its customer"
-		else
-			info "cart fixture not seeded (the report above says why) -- captures run as a guest"
-		fi
+	_CART_SESSION=""
+	if _cart_seed_session; then
+		info "cart fixture seeded -- captures carry its customer's session"
+	else
+		info "cart fixture not seeded (the report above says why, when there is one) -- captures run as a guest"
 	fi
 	local node_bin
 	node_bin="$(command -v node || true)"
@@ -828,6 +851,10 @@ cmd_visual() {
 		info "node is absent from this machine; the visual diff reports nothing."
 		return 0
 	fi
+	# The capture session the seed minted, defined (not read) here: the
+	# browser tool carries it as env.
+	HARNESS_WP_AUTH_COOKIE="$_CART_SESSION"
+	export HARNESS_WP_AUTH_COOKIE
 	_host_exec "$node_bin" bin/visual-check.mjs "$@"
 }
 
@@ -839,17 +866,20 @@ cmd_visual() {
 # a weight that blocks is a lint gate wearing a budget's name, and the
 # visual gate reads the same page list, so one .config/site-urls.txt serves
 # both halves of the same question: does the template match the design, in
-# pixels and in weight. A `.config/cart-fixture.json` seeds first and the
-# fetches carry its customer's session, so the cart and checkout rows
-# weigh the documents the routes exist to deliver.
+# pixels and in weight. A cart fixture seeds first and its minted session
+# rides the fetches, so the cart and checkout rows weigh the documents the
+# routes exist to deliver.
 cmd_perf() {
 	step "Rendered page weight (report)"
-	if [[ -f .config/cart-fixture.json ]]; then
-		if run wp eval-file bin/cart-seed.php; then
-			info "cart fixture seeded -- the weight report fetches as its customer"
-		else
-			info "cart fixture not seeded (the report above says why) -- fetches run as a guest"
-		fi
+	_CART_SESSION=""
+	if _cart_seed_session; then
+		info "cart fixture seeded -- the weight report fetches as its customer"
+	else
+		info "cart fixture not seeded (the report above says why, when there is one) -- fetches run as a guest"
+	fi
+	if [[ -n "$_CART_SESSION" ]]; then
+		run php bin/check-page-weight.php --session-cookie="$_CART_SESSION" "$@"
+		return 0
 	fi
 	run php bin/check-page-weight.php "$@"
 }
@@ -5268,9 +5298,10 @@ ${PROJECT_SLUG} harness ${HARNESS_VERSION} — backend: ${BACKEND:-unresolved}
   bin/harness cart-seed        seed the cart fixture (.config/cart-fixture.json:
                                customer + items; password: WP_CART_PASSWORD in
                                .config/wp-tests.env) as the persistent cart of
-                               its customer account, so visual/perf capture
-                               the cart and checkout documents instead of the
-                               empty-cart shell. State command: 0 seeded,
+                               its customer account, and mint the capture
+                               session the site signs for it -- so visual/perf
+                               capture the cart and checkout documents instead
+                               of the empty-cart shell. State command: 0 seeded,
                                1 with a sentence. Runs before visual/perf when
                                the fixture file exists
   bin/harness pattern <sub>     the integration methodology: pattern by

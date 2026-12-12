@@ -32,10 +32,17 @@
  * `_woocommerce_persistent_cart_<blog_id>` in the shape WooCommerce
  * itself writes (the cart items without the `data` element), which the
  * cart-session loader merges for a logged-in customer whose session cart
- * is empty -- a fresh browser context, which is what every capture is.
+ * is empty -- a fresh capture context, which is what every capture is.
  * Item hashes are computed against the live product at seed time, so a
  * product that changed under the fixture is dropped by the loader, not
  * rendered wrong.
+ *
+ * The capture session is minted, not logged in: a login form is a
+ * human's path and the antispam plugins guard it (a honeypot, a
+ * JS-incremented timeout field -- a headless capture that fills the form
+ * in a second is a spammer by the form's own definition), so the seed's
+ * last line is the `logged_in` auth cookie the site signs for its own
+ * fixture customer, and the capture tools carry it.
  *
  * Usage, through the project's runtime (wp-cli's eval-file carries no
  * flags):
@@ -194,11 +201,17 @@ foreach ( array_values( $harness_cart_items ) as $harness_cart_index => $harness
 	}
 	/*
 	 * The canonical session item shape: what `get_cart_for_session()`
-	 * writes, minus the parts the loader recomputes. `data_hash` comes
-	 * from the live product, so a product that changed since the seed is
-	 * dropped by the loader instead of rendered stale.
+	 * writes, minus the parts the loader recomputes. `key` mirrors the
+	 * item's array key the way `WC_Cart::add_to_cart()` stores it -- the
+	 * store's own integrations read it (polylang-wc's cart-language
+	 * persistence does `$item['key']`, and a PHP warning mid-boot breaks
+	 * the block cart's REST hydration). `data_hash` comes from the live
+	 * product, so a product that changed since the seed is dropped by the
+	 * loader instead of rendered stale.
 	 */
-	$harness_cart_seeded[ md5( 'fixture:' . $harness_cart_index . ':' . $harness_cart_sku ) ] = array(
+	$harness_cart_key = md5( 'fixture:' . $harness_cart_index . ':' . $harness_cart_sku );
+	$harness_cart_seeded[ $harness_cart_key ] = array(
+		'key'          => $harness_cart_key,
 		'product_id'   => $harness_cart_product->get_id(),
 		'variation_id' => 0,
 		'quantity'     => $harness_cart_qty,
@@ -226,6 +239,41 @@ update_user_meta(
 	array( 'cart' => $harness_cart_seeded )
 );
 echo 'cart-seed: ' . count( $harness_cart_seeded ) . ' item(s) seeded, total ' . number_format( $harness_cart_total, 2 ) . " {$currency}\n";
+
+/*
+ * The stored WooCommerce session, deleted: a logged-in customer's session
+ * survives every capture context (it is keyed by the user id, not by the
+ * cookie a context does not have), and a session cart that is not null
+ * SHADOWS the persistent cart in the loader's merge -- so a fixture that
+ * changed would keep rendering the cart the previous run seeded. Clearing
+ * it here makes every capture load exactly the meta above, whatever ran
+ * before it.
+ */
+if ( class_exists( 'WC_Session_Handler' ) ) {
+	$harness_cart_session = new WC_Session_Handler();
+	$harness_cart_session->delete_session( (string) $harness_cart_user_id );
+	echo "cart-seed: stored session cleared -- a fresh capture loads the fixture above\n";
+}
+
+/*
+ * The capture session, minted by the site for its own fixture customer:
+ * the `logged_in` auth cookie `wp_generate_auth_cookie()` signs. A login
+ * form is a human's path and the antispam plugins guard it (a honeypot, a
+ * JS-incremented timeout field -- a headless capture that fills the form
+ * in a second is a spammer by the form's own definition), so the capture
+ * tools carry this cookie instead: one deterministic line, no form
+ * shape to break, no failed attempts feeding the login limiters. The
+ * short TTL keeps every capture run its own session.
+ */
+wp_cookie_constants();
+$harness_cart_hash  = defined( 'COOKIEHASH' ) ? COOKIEHASH : md5( site_url() );
+$harness_cart_name   = 'wordpress_logged_in_' . $harness_cart_hash;
+$harness_cart_expiry = time() + HOUR_IN_SECONDS;
+$harness_cart_value  = wp_generate_auth_cookie( $harness_cart_user_id, $harness_cart_expiry, 'logged_in' );
+if ( ! is_string( $harness_cart_value ) || '' === $harness_cart_value ) {
+	$harness_cart_fail( 'the site would not mint the capture session cookie -- the fixture is seeded, but the captures need a login form instead.' );
+}
 // phpcs:ignore WordPress.Security.EscapeOutput -- A CLI report, not a page: WordPress's escaping layer does not exist here.
 echo "cart-seed: seeded -- captures: log in as {$harness_cart_login}\n";
+echo "cart-seed: auth-cookie {$harness_cart_name}={$harness_cart_value}\n";
 exit( 0 );
