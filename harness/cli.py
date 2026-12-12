@@ -11,6 +11,7 @@ from pathlib import Path
 
 from harness import HARNESS_VERSION
 from harness import docs as docs_pkg
+from harness import fonts as fonts_pkg
 from harness import readme as readme_pkg
 from harness import scaffold as scaffold_pkg
 from harness.project import Project, ProjectError
@@ -193,6 +194,41 @@ def cmd_scaffold(args: argparse.Namespace) -> int:
         "then `harness sync --project "
         f"{args.slug}` adopts it like any other theme."
     )
+    return EXIT_OK
+
+
+def cmd_font_ingest(args: argparse.Namespace) -> int:
+    """Bring a mockup's font into the scaffold's stock, licensed (ADR 0072).
+
+    The pipeline had no step between "the mockup ships a woff2" and "the
+    tokens name it": the scaffold raises on any family it does not ship,
+    and the only way in was a hand-placed file -- the way a licence gets
+    forgotten. This is the step: one font, its family, its licence, its
+    provenance row.
+    """
+    try:
+        result = fonts_pkg.ingest_font(
+            scaffold_pkg.FONTS_DIR,
+            Path(args.font),
+            args.family,
+            args.licence,
+            source=args.source,
+            force=args.force,
+        )
+    except fonts_pkg.FontIngestError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+
+    print(
+        f"font-ingest: {result.action} {result.font} (family {result.family!r},"
+        f" licence {result.licence}) into the scaffold's stock"
+    )
+    if result.action == "ingested":
+        print(
+            "font-ingest: next: declare the face in the project's tokens"
+            f" (src: assets/fonts/{result.font}) and the scaffold ships it"
+            " with its licence"
+        )
     return EXIT_OK
 
 
@@ -628,6 +664,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_scaffold.set_defaults(func=cmd_scaffold)
 
+    p_font = sub.add_parser(
+        "font-ingest",
+        help="bring a mockup's woff2 into the scaffold's stock, licensed",
+    )
+    p_font.add_argument("font", help="the woff2 file to ingest")
+    p_font.add_argument(
+        "--family",
+        required=True,
+        help="the family name the tokens will declare (the woff2 name table cannot be read without brotli)",
+    )
+    p_font.add_argument(
+        "--licence",
+        required=True,
+        help="a licence stem already in the stock (e.g. OFL for OFL.txt) or the path to the licence text to ship",
+    )
+    p_font.add_argument(
+        "--source",
+        help="where the font came from, for the provenance row (default: the file path)",
+    )
+    p_font.add_argument(
+        "--force",
+        action="store_true",
+        help="replace a stock font whose bytes differ",
+    )
+    p_font.set_defaults(func=cmd_font_ingest)
+
     p_sync = sub.add_parser("sync", help="render the harness into projects")
     p_sync.add_argument("--project", nargs="*", help="restrict to these slugs")
     p_sync.add_argument("--only", help="restrict to these destination paths")
@@ -733,6 +795,11 @@ def main(argv: list[str] | None = None) -> int:
     except scaffold_pkg.ScaffoldError as exc:
         # The scaffold's own failure mode: an invalid config, an existing
         # directory, a missing font. One sentence, the same as the others.
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    except fonts_pkg.FontIngestError as exc:
+        # One sentence, the same contract: a non-woff2 file, a missing
+        # licence, a font that differs from the stock's copy.
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_ERROR
     except RolloutError as exc:

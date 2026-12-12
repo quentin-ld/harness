@@ -517,9 +517,16 @@ def _font_files(tokens: dict) -> list[tuple[str, Path]]:
 
     Every licence text beside a declared font file ships with it: a font
     without its licence is a licence violation waiting for a distribution,
-    and the tokens cannot know which files the licences are.
+    and the tokens cannot know which files the licences are. A stock with
+    no licence text at all is refused outright -- the ingest command is
+    the only way a font enters it, and it refuses an unlicensed font.
     """
     out: list[tuple[str, Path]] = []
+    # The stock's licence texts, read once: every font ships with all of
+    # them, and a stock that carries none while a font waits to ship is a
+    # licence violation waiting for a distribution -- refused before the
+    # first file is written.
+    licences = sorted(FONTS_DIR.glob("*.txt"))
     for family in tokens["typography"]["fontFamilies"]:
         for face in family.get("fontFace", []):
             for src in face["src"]:
@@ -529,8 +536,15 @@ def _font_files(tokens: dict) -> list[tuple[str, Path]]:
                         f"the tokens embed {src!r} and no such font ships with"
                         f" the scaffold ({source} is missing)"
                     )
+                if not licences:
+                    raise ScaffoldError(
+                        "the scaffold's font stock carries no licence text --"
+                        " ingest the fonts with `bin/harness font-ingest`"
+                        " (a font without its licence is a licence violation"
+                        " waiting for a distribution)"
+                    )
                 out.append((src, source))
-                for licence in sorted(FONTS_DIR.glob("*.txt")):
+                for licence in licences:
                     if licence.name != source.name:
                         out.append((f"assets/fonts/{licence.name}", licence))
     return out

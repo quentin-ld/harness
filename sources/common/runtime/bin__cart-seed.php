@@ -82,7 +82,8 @@ function harness_cart_env( string $file, string $key ): string {
 	}
 	// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Standalone seed: reading a project config file, not a remote resource.
 	$lines = (string) file_get_contents( $file );
-	foreach ( preg_split( '/\R/u', $lines ) ?: array() as $line ) {
+	$split = preg_split( '/\R/u', $lines );
+	foreach ( ( false === $split ? array() : $split ) as $line ) {
 		if ( 1 === preg_match( '/^' . preg_quote( $key, '/' ) . '=(.*)$/', $line, $m ) ) {
 			return trim( (string) $m[1] );
 		}
@@ -91,8 +92,11 @@ function harness_cart_env( string $file, string $key ): string {
 }
 
 $harness_cart_cwd  = (string) getcwd();
-$harness_cart_root = $harness_cart_cwd ?: '.';
+$harness_cart_root = '' !== $harness_cart_cwd ? $harness_cart_cwd : '.';
 
+// A CLI state command, not a page: WordPress's escaping layer does not exist
+// here, and fwrite to STDERR is the channel a CLI report owns.
+// phpcs:disable WordPress.Security.EscapeOutput, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
 $harness_cart_fail = static function ( string $why ): void {
 	fwrite( STDERR, "cart-seed: $why\n" );
 	exit( 1 );
@@ -185,11 +189,11 @@ foreach ( array_values( $harness_cart_items ) as $harness_cart_index => $harness
 	$harness_cart_sku = is_array( $harness_cart_item ) && is_string( $harness_cart_item['sku'] ?? null ) ? trim( $harness_cart_item['sku'] ) : '';
 	$harness_cart_qty = is_array( $harness_cart_item ) && is_numeric( $harness_cart_item['qty'] ?? null ) ? max( 1, (int) $harness_cart_item['qty'] ) : 1;
 	if ( '' === $harness_cart_sku ) {
-		echo "cart-seed: item " . ( $harness_cart_index + 1 ) . " has no sku -- skipped\n";
+		echo 'cart-seed: item ' . (string) ( $harness_cart_index + 1 ) . " has no sku -- skipped\n";
 		continue;
 	}
 	$harness_cart_product_id = (int) wc_get_product_id_by_sku( $harness_cart_sku );
-	$harness_cart_product   = $harness_cart_product_id > 0 ? wc_get_product( $harness_cart_product_id ) : false;
+	$harness_cart_product    = $harness_cart_product_id > 0 ? wc_get_product( $harness_cart_product_id ) : false;
 	if ( ! $harness_cart_product instanceof WC_Product || ! $harness_cart_product->exists() ) {
 		echo "cart-seed: no product with sku \"{$harness_cart_sku}\" -- item skipped\n";
 		continue;
@@ -199,6 +203,7 @@ foreach ( array_values( $harness_cart_items ) as $harness_cart_index => $harness
 		echo "cart-seed: \"{$harness_cart_sku}\" is not purchasable -- item skipped\n";
 		continue;
 	}
+
 	/*
 	 * The canonical session item shape: what `get_cart_for_session()`
 	 * writes, minus the parts the loader recomputes. `key` mirrors the
@@ -209,7 +214,7 @@ foreach ( array_values( $harness_cart_items ) as $harness_cart_index => $harness
 	 * product, so a product that changed since the seed is dropped by the
 	 * loader instead of rendered stale.
 	 */
-	$harness_cart_key = md5( 'fixture:' . $harness_cart_index . ':' . $harness_cart_sku );
+	$harness_cart_key                         = md5( 'fixture:' . $harness_cart_index . ':' . $harness_cart_sku );
 	$harness_cart_seeded[ $harness_cart_key ] = array(
 		'key'          => $harness_cart_key,
 		'product_id'   => $harness_cart_product->get_id(),
@@ -218,7 +223,7 @@ foreach ( array_values( $harness_cart_items ) as $harness_cart_index => $harness
 		'variation'    => array(),
 		'data_hash'    => wc_get_cart_item_data_hash( $harness_cart_product ),
 	);
-	$harness_cart_total += (float) $harness_cart_product->get_price() * $harness_cart_qty;
+	$harness_cart_total                      += (float) $harness_cart_product->get_price() * $harness_cart_qty;
 	// phpcs:ignore WordPress.Security.EscapeOutput -- A CLI report, not a page: WordPress's escaping layer does not exist here.
 	echo 'cart-seed: "' . $harness_cart_product->get_name() . '" (sku ' . $harness_cart_sku . ') x' . $harness_cart_qty . ' @ ' . number_format( (float) $harness_cart_product->get_price(), 2 ) . " {$currency}\n";
 }
@@ -266,7 +271,7 @@ if ( class_exists( 'WC_Session_Handler' ) ) {
  * short TTL keeps every capture run its own session.
  */
 wp_cookie_constants();
-$harness_cart_hash  = defined( 'COOKIEHASH' ) ? COOKIEHASH : md5( site_url() );
+$harness_cart_hash   = defined( 'COOKIEHASH' ) ? COOKIEHASH : md5( site_url() );
 $harness_cart_name   = 'wordpress_logged_in_' . $harness_cart_hash;
 $harness_cart_expiry = time() + HOUR_IN_SECONDS;
 $harness_cart_value  = wp_generate_auth_cookie( $harness_cart_user_id, $harness_cart_expiry, 'logged_in' );

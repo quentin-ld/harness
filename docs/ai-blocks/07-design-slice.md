@@ -137,6 +137,21 @@ seed runs against the WordPress above the project, so the fixture means
 what the page list means from the project's dev checkout (`rollout.toml
 [checkouts]`); anywhere else the captures run as a guest and say so.
 
+## The font stock — a mockup family enters the pipeline licensed
+
+A mockup arrives with woff2 files and no licence texts — web exports
+strip them — and the scaffold raises on any family it does not ship. The
+step between the two is the generator's `bin/harness font-ingest
+<file.woff2> --family <name> --licence <OFL|path>`: the woff2 magic is
+verified, the family is named (a woff2's name table is brotli-compressed
+and unreadable without a decoder, so it is not guessed), the licence is
+mandatory — `OFL` ships the stock's own text, a path is copied in — and
+the stock's `FONTS.md` records one provenance row per font: file, family,
+licence, source, day. The tokens stay the project's plan: the command
+fills the stock, the tokens declare the face, the scaffold ships the
+file with its licence. A stock with no licence text refuses to embed at
+all, so a deleted licence cannot ship a violation either.
+
 ## Greenfield navigation — the header's links come from the mockup
 
 The grilling settled Q9 (2026-12-12): when a mockup defines a nav and

@@ -239,10 +239,10 @@ round delivered (generator commits on `main`; theme commits on
 | T-6 | H-1..H-5 (H-2 to verify against the sheets' visual cases, ADR 0062) | delivered (ADR 0068: H-1/H-3 shipped in 9d6edaf, H-2 superseded by visual, H-4/H-5 landed) |
 | T-7 | in-memory render | delivered (ADR 0069: bin/harness render, live on the real hero) |
 | T-8 | `wp_block` usage rule (reserved for client-without-deploy, Q2) | delivered (ADR 0069: synced-block-reference, reported with its ref) |
-| T-9 | cart fixture | pending |
+| T-9 | cart fixture | delivered (ADR 0071: `bin/harness cart-seed` — project-owned fixture, seeded persistent cart in the shape WooCommerce writes, stored session cleared, minted capture session; visual/perf seed first and carry it; guest /commander/ was a 302, the fixture session delivers the document, pairs pixel-identical) |
 | T-10 | hero media by override — rule: no hardcoded media ids | delivered (ADR 0069: hardcoded-attachment-id in patterns/; found the hero's cover id 8243 on its first live run) |
 | T-11 | executable-construct rule in the markup scan | delivered (ADR 0064, `b0c97c5` + repasse hardening: tab/slash/C0 bypasses, fixtures f14–f16) |
-| T-12 | mockup font ingestion (woff2 local + license control) | pending |
+| T-12 | mockup font ingestion (woff2 local + license control) | delivered (ADR 0072: `bin/harness font-ingest` — woff2 magic, mandatory licence, provenance rows in FONTS.md, scaffold refuses a stock with no licence text; proven live on the export's concert-one.woff2) |
 | T-13 | greenfield nav (Q9: hardcoded `wp:navigation-link` in the header part) | delivered (doc 07 + the wp-patterns skill carry the rule; ADR 0070 commit) |
 | T-14 | draft-first in the commit-write bridge (Q8: draft by default, migrations opt out) | delivered (ADR 0070: harness/create-draft, ledger replay, skill rule) |
 
