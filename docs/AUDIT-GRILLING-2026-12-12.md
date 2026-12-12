@@ -275,7 +275,13 @@ Findings by the independent auditor, with the fixes this record carries:
 - **H-1 grilling note unindexed** — fixed: `docs/ai-blocks/README.md`
   indexes this record beside the analysis.
 - **H-2 the plan lived nowhere in the repo** — fixed: the table above.
-- **H-3 runtime never committed in `validation-block`** — fix in that
-  repo, after the generator commit.
+- **H-3 runtime never committed in `validation-block`** — fixed: the
+  repo caught up in one commit (`8b9c5b7`), and putting the runtime under
+  the repo's own `lint:files` gate surfaced 44 WPCS errors the generator
+  had shipped (unescaped report output, WP-global variable collisions,
+  short ternaries, DOM API names) — fixed at the source in the same
+  round (`1a58564`), the standard the other runtime scripts already
+  carried. The peashup-theme-v2 site-root checkout carries the same
+  regenerated runtime (`ec03433`).
 - **M-4/L-1 pre-commit FLEET without `peashup-theme-v2`; diverged dev
   checkout** — reported to the owner; no unilateral change.
