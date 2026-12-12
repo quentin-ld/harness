@@ -48,6 +48,18 @@ class PatternMethodologyTest(unittest.TestCase):
         ):
             self.assertIn(label, self.text, f"sheet template must carry {label!r}")
 
+    def test_sheet_declares_its_sync_term_and_the_gate_requires_it(self) -> None:
+        # ADR 0063's consequence: the sheet records which composition sync
+        # term the unit ships as, and the gate refuses an undeclared term —
+        # an arbitration nobody wrote down is an arbitration the next reader
+        # re-argues.
+        self.assertIn("Sync term: `", self.text)
+        for term in ("file + reference", "file + overrides", "wp_block synced", "copy"):
+            self.assertIn(term, self.text, f"sheet template must name {term!r}")
+        gate = re.search(r"pattern_gate\(\) \{(.*?)^\}", self.text, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(gate)
+        self.assertIn("Sync term", gate.group(1))
+
     def test_check_ticks_boxes_only_on_green_and_logs(self) -> None:
         self.assertIn('sed -i "0,/^- \\[ \\] ${tick}', self.text)
         self.assertIn("date -u +%Y-%m-%dT%H:%M:%SZ", self.text)

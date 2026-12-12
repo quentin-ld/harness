@@ -855,6 +855,8 @@ Unit: \`${unit:-<no file yet — create patterns/${name}.php, parts/${name}.html
 
 Mockup: \`docs/**/screenshots/maquette/<page>.png\` — slice rows in \`docs/design-slice.md\`
 
+Sync term: \`file + overrides\` — file + reference / file + overrides / wp_block synced / copy; the wp-patterns skill carries the arbitration table. Edit this line if the unit ships as another term.
+
 ## Gates (automatic — \`bin/harness pattern check ${name}\`)
 - [ ] markup
 - [ ] roundtrip
@@ -966,6 +968,10 @@ _pattern_gate() {
 		fi
 		if ! grep -q '^- 20' "$sheet"; then
 			echo "  NO CHECK LOG: ${sheet#"$PROJECT_ROOT"/} — run: bin/harness pattern check $(basename "$sheet" .md)"
+			bad=1
+		fi
+		if ! grep -qE '^Sync term: `?(file \+ reference|file \+ overrides|wp_block synced|copy)' "$sheet"; then
+			echo "  NO SYNC TERM: ${sheet#"$PROJECT_ROOT"/} — declare which composition sync term the unit ships as — the wp-patterns skill's arbitration table names the four terms"
 			bad=1
 		fi
 	done
