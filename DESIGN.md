@@ -1308,7 +1308,14 @@ express in a per-block `assets/blocks/<block>.css` registered through
 reported by the audit and never judged by it — a conditional enqueue is
 composed in PHP, not spelled out, and a scan that cannot prove it must
 not pretend to; a loose sheet at the root of `assets/css/` is the second
-global stylesheet the audit can prove.
+global stylesheet the audit can prove. The audit also reports **class
+reuse** (ADR 0066): the classes a unit's own sheet would serve better
+(single-unit tenants of `global.css`, named with their one file), the
+classes only the code carries (render-time, php or js), and the classes
+nothing carries — a number the placement arbitration is argued with,
+never a gate; on peashup it reads 111 classes across 13 sheets, 42
+referenced by markup, and names the footer and hero classes `global.css`
+ships to every page that never uses them.
 
 `bin/harness layout [--live]` is the gutters report (host-side like `visual`):
 theme.json `settings.layout` and root `layout` against

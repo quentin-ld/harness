@@ -12,6 +12,9 @@ report measures the design's two viewports and nothing else.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -177,6 +180,148 @@ class LayoutReportTest(unittest.TestCase):
             body = (REPO / "sources/common/hooks" / hook).read_text(encoding="utf-8")
             for token in ("cmd_pattern", "cmd_css", "cmd_layout", "pattern check", "layout --live"):
                 self.assertNotIn(token, body, f"{hook} must not run {token} directly (verify wires the pattern gate)")
+
+
+PHP_BIN = shutil.which("php")
+
+
+@unittest.skipUnless(PHP_BIN, "php not on PATH (host has none by design; run in DDEV)")
+class ClassReuseTest(unittest.TestCase):
+    """ADR 0066 — the reuse report: single-unit global classes, dead ones,
+    render-time ones, and the summary line. Executable, against a fixture
+    theme built in a temp directory: the numbers are the point of the
+    report, so the test asserts on the numbers, not on the strings that
+    print them."""
+
+    @staticmethod
+    def _theme(root: Path) -> None:
+        (root / "theme.json").write_text("{}", encoding="utf-8")
+        (root / "assets" / "css").mkdir(parents=True)
+        (root / "assets" / "css" / "global.css").write_text(
+            "\n".join(
+                [
+                    "/* chrome the whole site shares */",
+                    ".site-chrome { display: flex; }",
+                    ".one-pattern-only { color: red; }",
+                    ".never-referenced { color: blue; }",
+                    ".php-render-time { color: green; }",
+                    ".js-toggle-target { opacity: 0; }",
+                    "@media (min-width: 768px) { .site-chrome { gap: 1rem; } }",
+                ]
+            ),
+            encoding="utf-8",
+        )
+        (root / "assets" / "blocks").mkdir()
+        (root / "assets" / "blocks" / "hero.css").write_text(
+            ".hero-look { padding: 2rem; }\n", encoding="utf-8"
+        )
+        # A class only the view script names: the js half of the code scan.
+        (root / "assets" / "js").mkdir()
+        (root / "assets" / "js" / "view.js").write_text(
+            "document.body.classList.toggle('js-toggle-target');\n", encoding="utf-8"
+        )
+        (root / "assets" / "css" / "collections").mkdir()
+        (root / "assets" / "css" / "collections" / "collection-vetements.css").write_text(
+            ".collection-card { border: 1px solid; }\n", encoding="utf-8"
+        )
+        (root / "patterns").mkdir()
+        (root / "templates").mkdir()
+        (root / "templates" / "index.html").write_text(
+            '<!-- wp:template-part {"slug":"header"} /-->\n', encoding="utf-8"
+        )
+        (root / "parts").mkdir()
+        (root / "parts" / "header.html").write_text(
+            '<!-- wp:group {"className":"site-chrome"} -->\n'
+            '<div class="site-chrome">nav</div>\n'
+            "<!-- /wp:group -->\n",
+            encoding="utf-8",
+        )
+        # hero.php references site-chrome too, so the class is genuinely
+        # shared: two units, the right global.css tenant.
+        (root / "patterns" / "hero.php").write_text(
+            '<!-- wp:group {"className":"hero-look site-chrome"} -->\n'
+            '<div class="hero-look one-pattern-only"><p>hi</p></div>\n'
+            "<!-- /wp:group -->\n",
+            encoding="utf-8",
+        )
+        (root / "functions.php").write_text(
+            "<?php\n"
+            "// The render-time class is named here, and only here: a JS\n"
+            "// toggle target no markup file carries. hero.css is registered.\n"
+            "wp_enqueue_block_style( 'fixture/hero', array( 'handle' => 'hero' ) ); // hero.css\n"
+            "// .php-render-time is toggled by the interactivity script.\n",
+            encoding="utf-8",
+        )
+
+    def _audit(self) -> subprocess.CompletedProcess[str]:
+        facts = {"HARNESS_VERSION": "0.0.0", "PROJECT_TEXT_DOMAIN": "fixture"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checker = root / "css-audit.php"
+            checker.write_text(
+                render_tokens(CSS_AUDIT.read_text(encoding="utf-8"), facts),
+                encoding="utf-8",
+            )
+            theme = root / "theme"
+            theme.mkdir()
+            self._theme(theme)
+            return subprocess.run(
+                [PHP_BIN, str(checker), str(theme)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+
+    def test_single_unit_global_class_is_reported_with_its_file(self) -> None:
+        done = self._audit()
+        self.assertIn(
+            "single-unit classes in global.css: one-pattern-only (patterns/hero.php)",
+            done.stdout,
+        )
+
+    def test_shared_global_class_is_not_a_candidate(self) -> None:
+        # site-chrome lives in global.css and is referenced by two units
+        # (parts/header.html and patterns/hero.php), so the report must not
+        # name it — including through the media query, whose selector is
+        # the same class.
+        done = self._audit()
+        self.assertNotIn("single-unit classes in global.css: site-chrome", done.stdout)
+
+    def test_unreferenced_classes_split_into_code_named_and_carried_by_nothing(self) -> None:
+        done = self._audit()
+        # collection-card (the template-scoped sheet) is carried by nothing:
+        # no markup, no php, no js names it. The report names both, sorted.
+        self.assertIn(
+            "carried by no markup and named by no code: collection-card, never-referenced",
+            done.stdout,
+        )
+        # php-render-time is named in functions.php; js-toggle-target only in
+        # the view script — both render-time, both sorted into the code line.
+        self.assertIn(
+            "markup-silent but named in code (php/js): js-toggle-target, php-render-time",
+            done.stdout,
+        )
+        # A render-time class has no unit to move to, so it is never a
+        # single-unit candidate.
+        self.assertNotIn("single-unit classes in global.css: php-render-time", done.stdout)
+        self.assertNotIn("single-unit classes in global.css: js-toggle-target", done.stdout)
+
+    def test_the_summary_counts_sheets_and_usage(self) -> None:
+        done = self._audit()
+        # 5 classes in global.css (the media query re-defines site-chrome,
+        # deduplicated), 1 in the block sheet, 1 in the scoped sheet: 7
+        # defined across 3 sheets; 3 referenced by markup (site-chrome,
+        # one-pattern-only, hero-look).
+        self.assertIn(
+            "class reuse: 7 class(es) defined across 3 sheet(s); 3 referenced by markup",
+            done.stdout,
+        )
+
+    def test_the_report_never_fails_the_audit(self) -> None:
+        # Dead classes and single-unit candidates are reports: the exit code
+        # stays 0 with a fully mislaid fixture.
+        self.assertEqual(self._audit().returncode, 0)
 
 
 class SourcesRegistrationTest(unittest.TestCase):
